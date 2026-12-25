@@ -162,14 +162,15 @@ jobs:
           crane="$(go env GOPATH)/bin/crane"
           registry="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com"
           aws ecr get-login-password | "$crane" auth login "$registry" -u AWS --password-stdin
-          for pair in "backend $BACKEND_SOURCE $BACKEND" "ingest $INGEST_SOURCE $INGEST"; do
-            set -- $pair
+          promote() { # $1 = image name, $2 = source repository, $3 = digest
             target="$registry/ct/$CELL_ID/$ENVIRONMENT/$1"
             # crane copies manifests byte for byte, so the digest stays identical.
             "$crane" copy "$2@$3" "$target:${3#sha256:}"
             copied="$("$crane" digest "$target:${3#sha256:}")"
             [ "$copied" = "$3" ] || { echo "::error::digest of $1 changed during promotion ($copied)"; exit 1; }
-          done
+          }
+          promote backend "$BACKEND_SOURCE" "$BACKEND"
+          promote ingest "$INGEST_SOURCE" "$INGEST"
       - name: terraform apply
         env:
           BUCKET: ${{ vars.CT_STATE_BUCKET }}

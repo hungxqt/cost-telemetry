@@ -133,7 +133,9 @@ func (e *Engine) BuildCURPeriod(ctx context.Context, in CURInput) (CURResult, er
 	if err != nil {
 		return CURResult{}, err
 	}
-	if _, err := e.db.ExecContext(ctx, "CREATE OR REPLACE TEMP VIEW cur_src AS SELECT\n    "+projection+"\nFROM "+source); err != nil {
+	// projection holds identifiers from the fixed column table; source holds
+	// file paths quoted with quoteLiteral after the work directory check.
+	if _, err := e.db.ExecContext(ctx, "CREATE OR REPLACE TEMP VIEW cur_src AS SELECT\n    "+projection+"\nFROM "+source); err != nil { //nolint:gosec // see above
 		return CURResult{}, fmt.Errorf("transform: create source view: %w", err)
 	}
 	defer func() { _, _ = e.db.ExecContext(context.WithoutCancel(ctx), "DROP VIEW IF EXISTS cur_src") }()
@@ -175,7 +177,7 @@ WHERE bill_billing_period_start_date IS NULL
 }
 
 func (e *Engine) columns(ctx context.Context, source string) (map[string]bool, error) {
-	rows, err := e.db.QueryContext(ctx, "SELECT column_name FROM (DESCRIBE SELECT * FROM "+source+")")
+	rows, err := e.db.QueryContext(ctx, "SELECT column_name FROM (DESCRIBE SELECT * FROM "+source+")") //nolint:gosec // source is built from quoted, checked paths
 	if err != nil {
 		return nil, fmt.Errorf("transform: read source schema: %w", err)
 	}
