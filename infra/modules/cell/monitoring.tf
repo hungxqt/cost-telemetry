@@ -24,6 +24,8 @@ locals {
     job_dead                        = { threshold = 1, description = "A background job failed permanently" }
     audit_chain_broken              = { threshold = 1, description = "The audit hash chain does not verify" }
     reconciliation_out_of_tolerance = { threshold = 1, description = "Mart differs from Cost Explorer by more than 0.5%" }
+    notification_failed             = { threshold = 1, description = "A notification could not be delivered after every retry" }
+    breakglass_used                 = { threshold = 1, description = "Break-glass credentials were issued, used or revoked" }
   }
 }
 

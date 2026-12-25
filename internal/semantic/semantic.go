@@ -289,6 +289,62 @@ LIMIT $` + strconv.Itoa(len(args)) + `::int`,
 
 func dateOnly(t time.Time) string { return t.UTC().Format("2006-01-02") }
 
+// SeriesSQL returns SQL with the amount of metric per period and per value of
+// dimension in [start, end), without ranking, for analyses that need every
+// group (anomaly detection, budget tracking). dimension "" is the whole
+// tenant, with value ”. Granularity Total is not supported. Rows are:
+// period date, value text, currency text, amount numeric.
+func SeriesSQL(metricName, dimension string, g Granularity, start, end time.Time, filters []Filter) (Compiled, error) {
+	m, ok := metric(metricName)
+	if !ok {
+		return Compiled{}, fmt.Errorf("semantic: unknown metric %q", metricName)
+	}
+	if !end.After(start) || end.Sub(start) > MaxRangeDays*24*time.Hour {
+		return Compiled{}, errors.New("semantic: invalid range")
+	}
+	if len(filters) > MaxFilters {
+		return Compiled{}, fmt.Errorf("semantic: at most %d filters", MaxFilters)
+	}
+	args := []any{dateOnly(start), dateOnly(end)}
+	var period string
+	switch g {
+	case Day:
+		period = "usage_date"
+	case Month:
+		period = "date_trunc('month', usage_date)::date"
+	default:
+		return Compiled{}, fmt.Errorf("semantic: granularity %q is not supported here", g)
+	}
+	value := "''"
+	if dimension != "" {
+		expr, err := dimExpr(dimension, &args)
+		if err != nil {
+			return Compiled{}, err
+		}
+		value = expr
+	}
+	where := []string{"usage_date >= $1::date", "usage_date < $2::date"}
+	for _, f := range filters {
+		if len(f.Values) == 0 || len(f.Values) > 10000 {
+			return Compiled{}, fmt.Errorf("semantic: filter %q needs 1 to 10000 values", f.Dimension)
+		}
+		expr, err := dimExpr(f.Dimension, &args)
+		if err != nil {
+			return Compiled{}, err
+		}
+		args = append(args, f.Values)
+		where = append(where, expr+" = ANY($"+strconv.Itoa(len(args))+"::text[])")
+	}
+	return Compiled{
+		SQL: `SELECT ` + period + ` AS period, ` + value + ` AS value, currency, sum(` + m.column + `) AS amount
+FROM ct.mart_cost_daily
+WHERE ` + strings.Join(where, "\n  AND ") + `
+GROUP BY 1, 2, 3
+ORDER BY 1, 2, 3`,
+		Args: args,
+	}, nil
+}
+
 // SortedDimensionNames returns the names of the column dimensions, sorted.
 func SortedDimensionNames() []string {
 	out := make([]string, 0, len(dimensions))

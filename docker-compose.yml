@@ -72,8 +72,16 @@ services:
       CT_DATABASE_PASSWORD: ${CT_LOCAL_DB_APP_PASSWORD}
       CT_HTTP_HSTS: "false"
       # Every request acts as a local developer of this tenant; refused outside local.
+      # CT_AUTH_MODE=oidc uses real sessions: sign in with an IdP or with
+      # break-glass credentials (migrate breakglass-issue), see docs/development.md.
       CT_AUTH_MODE: ${CT_AUTH_MODE:-local}
       CT_AUTH_LOCAL_TENANT: ${CT_LOCAL_TENANT:-demo}
+      CT_AUTH_REDIRECT_URL: http://localhost:8080/api/v1/auth/callback
+      CT_AUTH_DEFAULT_TENANT: ${CT_LOCAL_TENANT:-demo}
+      CT_AUTH_COOKIE_SECURE: "false"
+      CT_NOTIFY_EMAIL_TRANSPORT: log
+      CT_NOTIFY_EMAIL_FROM: cost-telemetry@localhost.localdomain
+      CT_NOTIFY_WEBHOOK_HOSTS: ${CT_NOTIFY_WEBHOOK_HOSTS:-}
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
@@ -87,6 +95,12 @@ services:
       <<: *backend-env
       CT_DATABASE_URL: postgres://ct_app@postgres:5432/ct?sslmode=disable
       CT_DATABASE_PASSWORD: ${CT_LOCAL_DB_APP_PASSWORD}
+      # Notifications: e-mail is written to the log; webhooks only to allowed hosts.
+      CT_NOTIFY_EMAIL_TRANSPORT: log
+      CT_NOTIFY_EMAIL_FROM: cost-telemetry@localhost.localdomain
+      CT_NOTIFY_WEBHOOK_HOSTS: ${CT_NOTIFY_WEBHOOK_HOSTS:-}
+      CT_PUBLIC_URL: http://localhost:8080
+      CT_EVENTS_DISPATCH_INTERVAL: 30s
     depends_on:
       migrate:
         condition: service_completed_successfully

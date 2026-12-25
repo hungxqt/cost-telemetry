@@ -19,6 +19,19 @@ func TestMatrix(t *testing.T) {
 			t.Errorf("%s may decide approvals", r)
 		}
 	}
+	// Budgets: analysts import, approvers approve, nobody holds both by one role.
+	for _, r := range Roles() {
+		p := PermissionsOf([]Role{r})
+		if p[BudgetsImport] && p[BudgetsApprove] {
+			t.Errorf("%s may both import and approve budgets", r)
+		}
+		if p[BudgetsApprove] && r != Approver {
+			t.Errorf("%s may approve budgets", r)
+		}
+	}
+	if !PermissionsOf([]Role{FinOpsAnalyst})[BudgetsImport] || !admin[NotificationsManage] {
+		t.Error("analysts import budgets and admins manage notifications")
+	}
 	if !Privileged(TenantAdmin) || !Privileged(Approver) || Privileged(Viewer) {
 		t.Error("privileged roles are tenant_admin and approver")
 	}

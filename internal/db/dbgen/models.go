@@ -11,6 +11,43 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/platform/money"
 )
 
+type CtAnomaly struct {
+	TenantID        string
+	AnomalyID       string
+	Source          string
+	SourceKey       string
+	Dimension       string
+	DimensionValue  string
+	UsageDate       time.Time
+	Currency        string
+	Metric          string
+	ExpectedAmount  money.Decimal
+	ActualAmount    money.Decimal
+	ImpactAmount    money.Decimal
+	ImpactPercent   *money.Decimal
+	Severity        string
+	Contributors    json.RawMessage
+	Status          string
+	StatusNote      *string
+	StatusBy        *string
+	StatusAt        *time.Time
+	FirstDetectedAt time.Time
+	LastDetectedAt  time.Time
+}
+
+type CtAnomalyRule struct {
+	TenantID           string
+	RuleID             string
+	Dimension          string
+	Metric             string
+	BaselineDays       int32
+	MinIncreasePercent money.Decimal
+	MinIncreaseAmount  money.Decimal
+	CriticalAmount     money.Decimal
+	Enabled            bool
+	UpdatedAt          time.Time
+}
+
 type CtApprovalRequest struct {
 	TenantID       string
 	RequestID      string
@@ -51,6 +88,59 @@ type CtAuditExport struct {
 	Sha256     string
 	LastHash   []byte
 	ExportedAt time.Time
+}
+
+type CtBreakglassCredential struct {
+	TenantID       string
+	UserID         string
+	PasswordHash   string
+	TotpSecret     []byte
+	LastTotpStep   int64
+	FailedAttempts int32
+	LockedUntil    *time.Time
+	ExpiresAt      time.Time
+	IssuedBy       string
+	IssuedAt       time.Time
+	LastUsedAt     *time.Time
+}
+
+type CtBudgetAlert struct {
+	TenantID     string
+	VersionID    string
+	LineNo       int32
+	Threshold    int32
+	ActualAmount money.Decimal
+	CrossedAt    time.Time
+	EventID      string
+}
+
+type CtBudgetLine struct {
+	TenantID       string
+	VersionID      string
+	LineNo         int32
+	ScopeDimension string
+	ScopeValue     string
+	PeriodMonth    time.Time
+	Amount         money.Decimal
+	Thresholds     []int32
+}
+
+type CtBudgetVersion struct {
+	TenantID          string
+	VersionID         string
+	VersionNo         int32
+	Name              string
+	Metric            string
+	Currency          string
+	Status            string
+	SourceFilename    string
+	SourceSha256      string
+	LineCount         int32
+	TotalAmount       money.Decimal
+	CreatedBy         string
+	CreatedAt         time.Time
+	ApprovalRequestID *string
+	ApprovedAt        *time.Time
 }
 
 type CtCostReconciliation struct {
@@ -143,6 +233,46 @@ type CtMartCostDaily struct {
 	ListCost         money.Decimal
 	LineItems        int64
 	RunID            string
+}
+
+type CtNotificationChannel struct {
+	TenantID      string
+	ChannelID     string
+	Kind          string
+	DisplayName   string
+	Target        string
+	SigningSecret *string
+	EventTypes    []string
+	MinSeverity   string
+	Locale        string
+	Enabled       bool
+	CreatedBy     *string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+type CtNotificationDelivery struct {
+	TenantID   string
+	DeliveryID string
+	EventID    string
+	ChannelID  string
+	Status     string
+	Attempts   int32
+	LastError  *string
+	CreatedAt  time.Time
+	FinishedAt *time.Time
+}
+
+type CtOutboxEvent struct {
+	TenantID     string
+	EventID      string
+	EventType    string
+	Severity     string
+	SubjectType  string
+	SubjectID    string
+	Payload      json.RawMessage
+	OccurredAt   time.Time
+	DispatchedAt *time.Time
 }
 
 type CtSession struct {

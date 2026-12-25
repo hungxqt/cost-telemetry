@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,6 +16,9 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -43,6 +47,10 @@ commands:
   configure-sso -tenant T -issuer URL -client-id ID [-client-secret-ref env:VAR|aws-sm:ARN]
                 [-domains a.com,b.com] [-roles-claim groups -role-map value=role,...]
                                        set the tenant's OIDC provider
+  breakglass-issue -tenant T -email E [-name N] [-roles tenant_admin] [-hours 4] [-secret-arn ARN]
+                                       issue time-limited password + TOTP credentials (ADR-0008);
+                                       outside local they are written to the Secrets Manager secret
+  breakglass-revoke -tenant T -email E revoke break-glass credentials and end the user's sessions
 `
 
 func main() {
@@ -59,7 +67,8 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 	}
 	cmd, cmdArgs := args[0], args[1:]
 	switch cmd {
-	case "up", "status", "verify", "down-to", "bootstrap-tenant", "bootstrap-roles", "bootstrap-admin", "configure-sso":
+	case "up", "status", "verify", "down-to", "bootstrap-tenant", "bootstrap-roles", "bootstrap-admin", "configure-sso",
+		"breakglass-issue", "breakglass-revoke":
 	default:
 		_, _ = fmt.Fprint(errOut, usage)
 		return fmt.Errorf("unknown command %q", cmd)
@@ -103,6 +112,8 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 		return downTo(ctx, rt, pool, cmdArgs, errOut)
 	case "bootstrap-admin", "configure-sso":
 		return tenantAdminCommand(ctx, rt, pool, cmd, cmdArgs, errOut)
+	case "breakglass-issue", "breakglass-revoke":
+		return breakglass(ctx, rt, pool, cmd, cmdArgs, lookup, out, errOut)
 	case "bootstrap-roles":
 		iam, err := db.BootstrapRoles(ctx, pool)
 		if err != nil {
@@ -289,5 +300,75 @@ func tenantAdminCommand(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool
 		return err
 	}
 	rt.Logger.InfoContext(ctx, "single sign-on configured", slog.String("tenant_id", tenant.String()), slog.String("issuer", id))
+	return nil
+}
+
+// breakglass issues or revokes emergency credentials. The password and TOTP
+// secret are shown once: printed only in local, otherwise stored in a
+// Secrets Manager secret that operators read with their own IAM identity, so
+// they never appear in task logs.
+func breakglass(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cmd string, args []string,
+	lookup config.LookupFunc, out, errOut io.Writer) error {
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	fs.SetOutput(errOut)
+	tenantFlag := fs.String("tenant", "", "tenant ID")
+	email := fs.String("email", "", "e-mail of the break-glass user")
+	name := fs.String("name", "Break-glass", "display name of a new user")
+	roles := fs.String("roles", "tenant_admin", "comma-separated roles granted without approval")
+	hours := fs.Int("hours", 4, "validity in hours (at most 24)")
+	secretARN := fs.String("secret-arn", "", "Secrets Manager secret that receives the credentials")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	tenant, err := tenancy.ParseID(*tenantFlag)
+	if err != nil {
+		return err
+	}
+	operator := "operator"
+	if u, ok := os.LookupEnv("USER"); ok && u != "" {
+		operator = "operator:" + u
+	}
+	if cmd == "breakglass-revoke" {
+		if err := identity.RevokeBreakglass(ctx, pool, tenant, operator, *email); err != nil {
+			return err
+		}
+		rt.Logger.WarnContext(ctx, "break-glass credentials revoked", slog.String("tenant_id", tenant.String()), slog.String("alarm", "breakglass_used"))
+		return nil
+	}
+	if *secretARN == "" && rt.Base.Environment != config.EnvLocal {
+		return errors.New("-secret-arn is required outside CT_ENVIRONMENT=local, so that credentials never reach the logs")
+	}
+	var roleList []string
+	for _, r := range strings.Split(*roles, ",") {
+		if r = strings.TrimSpace(r); r != "" {
+			roleList = append(roleList, r)
+		}
+	}
+	creds, err := identity.IssueBreakglass(ctx, pool, tenant, operator, *email, *name, roleList, time.Duration(*hours)*time.Hour)
+	if err != nil {
+		return err
+	}
+	// The credentials are meant for the operator: printed in local, stored in Secrets Manager otherwise.
+	raw, err := json.MarshalIndent(creds, "", "  ") //nolint:gosec // see above
+	if err != nil {
+		return err
+	}
+	rt.Logger.WarnContext(ctx, "break-glass credentials issued", slog.String("tenant_id", tenant.String()),
+		slog.Time("expires_at", creds.ExpiresAt), slog.String("alarm", "breakglass_used"))
+	if *secretARN == "" {
+		_, err = fmt.Fprintf(out, "%s\n", raw)
+		return err
+	}
+	region, _ := lookup("CT_AWS_REGION")
+	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(region))
+	if err != nil {
+		return fmt.Errorf("load AWS configuration: %w", err)
+	}
+	if _, err := secretsmanager.NewFromConfig(awsCfg).PutSecretValue(ctx, &secretsmanager.PutSecretValueInput{
+		SecretId: aws.String(*secretARN), SecretString: aws.String(string(raw)),
+	}); err != nil {
+		return fmt.Errorf("store credentials in Secrets Manager: %w", err)
+	}
+	rt.Logger.InfoContext(ctx, "break-glass credentials stored", slog.String("secret_arn", *secretARN))
 	return nil
 }

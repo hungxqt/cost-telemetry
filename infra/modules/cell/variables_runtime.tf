@@ -240,3 +240,101 @@ variable "alarm_emails" {
   type        = list(string)
   default     = []
 }
+# --- Phase 3: notifications, event bus, break-glass
+
+variable "notify_email_transport" {
+  description = "How notification e-mail is sent: none, ses (SES API with the worker's role; the \"email\" endpoint without NAT) or smtp (a relay, for example the customer's)."
+  type        = string
+  default     = "none"
+
+  validation {
+    condition     = contains(["none", "ses", "smtp"], var.notify_email_transport)
+    error_message = "notify_email_transport must be none, ses or smtp."
+  }
+}
+
+variable "notify_email_from" {
+  description = "Sender address of notifications; required unless notify_email_transport is none."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.notify_email_transport == "none" || can(regex("^[^@\\s]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$", var.notify_email_from))
+    error_message = "notify_email_from must be an e-mail address when an e-mail transport is set."
+  }
+}
+
+variable "notify_ses_identity_arn" {
+  description = "ARN of the verified SES identity (domain or address) used as sender; required with ses."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.notify_email_transport != "ses" || can(regex("^arn:aws[a-z-]*:ses:[a-z0-9-]+:[0-9]{12}:identity/.+$", var.notify_ses_identity_arn))
+    error_message = "notify_ses_identity_arn must be an SES identity ARN when notify_email_transport is ses."
+  }
+}
+
+variable "notify_ses_configuration_set" {
+  description = "Optional SES configuration set for delivery events."
+  type        = string
+  default     = ""
+}
+
+variable "notify_smtp_address" {
+  description = "host:port of the SMTP relay (STARTTLS, or implicit TLS on 465); required with smtp."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.notify_email_transport != "smtp" || can(regex("^[A-Za-z0-9.-]+:[0-9]{2,5}$", var.notify_smtp_address))
+    error_message = "notify_smtp_address must be host:port when notify_email_transport is smtp."
+  }
+}
+
+variable "notify_smtp_port" {
+  description = "Port of the SMTP relay, for the task egress rule."
+  type        = number
+  default     = 587
+}
+
+variable "notify_smtp_cidrs" {
+  description = "CIDR blocks of the SMTP relay; the tasks may connect to them on notify_smtp_port."
+  type        = list(string)
+  default     = []
+}
+
+variable "notify_smtp_username" {
+  description = "SMTP user name, with notify_smtp_password_secret_arn."
+  type        = string
+  default     = ""
+}
+
+variable "notify_smtp_password_secret_arn" {
+  description = "Secrets Manager secret holding the SMTP password; empty for a relay without authentication."
+  type        = string
+  default     = ""
+}
+
+variable "notify_webhook_hosts" {
+  description = "Hosts that webhook and Teams channels may call: exact names or *.<suffix>. Empty allows e-mail only. Without NAT, these hosts need a route (for example a proxy)."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for h in var.notify_webhook_hosts : can(regex("^(\\*\\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$", h))])
+    error_message = "notify_webhook_hosts entries must be lowercase host names or *.<suffix>."
+  }
+}
+
+variable "event_bus_enabled" {
+  description = "Publish every business event to a KMS-encrypted EventBridge bus of the cell."
+  type        = bool
+  default     = true
+}
+
+variable "breakglass_enabled" {
+  description = "Accept break-glass sign-in (ADR-0008). Nobody can sign in until an operator runs migrate breakglass-issue."
+  type        = bool
+  default     = true
+}

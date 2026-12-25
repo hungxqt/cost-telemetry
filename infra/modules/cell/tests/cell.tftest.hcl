@@ -212,8 +212,8 @@ run "runtime_defaults_are_private_and_encrypted" {
     error_message = "With NAT egress only the S3 gateway endpoint is created."
   }
   assert {
-    condition     = length(jsondecode(aws_sfn_state_machine.pipeline.definition).States) == 7
-    error_message = "The state machine has four steps, a failure handler, and two terminal states."
+    condition     = length(jsondecode(aws_sfn_state_machine.pipeline.definition).States) == 8 && jsondecode(aws_sfn_state_machine.pipeline.definition).States.Reconcile.Next == "Analyze"
+    error_message = "The state machine has five steps (analyze last), a failure handler, and two terminal states."
   }
   assert {
     condition     = length(aws_scheduler_schedule.pipeline) == 0
@@ -236,9 +236,54 @@ run "runtime_defaults_are_private_and_encrypted" {
     error_message = "Application tasks verify the database certificate."
   }
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.log) == 5 && length(aws_cloudwatch_metric_alarm.metric) == 6
-    error_message = "Security and health alarms exist."
+    condition     = length(aws_cloudwatch_metric_alarm.log) == 7 && length(aws_cloudwatch_metric_alarm.metric) == 6
+    error_message = "Security and health alarms exist, including failed notifications and break-glass use."
   }
+  assert {
+    condition     = aws_cloudwatch_event_bus.events[0].kms_key_identifier == aws_kms_key.cell.arn && aws_secretsmanager_secret.breakglass.kms_key_id == aws_kms_key.cell.arn
+    error_message = "The event bus and the break-glass secret are encrypted with the cell key."
+  }
+  assert {
+    condition     = contains([for e in jsondecode(aws_ecs_task_definition.this["worker"].container_definitions)[0].environment : "${e.name}=${e.value}"], "CT_EVENT_BUS_ARN=arn:aws:events:ap-southeast-1:111122223333:event-bus/ct-test-cell-dev-events") && contains([for e in jsondecode(aws_ecs_task_definition.this["api"].container_definitions)[0].environment : "${e.name}=${e.value}"], "CT_NOTIFY_EMAIL_TRANSPORT=none")
+    error_message = "The worker publishes to the cell's bus; e-mail is off by default."
+  }
+  assert {
+    condition     = contains([for s in data.aws_iam_policy_document.task["worker"].statement : s.sid], "PublishEvents") && !contains([for s in data.aws_iam_policy_document.task["worker"].statement : s.sid], "SendEmail") && contains([for s in data.aws_iam_policy_document.task["migrate"].statement : s.sid], "WriteBreakglassSecret")
+    error_message = "The worker may publish events but not send e-mail by default; migrate may store break-glass credentials."
+  }
+}
+
+run "ses_notifications_without_internet" {
+  command = plan
+
+  variables {
+    deployment_model        = "customer_hosted"
+    egress                  = "none"
+    notify_email_transport  = "ses"
+    notify_email_from       = "cost@example.com"
+    notify_ses_identity_arn = "arn:aws:ses:ap-southeast-1:111122223333:identity/example.com"
+    notify_webhook_hosts    = ["*.webhook.example.com"]
+  }
+
+  assert {
+    condition     = contains(keys(aws_vpc_endpoint.interface), "email") && contains(keys(aws_vpc_endpoint.interface), "events")
+    error_message = "Without NAT, SES and EventBridge are reached through interface endpoints."
+  }
+  assert {
+    condition     = contains([for s in data.aws_iam_policy_document.task["worker"].statement : s.sid], "SendEmail")
+    error_message = "The worker may send e-mail with SES."
+  }
+}
+
+run "rejects_ses_without_identity" {
+  command = plan
+
+  variables {
+    notify_email_transport = "ses"
+    notify_email_from      = "cost@example.com"
+  }
+
+  expect_failures = [var.notify_ses_identity_arn]
 }
 
 run "prod_runtime_is_highly_available" {

@@ -3,7 +3,8 @@
 //	collect   -> copy new Data Exports deliveries into the bronze lake
 //	transform -> DuckDB builds gold FOCUS and mart files; publish the manifest
 //	mart      -> replace the changed billing periods in the PostgreSQL mart
-//	reconcile -> compare the mart with Cost Explorer; finish the run
+//	reconcile -> compare the mart with Cost Explorer
+//	analyze   -> anomalies and budget thresholds; emit events; finish the run
 //
 // Every step can run as its own ECS task started by Step Functions: the run
 // record in ct.ingest_runs carries the state from one step to the next, and a
@@ -32,6 +33,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/cost"
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
+	"github.com/hungxqt/cost-telemetry/internal/events"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 	"github.com/hungxqt/cost-telemetry/internal/transform"
 )
@@ -42,10 +44,18 @@ const (
 	StepTransform = "transform"
 	StepMart      = "mart"
 	StepReconcile = "reconcile"
+	StepAnalyze   = "analyze"
 	StepDone      = "done"
 )
 
-var stepOrder = map[string]int{StepCollect: 0, StepTransform: 1, StepMart: 2, StepReconcile: 3, StepDone: 4}
+var stepOrder = map[string]int{StepCollect: 0, StepTransform: 1, StepMart: 2, StepReconcile: 3, StepAnalyze: 4, StepDone: 5}
+
+// Analyzer runs after the mart is built, for example anomaly detection or
+// budget tracking. Warnings are recorded on the run; an error fails the step.
+type Analyzer interface {
+	Name() string
+	Analyze(ctx context.Context, tenant tenancy.ID, runID string, sources []dbgen.CtDataSource) ([]string, error)
+}
 
 // ErrBusy is returned when another run holds the tenant's pipeline lease.
 var ErrBusy = errors.New("pipeline: another run of this tenant is in progress")
@@ -73,6 +83,7 @@ type Pipeline struct {
 	Lake        blob.Store // cell lake root; tenants live under tenants/<id>/
 	Sources     Sources
 	Transformer Transformer // needed by the transform step only
+	Analyzers   []Analyzer  // run by the analyze step, in order
 	WorkDir     string
 	Logger      *slog.Logger
 	// LookbackMonths limits collection to the most recent billing periods.
@@ -203,7 +214,8 @@ func (p *Pipeline) step(ctx context.Context, tenant tenancy.ID, runID, name stri
 	if err := fn(ctx, &st); err != nil {
 		return fmt.Errorf("pipeline: %s: %w", name, err)
 	}
-	next := map[string]string{StepCollect: StepTransform, StepTransform: StepMart, StepMart: StepReconcile, StepReconcile: StepReconcile}[name]
+	next := map[string]string{StepCollect: StepTransform, StepTransform: StepMart, StepMart: StepReconcile,
+		StepReconcile: StepAnalyze, StepAnalyze: StepAnalyze}[name]
 	raw, err := json.Marshal(st)
 	if err != nil {
 		return err
@@ -235,6 +247,16 @@ func (p *Pipeline) Finish(ctx context.Context, tenant tenancy.ID, runID string, 
 		if err := q.FinishIngestRun(ctx, dbgen.FinishIngestRunParams{RunID: runID, Status: status, Error: msg}); err != nil {
 			return err
 		}
+		if msg != nil {
+			short := *msg
+			if len(short) > 300 {
+				short = short[:300]
+			}
+			if _, err := events.Emit(ctx, q, events.Event{Type: events.IngestRunFailed, Severity: events.Warning,
+				SubjectType: "ingest_run", SubjectID: runID, Payload: map[string]any{"run_id": runID, "error": short}}); err != nil {
+				return err
+			}
+		}
 		return q.ReleaseLease(ctx, dbgen.ReleaseLeaseParams{Name: "pipeline", Holder: runID})
 	})
 }
@@ -244,7 +266,7 @@ func (p *Pipeline) Run(ctx context.Context, tenant tenancy.ID, runID, trigger st
 	if err := p.Start(ctx, tenant, runID, trigger); err != nil {
 		return err
 	}
-	for _, step := range []func(context.Context, tenancy.ID, string) error{p.Collect, p.Transform, p.Mart, p.Reconcile} {
+	for _, step := range []func(context.Context, tenancy.ID, string) error{p.Collect, p.Transform, p.Mart, p.Reconcile, p.Analyze} {
 		if err := step(ctx, tenant, runID); err != nil {
 			if ferr := p.Finish(ctx, tenant, runID, err); ferr != nil {
 				p.log(tenant, runID).ErrorContext(ctx, "record run failure failed", slog.Any("error", ferr))

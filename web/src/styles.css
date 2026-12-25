@@ -152,3 +152,11 @@ a.button {
   font-size: 10px;
   fill: #5b6878;
 }
+
+tr.alert td {
+  background: #fdecea;
+}
+
+th.num {
+  text-align: right;
+}

@@ -1,0 +1,175 @@
+package notify
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/hungxqt/cost-telemetry/internal/events"
+)
+
+// Fact is a labelled value of a message.
+type Fact struct {
+	Label string `json:"title"`
+	Value string `json:"value"`
+}
+
+// Message is an event rendered for people.
+type Message struct {
+	Title   string
+	Summary string
+	Facts   []Fact
+	Link    string // absolute URL of the relevant screen, when known
+}
+
+type text struct{ en, vi string }
+
+func (t text) in(locale string) string {
+	if locale == "vi" {
+		return t.vi
+	}
+	return t.en
+}
+
+var titles = map[string]text{
+	events.AnomalyDetected:        {"Cost anomaly detected", "Phát hiện chi phí bất thường"},
+	events.BudgetThresholdCrossed: {"Budget threshold crossed", "Vượt ngưỡng ngân sách"},
+	events.BudgetVersionApproved:  {"Budget version approved", "Phiên bản ngân sách đã được duyệt"},
+	events.ApprovalRequested:      {"Approval requested", "Có yêu cầu cần duyệt"},
+	events.ApprovalDecided:        {"Approval decided", "Yêu cầu đã được quyết định"},
+	events.IngestRunFailed:        {"Cost data refresh failed", "Cập nhật dữ liệu chi phí thất bại"},
+	events.NotificationTest:       {"Test notification", "Thông báo thử"},
+}
+
+var labels = map[string]text{
+	"severity":   {"Severity", "Mức độ"},
+	"scope":      {"Scope", "Phạm vi"},
+	"date":       {"Date", "Ngày"},
+	"expected":   {"Expected", "Dự kiến"},
+	"actual":     {"Actual", "Thực tế"},
+	"impact":     {"Increase", "Mức tăng"},
+	"drivers":    {"Main drivers", "Nguyên nhân chính"},
+	"month":      {"Month", "Tháng"},
+	"budget":     {"Budget", "Ngân sách"},
+	"threshold":  {"Threshold", "Ngưỡng"},
+	"summary":    {"Request", "Yêu cầu"},
+	"status":     {"Status", "Trạng thái"},
+	"version":    {"Version", "Phiên bản"},
+	"run":        {"Run", "Lượt chạy"},
+	"error":      {"Error", "Lỗi"},
+	"channel":    {"Channel", "Kênh"},
+	"source":     {"Source", "Nguồn"},
+	"total_name": {"whole tenant", "toàn tenant"},
+}
+
+func label(key, locale string) string { return labels[key].in(locale) }
+
+// links maps event types to SPA routes.
+var links = map[string]string{
+	events.AnomalyDetected:        "/#/anomalies",
+	events.BudgetThresholdCrossed: "/#/budgets",
+	events.BudgetVersionApproved:  "/#/budgets",
+	events.ApprovalRequested:      "/#/admin",
+	events.ApprovalDecided:        "/#/admin",
+	events.IngestRunFailed:        "/",
+}
+
+func str(v any) string {
+	switch t := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return t
+	case json.Number:
+		return t.String()
+	case bool:
+		if t {
+			return "true"
+		}
+		return "false"
+	default:
+		b, _ := json.Marshal(t)
+		return string(b)
+	}
+}
+
+func scope(dimension, value, locale string) string {
+	if dimension == "" {
+		return label("total_name", locale)
+	}
+	return dimension + " = " + value
+}
+
+// Render turns an event into a message in locale ("en" or "vi"). Amounts
+// are the decimal strings of the payload, never parsed as floats.
+func Render(e events.Envelope, locale, publicURL string) Message {
+	var d map[string]any
+	dec := json.NewDecoder(strings.NewReader(string(e.Data)))
+	dec.UseNumber()
+	_ = dec.Decode(&d)
+	g := func(k string) string { return str(d[k]) }
+	title, ok := titles[e.Type]
+	m := Message{Title: e.Type}
+	if ok {
+		m.Title = title.in(locale)
+	}
+	add := func(key, value string) {
+		if value != "" {
+			m.Facts = append(m.Facts, Fact{Label: label(key, locale), Value: value})
+		}
+	}
+	add("severity", e.Severity)
+	switch e.Type {
+	case events.AnomalyDetected:
+		sc := scope(g("dimension"), g("value"), locale)
+		m.Summary = fmt.Sprintf("%s: %s %s → %s %s (+%s)", sc, g("expected"), g("currency"), g("actual"), g("currency"), g("impact"))
+		add("scope", sc)
+		add("date", g("usage_date"))
+		add("expected", g("expected")+" "+g("currency"))
+		add("actual", g("actual")+" "+g("currency"))
+		impact := "+" + g("impact") + " " + g("currency")
+		if p := g("impact_percent"); p != "" {
+			impact += " (+" + p + "%)"
+		}
+		add("impact", impact)
+		add("source", g("source"))
+		if list, ok := d["contributors"].([]any); ok && len(list) > 0 {
+			var parts []string
+			for _, c := range list {
+				if cm, ok := c.(map[string]any); ok {
+					parts = append(parts, fmt.Sprintf("%s +%s", str(cm["value"]), str(cm["impact"])))
+				}
+			}
+			add("drivers", strings.Join(parts, "; "))
+		}
+	case events.BudgetThresholdCrossed:
+		sc := scope(g("dimension"), g("value"), locale)
+		m.Summary = fmt.Sprintf("%s %s: %s / %s %s (%s%%)", sc, g("month"), g("actual"), g("amount"), g("currency"), g("percent"))
+		add("scope", sc)
+		add("month", g("month"))
+		add("budget", g("amount")+" "+g("currency"))
+		add("actual", g("actual")+" "+g("currency")+" ("+g("percent")+"%)")
+		add("threshold", g("threshold")+"%")
+		add("version", g("version_no"))
+	case events.BudgetVersionApproved:
+		m.Summary = fmt.Sprintf("%s v%s: %s %s", g("name"), g("version_no"), g("total"), g("currency"))
+		add("version", g("version_no")+" "+g("name"))
+	case events.ApprovalRequested, events.ApprovalDecided:
+		m.Summary = g("summary")
+		add("summary", g("summary"))
+		add("status", g("status"))
+	case events.IngestRunFailed:
+		m.Summary = g("error")
+		add("run", g("run_id"))
+		add("error", g("error"))
+	case events.NotificationTest:
+		m.Summary = text{"This channel is configured correctly.", "Kênh này đã được cấu hình đúng."}.in(locale)
+		add("channel", g("channel_id"))
+	default:
+		m.Summary = e.Type
+	}
+	if path, ok := links[e.Type]; ok && publicURL != "" {
+		m.Link = strings.TrimRight(publicURL, "/") + path
+	}
+	return m
+}

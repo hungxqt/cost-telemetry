@@ -65,6 +65,25 @@ data "aws_iam_policy_document" "kms_base" {
 data "aws_iam_policy_document" "kms_sns" {
   source_policy_documents = [data.aws_iam_policy_document.kms_base.json]
   statement {
+    sid       = "EventBridgeBusOfThisCell"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["events.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account_id]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "kms:EncryptionContext:aws:events:event-bus:arn"
+      values   = [local.event_bus_arn]
+    }
+  }
+  statement {
     sid       = "CloudWatchAlarmsToEncryptedTopic"
     actions   = ["kms:Decrypt", "kms:GenerateDataKey*"]
     resources = ["*"]

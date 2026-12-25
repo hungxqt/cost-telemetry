@@ -24,6 +24,12 @@ const (
 	PermissionApprovalsRead   = rbac.ApprovalsRead
 	PermissionApprovalsDecide = rbac.ApprovalsDecide
 	PermissionAuditRead       = rbac.AuditRead
+
+	PermissionBudgetsRead         = rbac.BudgetsRead
+	PermissionBudgetsImport       = rbac.BudgetsImport
+	PermissionAnomaliesRead       = rbac.AnomaliesRead
+	PermissionAnomaliesManage     = rbac.AnomaliesManage
+	PermissionNotificationsManage = rbac.NotificationsManage
 )
 
 // SessionCookie is the name of the session cookie.

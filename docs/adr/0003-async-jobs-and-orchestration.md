@@ -56,3 +56,16 @@ Bản đề xuất trước dùng SQS cho job. Sau khi chốt D2, bản này chu
 - Khoá "không chạy chồng" là lease tên `pipeline` trong `ct.tenant_leases`, giữ bởi run ID.
 - State machine (`infra/modules/cell/pipeline.tf`): Collect → Transform → Mart → Reconcile, mỗi bước là một ECS task `ingest <bước>`; mọi lỗi đi vào `MarkFailed` (`ingest fail`) để đánh dấu run thất bại và trả lease.
 - Outbox và EventBridge chưa làm; thuộc Giai đoạn 3 (thông báo).
+
+## Ghi chú triển khai (Giai đoạn 3)
+
+- **Outbox:** `internal/events.Emit` ghi `ct.outbox_events` trong transaction nghiệp vụ và xếp job `events.dispatch` (dedupe `dispatch`) trong cùng transaction. Worker còn xếp job này mỗi phút cho mỗi tenant, để bắt sự kiện phát ra khi một job dispatch đang chạy.
+- **Dispatch:** mỗi lô tối đa 100 sự kiện, khoá bằng `FOR UPDATE SKIP LOCKED`. Với mỗi sự kiện, router của `internal/notify` tạo một delivery và một job `notify.deliver` cho mỗi kênh khớp loại sự kiện và mức độ. Nếu bật, lô được phát lên EventBridge bus của cell trước khi đánh dấu `dispatched_at`. Phát lại khi lỗi là at-least-once; bên nhận lọc trùng theo `id`.
+- **Notifier chạy trong worker, không dùng Lambda.** Bản kiến trúc ban đầu đặt notifier là Lambda nhận từ EventBridge. Giai đoạn 3 chọn job `notify.deliver` trong `cmd/worker`, vì:
+  - một runtime và một image cho mọi việc nền; không cần đóng gói và cấp mạng cho Lambda trong VPC;
+  - retry, backoff và trạng thái `dead` dùng lại hàng đợi job; lịch sử gửi nằm trong `ct.notification_deliveries`, quản trị tenant xem được;
+  - local và test chạy đúng đường production.
+  EventBridge bus vẫn có, làm điểm tích hợp cho rule của khách (ITSM, account khác).
+- **Retry của một lần gửi:** 8 lần, backoff 10 s → 1280 s, tổng khoảng 42 phút, nằm trong mục tiêu anomaly ≤ 1 giờ (NFR-FRS). Lần cuối thất bại thì delivery thành `failed` và log `alarm=notification_failed`.
+- **Pipeline:** thêm bước `analyze` sau `reconcile` (Step Functions và `ingest analyze`). Bước này chạy anomaly rule, đọc AWS Cost Anomaly Detection và kiểm ngưỡng ngân sách; sự kiện được phát trong transaction ghi kết quả. Lượt chạy thất bại phát `ingest.run_failed`.
+- **Job định kỳ mới:** `maintenance.cleanup` mỗi giờ: xoá phiên và login request hết hạn, chuyển yêu cầu duyệt quá hạn sang `expired`, xoá credential break-glass đã hết hạn, xoá sự kiện outbox đã phát quá 90 ngày.

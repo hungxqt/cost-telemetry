@@ -54,6 +54,11 @@ type Deps struct {
 	Identity IdentityService
 	Audit    AuditReader
 	Login    AuthConfig
+	// Phase 3: budgets, anomalies, notification channels, break-glass sign-in.
+	Budgets       BudgetService
+	Anomalies     AnomalyService
+	Notifications NotificationService
+	Breakglass    BreakglassService // nil disables break-glass sign-in
 	// SPA, when set, is served for GET requests outside /api/ (ADR-0007).
 	SPA fs.FS
 }
@@ -68,6 +73,8 @@ func NewHandler(d Deps) (http.Handler, error) {
 func Routes(d Deps) []Route {
 	c := costHandlers{logger: d.Logger, cost: d.Cost, ingest: d.Ingest}
 	a := adminHandlers{logger: d.Logger, identity: d.Identity, audit: d.Audit, auth: d.Login}
+	p := phase3Handlers{logger: d.Logger, budgets: d.Budgets, anomalies: d.Anomalies, channels: d.Notifications,
+		breakglass: d.Breakglass, auth: d.Login}
 	return []Route{
 		{Method: http.MethodGet, Path: "/healthz", Permission: PermissionPublic, Handler: healthz},
 		{Method: http.MethodGet, Path: "/readyz", Permission: PermissionPublic, Handler: readyz(d.Logger, d.DB)},
@@ -91,6 +98,23 @@ func Routes(d Deps) []Route {
 		{Method: http.MethodPost, Path: "/api/v1/approvals/{request_id}/decision", Permission: PermissionApprovalsDecide, Handler: a.decide},
 		{Method: http.MethodGet, Path: "/api/v1/admin/audit", Permission: PermissionAuditRead, Handler: a.listAudit},
 		{Method: http.MethodGet, Path: "/api/v1/admin/audit/verify", Permission: PermissionAuditRead, Handler: a.verifyAudit},
+		{Method: http.MethodPost, Path: "/api/v1/auth/breakglass", Permission: PermissionPublic, Handler: p.breakglassLogin},
+		{Method: http.MethodGet, Path: "/api/v1/budgets/template", Permission: PermissionBudgetsRead, Handler: p.budgetTemplate},
+		{Method: http.MethodGet, Path: "/api/v1/budgets/versions", Permission: PermissionBudgetsRead, Handler: p.listBudgetVersions},
+		{Method: http.MethodPost, Path: "/api/v1/budgets/versions", Permission: PermissionBudgetsImport, Handler: p.importBudget},
+		{Method: http.MethodGet, Path: "/api/v1/budgets/versions/{version_id}", Permission: PermissionBudgetsRead, Handler: p.getBudgetVersion},
+		{Method: http.MethodPost, Path: "/api/v1/budgets/versions/{version_id}/submit", Permission: PermissionBudgetsImport, Handler: p.submitBudget},
+		{Method: http.MethodGet, Path: "/api/v1/budgets/status", Permission: PermissionBudgetsRead, Handler: p.budgetStatus},
+		{Method: http.MethodGet, Path: "/api/v1/anomalies", Permission: PermissionAnomaliesRead, Handler: p.listAnomalies},
+		{Method: http.MethodPost, Path: "/api/v1/anomalies/{anomaly_id}/status", Permission: PermissionAnomaliesManage, Handler: p.setAnomalyStatus},
+		{Method: http.MethodGet, Path: "/api/v1/anomalies/rules", Permission: PermissionAnomaliesRead, Handler: p.anomalyRules},
+		{Method: http.MethodPut, Path: "/api/v1/anomalies/rules", Permission: PermissionAnomaliesManage, Handler: p.setAnomalyRules},
+		{Method: http.MethodGet, Path: "/api/v1/admin/notification-channels", Permission: PermissionNotificationsManage, Handler: p.listChannels},
+		{Method: http.MethodPost, Path: "/api/v1/admin/notification-channels", Permission: PermissionNotificationsManage, Handler: p.createChannel},
+		{Method: http.MethodPatch, Path: "/api/v1/admin/notification-channels/{channel_id}", Permission: PermissionNotificationsManage, Handler: p.updateChannel},
+		{Method: http.MethodDelete, Path: "/api/v1/admin/notification-channels/{channel_id}", Permission: PermissionNotificationsManage, Handler: p.deleteChannel},
+		{Method: http.MethodPost, Path: "/api/v1/admin/notification-channels/{channel_id}/test", Permission: PermissionNotificationsManage, Handler: p.testChannel},
+		{Method: http.MethodGet, Path: "/api/v1/admin/notification-deliveries", Permission: PermissionNotificationsManage, Handler: p.listDeliveries},
 	}
 }
 

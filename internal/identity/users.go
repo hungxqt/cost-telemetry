@@ -16,6 +16,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/audit"
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
+	"github.com/hungxqt/cost-telemetry/internal/events"
 	"github.com/hungxqt/cost-telemetry/internal/rbac"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
@@ -278,10 +279,6 @@ func toApproval(r dbgen.CtApprovalRequest) Approval {
 }
 
 func (s *Service) requestApproval(ctx context.Context, q *dbgen.Queries, actor Actor, c RoleChange) (Approval, error) {
-	payload, err := json.Marshal(c)
-	if err != nil {
-		return Approval{}, err
-	}
 	var parts []string
 	if len(c.Grant) > 0 {
 		parts = append(parts, "grant "+strings.Join(c.Grant, ", "))
@@ -289,15 +286,31 @@ func (s *Service) requestApproval(ctx context.Context, q *dbgen.Queries, actor A
 	if len(c.Revoke) > 0 {
 		parts = append(parts, "revoke "+strings.Join(c.Revoke, ", "))
 	}
+	return s.RequestApproval(ctx, q, actor, KindRoleChange, strings.Join(parts, "; ")+" for user "+c.UserID, c)
+}
+
+// RequestApproval opens a maker-checker request of kind in the transaction
+// of q, audits it and emits an approval.requested event. actor is the maker.
+func (s *Service) RequestApproval(ctx context.Context, q *dbgen.Queries, actor Actor, kind, summary string, payload any) (Approval, error) {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return Approval{}, err
+	}
+	if len(summary) > 500 {
+		summary = summary[:500]
+	}
 	row, err := q.CreateApprovalRequest(ctx, dbgen.CreateApprovalRequestParams{
-		Kind: "role_change", Payload: payload, Summary: strings.Join(parts, "; ") + " for user " + c.UserID,
-		RequestedBy: actor.UserID, ExpiresAt: time.Now().Add(s.approvalTTL()),
+		Kind: kind, Payload: raw, Summary: summary, RequestedBy: actor.UserID, ExpiresAt: time.Now().Add(s.approvalTTL()),
 	})
 	if err != nil {
 		return Approval{}, err
 	}
 	if err := audit.Record(ctx, q, actor.event("approvals.requested", "approval", row.RequestID,
-		map[string]any{"kind": row.Kind, "payload": c})); err != nil {
+		map[string]any{"kind": row.Kind, "payload": json.RawMessage(raw)})); err != nil {
+		return Approval{}, err
+	}
+	if _, err := events.Emit(ctx, q, events.Event{Type: events.ApprovalRequested, SubjectType: "approval", SubjectID: row.RequestID,
+		Payload: map[string]any{"request_id": row.RequestID, "kind": row.Kind, "summary": row.Summary, "expires_at": row.ExpiresAt}}); err != nil {
 		return Approval{}, err
 	}
 	return toApproval(row), nil
@@ -345,24 +358,19 @@ func (s *Service) Decide(ctx context.Context, tenant tenancy.ID, actor Actor, pe
 		if row.RequestedBy == actor.UserID {
 			return ErrSelfApproval
 		}
-		var change RoleChange
-		if row.Kind == "role_change" {
-			if !perms[rbac.UsersManage] {
-				return ErrForbidden
-			}
-			if err := json.Unmarshal(row.Payload, &change); err != nil {
-				return err
-			}
-			if change.UserID == actor.UserID {
-				return ErrSelf
-			}
+		kind, ok := s.kind(row.Kind)
+		if !ok {
+			return fmt.Errorf("identity: no handler for approval kind %q", row.Kind)
+		}
+		if !perms[kind.Permission] {
+			return ErrForbidden
 		}
 		status := "rejected"
 		if approve {
 			status = "approved"
-			if err := applyRoles(ctx, q, actor, change); err != nil {
-				return err
-			}
+		}
+		if err := kind.Apply(ctx, q, actor, toApproval(row), approve); err != nil {
+			return err
 		}
 		var r *string
 		if reason != "" {
@@ -381,6 +389,10 @@ func (s *Service) Decide(ctx context.Context, tenant tenancy.ID, actor Actor, pe
 			map[string]any{"kind": row.Kind, "reason": reason})); err != nil {
 			return err
 		}
+		if _, err := events.Emit(ctx, q, events.Event{Type: events.ApprovalDecided, SubjectType: "approval", SubjectID: requestID,
+			Payload: map[string]any{"request_id": requestID, "kind": row.Kind, "summary": row.Summary, "status": status}}); err != nil {
+			return err
+		}
 		row.Status, row.DecidedBy, row.DecisionReason = status, &actor.UserID, r
 		now := time.Now()
 		row.DecidedAt = &now
@@ -388,6 +400,52 @@ func (s *Service) Decide(ctx context.Context, tenant tenancy.ID, actor Actor, pe
 		return nil
 	})
 	return out, err
+}
+
+// Approval kinds.
+const (
+	KindRoleChange    = "role_change"
+	KindBudgetVersion = "budget_version"
+)
+
+// ApprovalKind decides requests of one kind.
+type ApprovalKind struct {
+	// Permission the checker needs in addition to approvals:decide.
+	Permission rbac.Permission
+	// Apply runs in the decision's transaction, before the request is marked
+	// decided. approved is false for a rejection. It may refuse the decision,
+	// for example with ErrSelfApproval.
+	Apply func(ctx context.Context, q *dbgen.Queries, actor Actor, req Approval, approved bool) error
+}
+
+// RegisterKind adds the handler of an approval kind.
+func (s *Service) RegisterKind(name string, k ApprovalKind) {
+	if s.kinds == nil {
+		s.kinds = map[string]ApprovalKind{}
+	}
+	s.kinds[name] = k
+}
+
+func (s *Service) kind(name string) (ApprovalKind, bool) {
+	if name == KindRoleChange {
+		return ApprovalKind{Permission: rbac.UsersManage, Apply: applyRoleChange}, true
+	}
+	k, ok := s.kinds[name]
+	return k, ok
+}
+
+func applyRoleChange(ctx context.Context, q *dbgen.Queries, actor Actor, req Approval, approved bool) error {
+	var change RoleChange
+	if err := json.Unmarshal(req.Payload, &change); err != nil {
+		return err
+	}
+	if change.UserID == actor.UserID {
+		return ErrSelf
+	}
+	if !approved {
+		return nil
+	}
+	return applyRoles(ctx, q, actor, change)
 }
 
 // ValidStatus reports whether s is an approval status.

@@ -19,7 +19,12 @@ locals {
   needs_public    = var.egress == "nat" || var.alb_internet_facing
 
   # Interface endpoints needed without NAT. Gateway endpoint for S3 is always on.
-  interface_endpoints = var.egress == "none" ? toset(["ecr.api", "ecr.dkr", "logs", "sts", "secretsmanager", "kms", "states"]) : toset([])
+  # Phase 3 adds the event bus and the SES API when they are used.
+  interface_endpoints = var.egress == "none" ? toset(concat(
+    ["ecr.api", "ecr.dkr", "logs", "sts", "secretsmanager", "kms", "states"],
+    var.event_bus_enabled ? ["events"] : [],
+    var.notify_email_transport == "ses" ? ["email"] : [],
+  )) : toset([])
 }
 
 resource "aws_vpc" "this" {
