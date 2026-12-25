@@ -4,7 +4,7 @@
 
 | Công cụ | Phiên bản | Ghi chú |
 |---|---|---|
-| Go | 1.27 | Theo `go.mod` |
+| Go | 1.27.5 | Theo `go.mod`; bản vá thấp hơn bị govulncheck chặn vì lỗ hổng stdlib |
 | Node.js | 24 | Theo `web/.nvmrc` |
 | Docker | Docker Desktop hoặc Docker Engine có Compose v2 | Cho Docker Compose, integration test và sqlc |
 | Terraform | 1.17.x | Chỉ cần khi sửa `infra/` |
