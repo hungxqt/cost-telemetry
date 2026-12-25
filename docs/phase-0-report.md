@@ -7,7 +7,7 @@ Ngày: 2026-12-25. Phạm vi: các hạng mục Giai đoạn 0 không bị chặ
 | Hạng mục | Nội dung | Vị trí |
 |---|---|---|
 | Cấu trúc repo | Monorepo theo ADR-0012 | Toàn repo |
-| Go module và skeleton | Module `costtelemetry`, 5 entrypoint: `api`, `worker`, `ingest`, `agent`, `migrate`. Mỗi entrypoint có graceful shutdown theo SIGTERM | `cmd/` |
+| Go module và skeleton | Module `github.com/hungxqt/cost-telemetry`, 5 entrypoint: `api`, `worker`, `ingest`, `agent`, `migrate`. Mỗi entrypoint có graceful shutdown theo SIGTERM | `cmd/` |
 | Cấu hình | Đọc biến `CT_*` qua hàm lookup tường minh; báo mọi lỗi cùng lúc; phân biệt `local/dev/stg/prod` | `internal/platform/config` |
 | Logging | `slog` JSON hoặc text, gắn `service`, `environment`, `version`, `request_id`, `trace_id`, `span_id` | `internal/platform/logging` |
 | Observability | OpenTelemetry: mặc định chỉ propagation, OTLP/HTTP khi bật; `otelhttp` cho API | `internal/platform/telemetry`, `internal/httpapi` |

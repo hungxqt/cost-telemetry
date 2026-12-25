@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"costtelemetry/internal/platform/config"
+	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 )
 
 func TestServeStopsGracefullyOnCancel(t *testing.T) {

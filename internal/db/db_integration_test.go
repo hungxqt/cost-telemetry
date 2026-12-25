@@ -19,11 +19,11 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
-	"costtelemetry/internal/db"
-	"costtelemetry/internal/db/dbgen"
-	"costtelemetry/internal/platform/config"
-	"costtelemetry/internal/platform/money"
-	"costtelemetry/internal/tenancy"
+	"github.com/hungxqt/cost-telemetry/internal/db"
+	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
+	"github.com/hungxqt/cost-telemetry/internal/platform/config"
+	"github.com/hungxqt/cost-telemetry/internal/platform/money"
+	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
 
 // postgresImage matches docker-compose.yml so that tests and local development

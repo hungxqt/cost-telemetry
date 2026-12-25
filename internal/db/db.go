@@ -12,9 +12,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"costtelemetry/internal/db/dbgen"
-	"costtelemetry/internal/platform/config"
-	"costtelemetry/internal/tenancy"
+	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
+	"github.com/hungxqt/cost-telemetry/internal/platform/config"
+	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
 
 // Open creates a connection pool and verifies connectivity. applicationName

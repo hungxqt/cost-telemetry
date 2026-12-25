@@ -1,4 +1,4 @@
-module costtelemetry
+module github.com/hungxqt/cost-telemetry
 
 go 1.27.5
 

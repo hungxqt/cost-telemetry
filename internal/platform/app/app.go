@@ -12,10 +12,10 @@ import (
 	"syscall"
 	"time"
 
-	"costtelemetry/internal/platform/buildinfo"
-	"costtelemetry/internal/platform/config"
-	"costtelemetry/internal/platform/logging"
-	"costtelemetry/internal/platform/telemetry"
+	"github.com/hungxqt/cost-telemetry/internal/platform/buildinfo"
+	"github.com/hungxqt/cost-telemetry/internal/platform/config"
+	"github.com/hungxqt/cost-telemetry/internal/platform/logging"
+	"github.com/hungxqt/cost-telemetry/internal/platform/telemetry"
 )
 
 // Runtime holds the shared dependencies of a running entrypoint.

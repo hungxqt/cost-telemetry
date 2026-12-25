@@ -13,7 +13,7 @@ sql:
           # Financial values are exact decimals, never float64 (ADR-0011).
           - db_type: pg_catalog.numeric
             go_type:
-              import: costtelemetry/internal/platform/money
+              import: github.com/hungxqt/cost-telemetry/internal/platform/money
               type: Decimal
           - db_type: timestamptz
             go_type:

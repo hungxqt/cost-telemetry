@@ -4,7 +4,7 @@ package buildinfo
 import "runtime/debug"
 
 // version and commit are set at build time with
-// -ldflags "-X costtelemetry/internal/platform/buildinfo.version=... -X costtelemetry/internal/platform/buildinfo.commit=...".
+// -ldflags "-X github.com/hungxqt/cost-telemetry/internal/platform/buildinfo.version=... -X github.com/hungxqt/cost-telemetry/internal/platform/buildinfo.commit=...".
 var (
 	version = "dev"
 	commit  = ""

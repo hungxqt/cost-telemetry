@@ -18,11 +18,11 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
-	"costtelemetry/internal/db"
-	"costtelemetry/internal/db/dbgen"
-	"costtelemetry/internal/platform/app"
-	"costtelemetry/internal/platform/config"
-	"costtelemetry/internal/tenancy"
+	"github.com/hungxqt/cost-telemetry/internal/db"
+	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
+	"github.com/hungxqt/cost-telemetry/internal/platform/app"
+	"github.com/hungxqt/cost-telemetry/internal/platform/config"
+	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
 
 const usage = `usage: migrate <command> [flags]

@@ -15,7 +15,7 @@ import (
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
-	"costtelemetry/internal/platform/buildinfo"
+	"github.com/hungxqt/cost-telemetry/internal/platform/buildinfo"
 )
 
 // Permission names the right needed to call a route. PermissionPublic marks
