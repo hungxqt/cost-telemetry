@@ -1,0 +1,135 @@
+// Package httpapi assembles the HTTP API: routes, permissions and middleware.
+//
+// Every route declares a permission. Routes without one are rejected when the
+// handler is built, and every non-public route is denied until authentication
+// is introduced (default deny).
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
+	"costtelemetry/internal/platform/buildinfo"
+)
+
+// Permission names the right needed to call a route. PermissionPublic marks
+// routes that need no authentication.
+type Permission string
+
+// PermissionPublic marks routes reachable without authentication.
+const PermissionPublic Permission = "public"
+
+// Route binds a method and path pattern (net/http ServeMux syntax) to a handler.
+type Route struct {
+	Method     string
+	Path       string
+	Permission Permission
+	Handler    http.HandlerFunc
+}
+
+// Pinger reports whether a dependency is reachable. *pgxpool.Pool satisfies it.
+type Pinger interface {
+	Ping(ctx context.Context) error
+}
+
+// Deps are the dependencies of the HTTP API.
+type Deps struct {
+	Logger       *slog.Logger
+	DB           Pinger
+	Build        buildinfo.Info
+	MaxBodyBytes int64
+	HSTS         bool
+}
+
+// NewHandler returns the API handler with all routes and middleware.
+func NewHandler(d Deps) (http.Handler, error) {
+	return newHandler(d, Routes(d))
+}
+
+// Routes lists every API route. The OpenAPI contract in api/openapi/openapi.yaml
+// must describe exactly these routes; a test enforces it.
+func Routes(d Deps) []Route {
+	return []Route{
+		{Method: http.MethodGet, Path: "/healthz", Permission: PermissionPublic, Handler: healthz},
+		{Method: http.MethodGet, Path: "/readyz", Permission: PermissionPublic, Handler: readyz(d.Logger, d.DB)},
+		{Method: http.MethodGet, Path: "/api/v1/version", Permission: PermissionPublic, Handler: version(d.Build)},
+	}
+}
+
+func newHandler(d Deps, routes []Route) (http.Handler, error) {
+	if d.Logger == nil {
+		return nil, errors.New("httpapi: logger is required")
+	}
+	mux := http.NewServeMux()
+	seen := make(map[string]bool, len(routes))
+	for _, rt := range routes {
+		pattern := rt.Method + " " + rt.Path
+		switch {
+		case rt.Permission == "":
+			return nil, fmt.Errorf("httpapi: route %s has no permission", pattern)
+		case rt.Handler == nil:
+			return nil, fmt.Errorf("httpapi: route %s has no handler", pattern)
+		case seen[pattern]:
+			return nil, fmt.Errorf("httpapi: route %s is registered twice", pattern)
+		}
+		seen[pattern] = true
+		mux.Handle(pattern, authorize(rt.Permission, rt.Handler))
+	}
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		writeProblem(w, r, http.StatusNotFound, "not_found", "The requested resource does not exist.")
+	})
+
+	var h http.Handler = mux
+	h = limitBody(d.MaxBodyBytes, h)
+	h = securityHeaders(d.HSTS, h)
+	h = accessLog(d.Logger, h)
+	h = recoverPanics(d.Logger, h)
+	h = withRequestID(h)
+	h = otelhttp.NewHandler(h, "http.server",
+		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string { return "HTTP " + r.Method }))
+	return h, nil
+}
+
+// authorize enforces default deny. Authentication arrives in phase 2; until
+// then only public routes are reachable.
+func authorize(p Permission, next http.Handler) http.Handler {
+	if p == PermissionPublic {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeProblem(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
+	})
+}
+
+func healthz(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func readyz(logger *slog.Logger, db Pinger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if db == nil {
+			writeProblem(w, r, http.StatusServiceUnavailable, "not_ready", "A required dependency is unavailable.")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := db.Ping(ctx); err != nil {
+			logger.WarnContext(r.Context(), "readiness check failed", slog.String("dependency", "database"), slog.Any("error", err))
+			writeProblem(w, r, http.StatusServiceUnavailable, "not_ready", "A required dependency is unavailable.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+	}
+}
+
+func version(info buildinfo.Info) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, info)
+	}
+}

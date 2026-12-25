@@ -1,0 +1,11 @@
+# Audit retention must be confirmed with the customer's compliance team (docs/open-decisions.md, NFR-AUD).
+aws_account_id       = "<12-digit-account-id>"
+region               = "ap-southeast-1"
+cell_id              = "<cell-id>"
+environment          = "prod"
+deployment_model     = "dedicated"
+audit_retention_days = 1825
+
+tags = {
+  Owner = "<team-or-owner>"
+}

@@ -1,0 +1,89 @@
+openapi: 3.1.0
+info:
+  title: Cost Telemetry API
+  version: 0.1.0
+  description: |
+    HTTP contract between the SPA and the Go API. Every operation declares
+    x-ct-permission; the Go route table must match this file (contract test).
+servers:
+  - url: /
+paths:
+  /healthz:
+    get:
+      operationId: getHealth
+      summary: Liveness probe. Does not check dependencies.
+      x-ct-permission: public
+      responses:
+        "200":
+          description: The process is running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: Readiness probe. Checks the database connection.
+      x-ct-permission: public
+      responses:
+        "200":
+          description: The service can accept traffic.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Status"
+        "503":
+          description: A required dependency is unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/version:
+    get:
+      operationId: getVersion
+      summary: Build information of the running API.
+      x-ct-permission: public
+      responses:
+        "200":
+          description: Build information.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VersionInfo"
+components:
+  schemas:
+    Status:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+    VersionInfo:
+      type: object
+      required: [version, commit, go_version]
+      properties:
+        version:
+          type: string
+        commit:
+          type: string
+        go_version:
+          type: string
+    Problem:
+      description: RFC 9457 problem detail with a stable machine-readable code.
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        request_id:
+          type: string

@@ -1,0 +1,146 @@
+# Deploys one cell in one environment from an image digest produced by
+# release.yml.
+#
+#   plan  (GitHub environment "<env>-plan", plan role, read-only)
+#     -> apply (GitHub environment "<env>", deploy role; add required
+#        reviewers to "prod" in the repository settings for manual approval)
+#
+# Required variables on each GitHub environment (not set yet):
+#   CT_AWS_ACCOUNT_ID, CT_AWS_REGION, CT_STATE_BUCKET, CT_PLAN_ROLE_ARN (on <env>-plan),
+#   CT_DEPLOY_ROLE_ARN (on <env>), CT_SOURCE_IMAGE (build registry repository URI)
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [dev, stg, prod]
+        required: true
+      cell_id:
+        description: Cell identifier
+        type: string
+        required: true
+      image_digest:
+        description: Image digest from the release workflow (sha256:...)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-${{ inputs.environment }}-${{ inputs.cell_id }}
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "1"
+  TF_DIR: infra/stacks/cell
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}-plan
+    steps:
+      - name: Validate inputs
+        env:
+          CELL_ID: ${{ inputs.cell_id }}
+          DIGEST: ${{ inputs.image_digest }}
+        run: |
+          echo "$CELL_ID" | grep -Eq '^[a-z0-9]([a-z0-9-]{0,18}[a-z0-9])?$' || { echo "::error::invalid cell_id"; exit 1; }
+          echo "$DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$' || { echo "::error::invalid image_digest"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.CT_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.CT_AWS_REGION }}
+          role-session-name: ct-plan-${{ github.run_id }}
+      - name: terraform init
+        env:
+          BUCKET: ${{ vars.CT_STATE_BUCKET }}
+          REGION: ${{ vars.CT_AWS_REGION }}
+          CELL_ID: ${{ inputs.cell_id }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          terraform -chdir="$TF_DIR" init -input=false \
+            -backend-config="bucket=$BUCKET" \
+            -backend-config="key=cells/$CELL_ID/$ENVIRONMENT/terraform.tfstate" \
+            -backend-config="region=$REGION" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+      - name: terraform plan
+        env:
+          TF_VAR_aws_account_id: ${{ vars.CT_AWS_ACCOUNT_ID }}
+          TF_VAR_region: ${{ vars.CT_AWS_REGION }}
+          TF_VAR_cell_id: ${{ inputs.cell_id }}
+          TF_VAR_environment: ${{ inputs.environment }}
+        run: terraform -chdir="$TF_DIR" plan -input=false -out=tfplan
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tfplan-${{ inputs.environment }}-${{ inputs.cell_id }}
+          path: ${{ env.TF_DIR }}/tfplan
+          retention-days: 1
+
+  apply:
+    name: apply
+    needs: plan
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tfplan-${{ inputs.environment }}-${{ inputs.cell_id }}
+          path: ${{ env.TF_DIR }}
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.CT_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.CT_AWS_REGION }}
+          role-session-name: ct-deploy-${{ github.run_id }}
+      - name: terraform apply
+        env:
+          BUCKET: ${{ vars.CT_STATE_BUCKET }}
+          REGION: ${{ vars.CT_AWS_REGION }}
+          CELL_ID: ${{ inputs.cell_id }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          terraform -chdir="$TF_DIR" init -input=false \
+            -backend-config="bucket=$BUCKET" \
+            -backend-config="key=cells/$CELL_ID/$ENVIRONMENT/terraform.tfstate" \
+            -backend-config="region=$REGION" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+          terraform -chdir="$TF_DIR" apply -input=false tfplan
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Promote image by digest
+        env:
+          SOURCE: ${{ vars.CT_SOURCE_IMAGE }}
+          DIGEST: ${{ inputs.image_digest }}
+        run: |
+          go install github.com/google/go-containerregistry/cmd/crane@v0.22.1
+          target="$(terraform -chdir="$TF_DIR" output -json cell | jq -r .ecr_repository_url)"
+          aws ecr get-login-password | "$(go env GOPATH)/bin/crane" auth login "${target%%/*}" -u AWS --password-stdin
+          # crane copies manifests byte for byte, so the digest stays identical.
+          "$(go env GOPATH)/bin/crane" copy "$SOURCE@$DIGEST" "$target:${DIGEST#sha256:}"
+          copied="$("$(go env GOPATH)/bin/crane" digest "$target:${DIGEST#sha256:}")"
+          [ "$copied" = "$DIGEST" ] || { echo "::error::digest changed during promotion ($copied)"; exit 1; }
+      - name: Database migration and service rollout
+        run: echo "::notice::migrate task and ECS blue/green rollout are added in phase 1 together with the compute part of the cell module"

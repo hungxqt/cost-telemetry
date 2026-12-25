@@ -1,0 +1,84 @@
+# Local development environment. No AWS credentials are needed.
+#   cp .env.example .env        # then set the local-only passwords
+#   docker compose up --build   # postgres, migrate, api, worker
+#   docker compose --profile tracing up --build   # adds Jaeger at http://localhost:16686
+name: cost-telemetry
+
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: build/docker/backend.Dockerfile
+  image: cost-telemetry-backend:local
+  restart: "no"
+
+x-backend-env: &backend-env
+  CT_ENVIRONMENT: local
+  CT_LOG_FORMAT: ${CT_LOG_FORMAT:-text}
+  CT_LOG_LEVEL: ${CT_LOG_LEVEL:-info}
+  CT_TRACES_EXPORTER: ${CT_TRACES_EXPORTER:-none}
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+
+services:
+  postgres:
+    build: deploy/local/postgres
+    image: cost-telemetry-postgres:local
+    environment:
+      POSTGRES_DB: ct
+      POSTGRES_USER: ct_admin
+      POSTGRES_PASSWORD: ${CT_LOCAL_DB_ADMIN_PASSWORD:?set CT_LOCAL_DB_ADMIN_PASSWORD in .env}
+      CT_LOCAL_DB_OWNER_PASSWORD: ${CT_LOCAL_DB_OWNER_PASSWORD:?set CT_LOCAL_DB_OWNER_PASSWORD in .env}
+      CT_LOCAL_DB_APP_PASSWORD: ${CT_LOCAL_DB_APP_PASSWORD:?set CT_LOCAL_DB_APP_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ct_admin -d ct"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *backend
+    command: ["/usr/local/bin/migrate", "up"]
+    environment:
+      <<: *backend-env
+      CT_MIGRATION_DATABASE_URL: postgres://ct_owner@postgres:5432/ct?sslmode=disable
+      CT_MIGRATION_DATABASE_PASSWORD: ${CT_LOCAL_DB_OWNER_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    command: ["/usr/local/bin/api"]
+    environment:
+      <<: *backend-env
+      CT_DATABASE_URL: postgres://ct_app@postgres:5432/ct?sslmode=disable
+      CT_DATABASE_PASSWORD: ${CT_LOCAL_DB_APP_PASSWORD}
+      CT_HTTP_HSTS: "false"
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *backend
+    command: ["/usr/local/bin/worker"]
+    environment:
+      <<: *backend-env
+      CT_DATABASE_URL: postgres://ct_app@postgres:5432/ct?sslmode=disable
+      CT_DATABASE_PASSWORD: ${CT_LOCAL_DB_APP_PASSWORD}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    profiles: ["tracing"]
+    ports:
+      - "127.0.0.1:16686:16686"
+
+volumes:
+  pgdata:

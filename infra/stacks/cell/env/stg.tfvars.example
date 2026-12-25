@@ -1,0 +1,9 @@
+aws_account_id   = "<12-digit-account-id>"
+region           = "ap-southeast-1"
+cell_id          = "<cell-id>"
+environment      = "stg"
+deployment_model = "dedicated"
+
+tags = {
+  Owner = "<team-or-owner>"
+}

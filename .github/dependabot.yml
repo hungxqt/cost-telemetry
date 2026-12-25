@@ -1,0 +1,33 @@
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      go:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      web:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: terraform
+    directories:
+      - /infra/stacks/cell
+      - /infra/stacks/ci-access
+      - /infra/stacks/state-backend
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directories:
+      - /build/docker
+      - /deploy/local/postgres
+    schedule:
+      interval: weekly

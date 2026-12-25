@@ -1,0 +1,26 @@
+# Architecture Decision Records
+
+Mỗi quyết định kiến trúc là một file `NNNN-<tên>.md`, viết theo [mẫu](template.md).
+
+**Trạng thái:**
+- **Đề xuất:** chờ review.
+- **Chấp nhận:** đang áp dụng.
+- **Thay thế bởi NNNN:** đã có quyết định mới thay thế.
+- **Bỏ:** không áp dụng nữa.
+
+Một số ADR ở trạng thái Đề xuất đã có phần được chốt qua các quyết định D1, D2, D6, D7. Phần đó được ghi rõ ở dòng trạng thái của từng ADR.
+
+| ADR | Quyết định | Trạng thái |
+|---|---|---|
+| [0001](0001-cell-based-multi-tenancy.md) | Single-tenant first, multi-tenant ready, triển khai theo cell; RLS từ đầu | Đề xuất (mô hình triển khai đã chốt, D2) |
+| [0002](0002-stateless-api-precomputed-marts.md) | API không giữ trạng thái; màn hình đọc mart tính sẵn | Đề xuất |
+| [0003](0003-async-jobs-and-orchestration.md) | Job bất đồng bộ trên PostgreSQL; điều phối pipeline bằng Step Functions | Đề xuất |
+| [0004](0004-ingest-and-lake-format.md) | Ingestion bằng Go, transformation bằng SQL trên DuckDB, lake Parquet + manifest | Đề xuất (chờ spike DuckDB) |
+| [0005](0005-search-in-postgres.md) | Hybrid search bằng PostgreSQL full-text + pgvector | Đề xuất (chờ spike chất lượng) |
+| [0006](0006-llm-access.md) | AI agent viết bằng Go trên Bedrock Converse, chính sách Region theo deployment | Đề xuất (ngôn ngữ và residency đã chốt, D1, D2) |
+| [0007](0007-frontend-static-spa.md) | Frontend là SPA tĩnh | Đề xuất |
+| [0008](0008-security-baseline.md) | Baseline bảo mật | Đề xuất |
+| [0009](0009-language-and-runtime.md) | Go là ngôn ngữ backend duy nhất | **Chấp nhận** |
+| [0010](0010-iac-and-delivery.md) | Terraform theo module cell; GitHub Actions với OIDC; promote cùng digest | Đề xuất (nền tảng đã chốt, D7) |
+| [0011](0011-financial-numbers.md) | Số tài chính dùng decimal chính xác và PostgreSQL NUMERIC | Đề xuất |
+| [0012](0012-repository-structure.md) | Cấu trúc monorepo và công cụ phát triển | Đề xuất |

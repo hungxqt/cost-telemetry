@@ -1,0 +1,25 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: internal/db/migrations
+    queries: internal/db/queries
+    gen:
+      go:
+        package: dbgen
+        out: internal/db/dbgen
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        overrides:
+          # Financial values are exact decimals, never float64 (ADR-0011).
+          - db_type: pg_catalog.numeric
+            go_type:
+              import: costtelemetry/internal/platform/money
+              type: Decimal
+          - db_type: timestamptz
+            go_type:
+              import: time
+              type: Time
+          - db_type: jsonb
+            go_type:
+              import: encoding/json
+              type: RawMessage
