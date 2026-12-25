@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -73,6 +74,10 @@ type Worker struct {
 	PipelineStarter      string
 	PipelineStateMachine string
 	AWSRegion            string
+	// AuditArchiveURI is the Object Lock bucket of the audit export
+	// (s3://<bucket>, or file:///<dir> in local); empty disables export.
+	AuditArchiveURI     string
+	AuditExportInterval time.Duration
 }
 
 var stateMachineARN = regexp.MustCompile(`^arn:aws[a-z-]*:states:[a-z0-9-]+:[0-9]{12}:stateMachine:[A-Za-z0-9_-]{1,80}$`)
@@ -89,6 +94,14 @@ func LoadWorker(lookup LookupFunc) (Worker, error) {
 		PipelineStarter:      r.oneOf("CT_PIPELINE_STARTER", "none", "none", "stepfunctions"),
 		PipelineStateMachine: r.str("CT_PIPELINE_STATE_MACHINE_ARN", ""),
 		AWSRegion:            r.str("CT_AWS_REGION", ""),
+		AuditArchiveURI:      r.str("CT_AUDIT_ARCHIVE_URI", ""),
+		AuditExportInterval:  r.duration("CT_AUDIT_EXPORT_INTERVAL", time.Hour),
+	}
+	if a := w.AuditArchiveURI; a != "" && !strings.HasPrefix(a, "s3://") && !strings.HasPrefix(a, "file://") {
+		r.fail("CT_AUDIT_ARCHIVE_URI", "must start with s3:// or file://")
+	}
+	if strings.HasPrefix(w.AuditArchiveURI, "s3://") && !ValidRegion(w.AWSRegion) {
+		r.fail("CT_AWS_REGION", "is required with an s3:// audit archive")
 	}
 	if w.PipelineStarter == "stepfunctions" {
 		if !stateMachineARN.MatchString(w.PipelineStateMachine) {
@@ -104,12 +117,18 @@ func LoadWorker(lookup LookupFunc) (Worker, error) {
 	return w, r.err()
 }
 
-// Auth holds API authentication settings. Single sign-on arrives in phase 2;
-// until then "none" denies every non-public route and "local" grants a fixed
-// development principal, which is refused outside CT_ENVIRONMENT=local.
+// Auth holds API authentication settings. "oidc" signs users in with their
+// tenant's identity provider; "none" denies every non-public route; "local"
+// grants a fixed development principal and is refused outside
+// CT_ENVIRONMENT=local.
 type Auth struct {
-	Mode        string // "none" or "local"
-	LocalTenant string
+	Mode          string // "none", "local" or "oidc"
+	LocalTenant   string
+	RedirectURL   string // absolute URL of /api/v1/auth/callback
+	DefaultTenant string // tenant of /api/v1/auth/login without ?tenant=
+	CookieSecure  bool
+	SessionIdle   time.Duration
+	SessionMaxAge time.Duration
 }
 
 var tenantPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -118,8 +137,34 @@ var tenantPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 func LoadAuth(lookup LookupFunc, env Environment) (Auth, error) {
 	r := reader{lookup: lookup}
 	a := Auth{
-		Mode:        r.oneOf("CT_AUTH_MODE", "none", "none", "local"),
-		LocalTenant: r.str("CT_AUTH_LOCAL_TENANT", ""),
+		Mode:          r.oneOf("CT_AUTH_MODE", "none", "none", "local", "oidc"),
+		LocalTenant:   r.str("CT_AUTH_LOCAL_TENANT", ""),
+		RedirectURL:   r.str("CT_AUTH_REDIRECT_URL", ""),
+		DefaultTenant: r.str("CT_AUTH_DEFAULT_TENANT", ""),
+		CookieSecure:  r.boolean("CT_AUTH_COOKIE_SECURE", true),
+		SessionIdle:   r.duration("CT_SESSION_IDLE_TIMEOUT", 30*time.Minute),
+		SessionMaxAge: r.duration("CT_SESSION_MAX_AGE", 12*time.Hour),
+	}
+	if a.Mode == "oidc" {
+		u, err := url.Parse(a.RedirectURL)
+		switch {
+		case err != nil || u.Host == "" || !strings.HasSuffix(u.Path, "/api/v1/auth/callback"):
+			r.fail("CT_AUTH_REDIRECT_URL", "must be the absolute URL of /api/v1/auth/callback")
+		case u.Scheme != "https" && env != EnvLocal:
+			r.fail("CT_AUTH_REDIRECT_URL", "must use https outside CT_ENVIRONMENT=local")
+		}
+		if a.DefaultTenant != "" && !tenantPattern.MatchString(a.DefaultTenant) {
+			r.fail("CT_AUTH_DEFAULT_TENANT", "must be a tenant ID")
+		}
+	}
+	if !a.CookieSecure && env != EnvLocal {
+		r.fail("CT_AUTH_COOKIE_SECURE", "may only be false when CT_ENVIRONMENT=local")
+	}
+	if a.SessionIdle < time.Minute || a.SessionIdle > 24*time.Hour {
+		r.fail("CT_SESSION_IDLE_TIMEOUT", "must be between 1m and 24h")
+	}
+	if a.SessionMaxAge < a.SessionIdle || a.SessionMaxAge > 7*24*time.Hour {
+		r.fail("CT_SESSION_MAX_AGE", "must be at least the idle timeout and at most 168h")
 	}
 	if a.Mode == "local" {
 		if env != EnvLocal {

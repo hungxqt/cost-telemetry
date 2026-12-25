@@ -5,6 +5,7 @@ package db
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
+	"github.com/hungxqt/cost-telemetry/internal/db/rdsca"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
@@ -29,6 +31,15 @@ func Open(ctx context.Context, cfg config.Database, applicationName string) (*pg
 	}
 	pcfg.MaxConns = cfg.MaxConns
 	pcfg.ConnConfig.RuntimeParams["application_name"] = applicationName
+	if cfg.TLSRoots == "rds" {
+		roots, err := rdsca.Pool()
+		if err != nil {
+			return nil, err
+		}
+		// verify-full: trusted chain and matching host name; no plaintext fallback.
+		pcfg.ConnConfig.TLSConfig = &tls.Config{RootCAs: roots, ServerName: pcfg.ConnConfig.Host, MinVersion: tls.VersionTLS12}
+		pcfg.ConnConfig.Fallbacks = nil
+	}
 	if cfg.IAMAuth {
 		if err := useIAMAuth(ctx, pcfg, cfg.Region); err != nil {
 			return nil, err

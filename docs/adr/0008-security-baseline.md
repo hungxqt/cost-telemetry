@@ -85,3 +85,15 @@
 - **Mạng:** subnet DB không có route ra ngoài; ALB internal mặc định, chỉ HTTPS (TLS 1.3 policy); VPC Flow Logs vào log group mã hoá KMS; `egress = "none"` không có Internet gateway cho task, chỉ VPC endpoint.
 - **API:** chế độ `CT_AUTH_MODE=local` (một principal cố định để phát triển) bị cấu hình từ chối ngoài `CT_ENVIRONMENT=local`. Mặc định `none` từ chối mọi route không public.
 - **Còn thiếu (Giai đoạn 2):** WAF, access log của ALB, CloudFront cho SPA, SSO, kiểm chứng chỉ DB.
+
+## Bổ sung ở Giai đoạn 2
+
+- **SSO (D8: OIDC trực tiếp):** authorization code + PKCE (S256) + nonce; state lưu dạng hash, dùng một lần, hết hạn sau 10 phút; ID token kiểm bằng issuer và client ID của tenant. Người dùng được liên kết theo `(issuer, sub)`, hoặc theo e-mail đã xác minh cho người được tạo trước; có thể giới hạn domain e-mail. Cấu hình SSO chỉ đổi được bằng lệnh vận hành (`migrate configure-sso`), có audit. SAML chưa có.
+- **Phiên:** token 256 bit; DB chỉ lưu SHA-256; hết hạn khi không hoạt động (30 phút) và tuyệt đối (12 giờ); khoá người dùng hoặc thu hồi vai trò kết thúc mọi phiên của họ.
+- **RBAC:** 6 vai trò theo `docs/requirements.md` §2, ma trận ở `internal/rbac`. API chỉ kiểm permission; route không khai báo permission thì không được dựng.
+- **Maker-checker:** cấp hoặc thu hồi `tenant_admin` và `approver` thành yêu cầu duyệt; người tạo không thể duyệt (kiểm ở code và bằng `CHECK` trong DB); người duyệt yêu cầu vai trò phải có `users:manage`. Không ai tự đổi quyền của chính mình; tenant luôn còn ít nhất một `tenant_admin` hoạt động. Quản trị đầu tiên tạo bằng `migrate bootstrap-admin` (audit actor `operator`).
+- **Audit (F19):** `ct.audit_events` chỉ ghi thêm (quyền chỉ `INSERT`/`SELECT` cho ứng dụng; trigger chặn `UPDATE`, `DELETE`, `TRUNCATE` cho mọi role). Trigger gán số thứ tự và `hash = sha256(prev_hash ‖ canonical)` theo tenant. `GET /api/v1/admin/audit/verify` tính lại toàn chuỗi bằng Go. Worker xuất phần mới mỗi giờ sang bucket Object Lock dạng JSON Lines kiểm được mà không cần DB; quyền của worker trên bucket chỉ là `PutObject`.
+- **TLS tới DB:** `CT_*_DATABASE_TLS_CA=rds` kiểm chứng chỉ bằng bundle RDS nhúng trong binary và kiểm tên máy (verify-full).
+- **WAF regional** trước ALB: AWS managed rules (IP reputation, common, known bad inputs, SQLi), giới hạn theo IP, log có che `cookie` và `authorization`. **ALB access log** vào bucket riêng (SSE-S3, vì ALB không hỗ trợ KMS).
+- **Alarm:** đăng nhập lỗi, từ chối quyền, job chết, chuỗi audit hỏng, lệch đối soát, 5xx, task không khoẻ, CPU và dung lượng DB, pipeline lỗi, WAF chặn nhiều; gửi qua SNS mã hoá KMS. Dashboard theo cell.
+- **Còn mở:** CloudTrail data events, GuardDuty, Security Hub, AWS Backup copy sang account backup (thuộc hạ tầng account, không thuộc module cell); diễn tập restore và cài Customer-Hosted cần AWS.

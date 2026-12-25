@@ -10,6 +10,15 @@
 # linux/arm64 on an amd64 runner needs no emulation.
 
 ARG GO_VERSION=1.27.5
+ARG NODE_VERSION=24
+
+# The SPA, embedded into the API binary (ADR-0007).
+FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-trixie-slim AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run build
 
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-trixie AS build
 ARG TARGETOS
@@ -22,10 +31,12 @@ WORKDIR /src
 COPY go.mod go.sum ./
 COPY cmd ./cmd
 COPY internal ./internal
+COPY web/*.go ./web/
+COPY --from=web /web/dist ./web/dist
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     for cmd in api worker agent migrate; do \
-      CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
+      CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -tags webui \
         -ldflags="-s -w -X github.com/hungxqt/cost-telemetry/internal/platform/buildinfo.version=${VERSION} -X github.com/hungxqt/cost-telemetry/internal/platform/buildinfo.commit=${COMMIT}" \
         -o /out/$cmd ./cmd/$cmd || exit 1; \
     done

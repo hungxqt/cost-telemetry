@@ -29,8 +29,9 @@ const Image = "pgvector/pgvector:pg18"
 
 // Env holds a migrated database and pools for the owner and application roles.
 type Env struct {
-	Owner *pgxpool.Pool
-	App   *pgxpool.Pool
+	Owner    *pgxpool.Pool
+	App      *pgxpool.Pool
+	AdminURL string // superuser, for tests that must bypass the schema's rules
 }
 
 // New starts a database, runs every migration and creates the application role.
@@ -48,7 +49,7 @@ func New(t *testing.T) Env {
 	// Production bootstrap creates the application login role the same way.
 	Exec(t, owner, `CREATE ROLE ct_app LOGIN PASSWORD 'app-test-only' IN ROLE ct_app_rw`)
 	app := Open(t, WithUser(t, adminURL, "ct_app", "app-test-only"))
-	return Env{Owner: owner, App: app}
+	return Env{Owner: owner, App: app, AdminURL: adminURL}
 }
 
 // Start starts an empty database and returns the URL of its superuser.

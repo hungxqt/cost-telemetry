@@ -242,11 +242,15 @@ locals {
   task_policies = {
     api = [
       { sid = "ConnectAsApp", actions = ["rds-db:connect"], resources = ["${local.db_user_arn}/ct_app"] },
+      # OIDC client secrets referenced as aws-sm:<arn> by configure-sso.
+      { sid = "ReadOIDCClientSecrets", actions = ["secretsmanager:GetSecretValue"], resources = ["arn:${local.partition}:secretsmanager:${local.region}:${local.account_id}:secret:${local.path}/oidc/*"] },
     ]
     worker = [
       { sid = "ConnectAsApp", actions = ["rds-db:connect"], resources = ["${local.db_user_arn}/ct_app"] },
       { sid = "StartPipeline", actions = ["states:StartExecution"], resources = [aws_sfn_state_machine.pipeline.arn] },
       { sid = "EncryptExecutionInput", actions = ["kms:GenerateDataKey", "kms:Decrypt"], resources = [aws_kms_key.cell.arn] },
+      # Audit export: write-only to the Object Lock bucket; nothing can delete.
+      { sid = "WriteAuditArchive", actions = ["s3:PutObject"], resources = ["${aws_s3_bucket.this["audit"].arn}/tenants/*"] },
     ]
     migrate = [
       { sid = "ConnectAsOwner", actions = ["rds-db:connect"], resources = ["${local.db_user_arn}/ct_owner"] },
@@ -302,6 +306,7 @@ locals {
   app_db_env = [
     { name = "CT_DATABASE_URL", value = local.app_db_url },
     { name = "CT_DATABASE_IAM_AUTH", value = "true" },
+    { name = "CT_DATABASE_TLS_CA", value = "rds" },
   ]
 
   containers = {
@@ -309,7 +314,11 @@ locals {
       image   = var.backend_image
       command = ["/usr/local/bin/api"]
       ports   = [8080]
-      env     = concat(local.common_env, local.app_db_env, [{ name = "CT_AUTH_MODE", value = "none" }])
+      env = concat(local.common_env, local.app_db_env, [
+        { name = "CT_AUTH_MODE", value = "oidc" },
+        { name = "CT_AUTH_REDIRECT_URL", value = "https://${var.domain_name}/api/v1/auth/callback" },
+        { name = "CT_AUTH_DEFAULT_TENANT", value = var.default_tenant },
+      ])
     }
     worker = {
       image   = var.backend_image
@@ -318,6 +327,7 @@ locals {
       env = concat(local.common_env, local.app_db_env, [
         { name = "CT_PIPELINE_STARTER", value = "stepfunctions" },
         { name = "CT_PIPELINE_STATE_MACHINE_ARN", value = "arn:${local.partition}:states:${local.region}:${local.account_id}:stateMachine:${local.name}-pipeline" },
+        { name = "CT_AUDIT_ARCHIVE_URI", value = "s3://${aws_s3_bucket.this["audit"].bucket}" },
       ])
     }
     migrate = {
@@ -327,6 +337,7 @@ locals {
       env = concat(local.common_env, [
         { name = "CT_MIGRATION_DATABASE_URL", value = local.owner_db_url },
         { name = "CT_MIGRATION_DATABASE_IAM_AUTH", value = "true" },
+        { name = "CT_MIGRATION_DATABASE_TLS_CA", value = "rds" },
       ])
     }
     bootstrap = {
@@ -335,6 +346,7 @@ locals {
       ports   = []
       env = concat(local.common_env, [
         { name = "CT_BOOTSTRAP_DATABASE_URL", value = local.bootstrap_db_url },
+        { name = "CT_BOOTSTRAP_DATABASE_TLS_CA", value = "rds" },
       ])
     }
     ingest = {

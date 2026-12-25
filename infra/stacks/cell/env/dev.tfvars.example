@@ -11,6 +11,9 @@ tags = {
   Owner = "<team-or-owner>"
 }
 
+domain_name     = "<cell-host-name>"
+default_tenant  = "<tenant-id>"
+alarm_emails    = ["<on-call-address>"]
 certificate_arn = "arn:aws:acm:ap-southeast-1:<12-digit-account-id>:certificate/<certificate-id>"
 # backend_image and ingest_image are set by the deploy workflow (-var), pinned by digest.
 

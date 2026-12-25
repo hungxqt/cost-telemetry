@@ -34,7 +34,7 @@ Cập nhật: 2026-12-24.
 | D3 | Model Bedrock cho single-Region | Theo trang Regional availability của Bedrock (kiểm ngày 2026-12-24), ở `ap-southeast-1` chỉ **Claude Sonnet 5** và **Cohere Embed English/Multilingual** có In-Region. Các model Claude mới hơn chỉ có qua Global; Amazon Nova chỉ có qua Geo | Dùng Claude Sonnet 5 + Cohere Embed Multilingual ở chế độ in-Region. Chỉ dùng model qua Geo hoặc Global khi khách duyệt bằng văn bản (`CT_AI_CROSS_REGION_APPROVAL_REF`) | Giai đoạn 5 (kiểm lại ở đầu Giai đoạn 1) |
 | D4 | Tên sản phẩm chính thức và prefix | — | Tạm dùng `cost-telemetry` / `ct` | Không chặn; đổi trước khi phát hành |
 | D5 | Quy mô 12 tháng: số cell, account mỗi tenant, dung lượng CUR và Flow Logs mỗi tháng | — | Cần số liệu để định cỡ DB, task ingest và mô hình giá | Giai đoạn 1 (định cỡ) |
-| D8 | IdP | Amazon Cognito (liên kết OIDC/SAML) · OIDC/SAML trực tiếp trong Go | OIDC trực tiếp (`go-oidc`) nếu khách đầu tiên có IdP OIDC; Cognito khi cần MFA cho tài khoản cục bộ hoặc nhiều IdP | Giai đoạn 2 |
+| D8 | IdP | Amazon Cognito (liên kết OIDC/SAML) · OIDC/SAML trực tiếp trong Go | **Đã áp dụng: OIDC trực tiếp (`go-oidc`)**, 2026-12-25. SAML thêm khi khách yêu cầu; Cognito chỉ khi cần tài khoản cục bộ có MFA | — |
 | D10 | Phạm vi MVP | Xem §4 | Xem §4 | Giai đoạn 1 |
 | D11 | Cách chạy DuckDB | Nhúng trong `cmd/ingest` (CGO) · SQL trên PostgreSQL | **Đã áp dụng: nhúng trong `cmd/ingest`** ([spike](spikes/duckdb-transform.md), ADR-0004) | — |
 | D12 | Sinh PDF | `maroto/v2` · HTML → PDF bằng Chromium headless · bỏ PDF, chỉ Excel | Prototype ở Giai đoạn 3 | Giai đoạn 6 |

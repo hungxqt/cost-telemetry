@@ -62,6 +62,9 @@ type Database struct {
 	// instead of a password; Region is then required.
 	IAMAuth bool
 	Region  string
+	// TLSRoots "rds" verifies the server certificate against the embedded
+	// Amazon RDS bundle and the host name (verify-full); "" uses the URL's sslmode.
+	TLSRoots string
 }
 
 // AI holds Amazon Bedrock settings. Validation of routing and approvals is
@@ -117,6 +120,10 @@ func LoadDatabase(lookup LookupFunc, prefix string) (Database, error) {
 		MaxConns: int32(r.int64(prefix+"_MAX_CONNS", 10, 1, 200)), //nolint:gosec // bounded to [1, 200] above
 		IAMAuth:  r.boolean(prefix+"_IAM_AUTH", false),
 		Region:   r.str("CT_AWS_REGION", ""),
+		TLSRoots: r.oneOf(prefix+"_TLS_CA", "none", "none", "rds"),
+	}
+	if d.TLSRoots == "none" {
+		d.TLSRoots = ""
 	}
 	if d.IAMAuth {
 		if !ValidRegion(d.Region) {

@@ -32,3 +32,10 @@
 |---|---|
 | Framework có server (SSR) | Thêm service; proxy API qua server frontend; không cần SSR |
 | Server-rendered templates từ Go | Trải nghiệm tương tác kém với màn phân tích có biểu đồ và lọc động |
+
+## Điều chỉnh ở Giai đoạn 2
+
+- **Mặc định ở mọi mô hình triển khai: API phục vụ SPA.** Image backend build SPA (stage Node) và nhúng `web/dist` vào binary `api` bằng build tag `webui`. File dưới `/assets/` có hash trong tên nên được cache một năm; `index.html` và các route của client trả `no-cache`. SPA có CSP riêng: chỉ script, style và kết nối tới chính origin (`internal/httpapi/spa.go`).
+- **Lý do:** một đường phục vụ cho cả Dedicated và Customer-Hosted; không cần dịch vụ toàn cầu (NFR-RES), không cần WAF ở `us-east-1`, không thêm bucket và distribution cho mỗi cell. WAF regional đã đứng trước ALB.
+- **CloudFront** chỉ thêm khi đo thấy cần cache ở edge cho người dùng ở xa Region; không chặn MVP.
+- Phiên dùng cookie `ct_session` (HttpOnly, Secure, SameSite=Lax). Mọi request ghi kèm header `X-CT-Request: 1` để chống CSRF.

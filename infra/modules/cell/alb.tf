@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------- Load balancer
 #
-# HTTPS only (TLS 1.2+). Internal by default; WAF, access logs and CloudFront
-# for the SPA arrive in phase 2 (roadmap).
+# HTTPS only (TLS 1.2+), internal by default. WAF and access logs: edge.tf. The
+# API also serves the SPA (ADR-0007), so the cell needs no CloudFront.
 
 resource "aws_lb" "this" {
   name                       = substr(local.name, 0, 32)
@@ -12,6 +12,13 @@ resource "aws_lb" "this" {
   drop_invalid_header_fields = true
   enable_deletion_protection = var.environment != "dev"
   idle_timeout               = 60
+
+  access_logs {
+    bucket  = aws_s3_bucket.alb_logs.id
+    enabled = true
+  }
+
+  depends_on = [aws_s3_bucket_policy.alb_logs]
 }
 
 resource "aws_lb_target_group" "api" {

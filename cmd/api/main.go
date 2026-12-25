@@ -8,14 +8,21 @@ import (
 	"log/slog"
 	"os"
 
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
+
+	"github.com/hungxqt/cost-telemetry/internal/audit"
 	"github.com/hungxqt/cost-telemetry/internal/cost"
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/httpapi"
+	"github.com/hungxqt/cost-telemetry/internal/identity"
 	"github.com/hungxqt/cost-telemetry/internal/ingestctl"
+	"github.com/hungxqt/cost-telemetry/internal/oidcauth"
 	"github.com/hungxqt/cost-telemetry/internal/platform/app"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 	"github.com/hungxqt/cost-telemetry/internal/platform/httpserver"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
+	webui "github.com/hungxqt/cost-telemetry/web"
 )
 
 func main() {
@@ -47,8 +54,31 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 	if err != nil {
 		return fmt.Errorf("load auth configuration: %w", err)
 	}
+	pool, err := db.Open(ctx, dbCfg, "ct-api")
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	ids := &identity.Service{Pool: pool, IdleTimeout: authCfg.SessionIdle, MaxAge: authCfg.SessionMaxAge}
+	login := httpapi.AuthConfig{CookieSecure: authCfg.CookieSecure}
 	var auth httpapi.Authenticator
-	if authCfg.Mode == "local" {
+	switch authCfg.Mode {
+	case "oidc":
+		flow := &oidcauth.Flow{Identity: ids, RedirectURL: authCfg.RedirectURL}
+		if region, ok := lookup("CT_AWS_REGION"); ok && region != "" {
+			awsCfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(region))
+			if err != nil {
+				return fmt.Errorf("load AWS configuration: %w", err)
+			}
+			flow.Secrets = secretsmanager.NewFromConfig(awsCfg)
+		}
+		login.Flow = flow
+		if authCfg.DefaultTenant != "" {
+			login.DefaultTenant = tenancy.ID(authCfg.DefaultTenant)
+		}
+		auth = httpapi.SessionAuthenticator{Sessions: ids}
+	case "local":
 		tenant, err := tenancy.ParseID(authCfg.LocalTenant)
 		if err != nil {
 			return err
@@ -57,12 +87,6 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 		rt.Logger.WarnContext(ctx, "local authentication is enabled: every request acts as the local developer",
 			slog.String("tenant_id", tenant.String()))
 	}
-
-	pool, err := db.Open(ctx, dbCfg, "ct-api")
-	if err != nil {
-		return err
-	}
-	defer pool.Close()
 
 	handler, err := httpapi.NewHandler(httpapi.Deps{
 		Logger:       rt.Logger,
@@ -73,6 +97,10 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 		Auth:         auth,
 		Cost:         &cost.Service{Pool: pool},
 		Ingest:       ingestctl.Control{Pool: pool},
+		Identity:     ids,
+		Audit:        audit.Reader{Pool: pool},
+		Login:        login,
+		SPA:          webui.FS(),
 	})
 	if err != nil {
 		return err

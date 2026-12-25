@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"time"
@@ -17,14 +18,14 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"github.com/hungxqt/cost-telemetry/internal/platform/buildinfo"
+	"github.com/hungxqt/cost-telemetry/internal/rbac"
 )
 
-// Permission names the right needed to call a route. PermissionPublic marks
-// routes that need no authentication.
-type Permission string
+// Permission names the right needed to call a route (internal/rbac).
+type Permission = rbac.Permission
 
 // PermissionPublic marks routes reachable without authentication.
-const PermissionPublic Permission = "public"
+const PermissionPublic = rbac.Public
 
 // Route binds a method and path pattern (net/http ServeMux syntax) to a handler.
 type Route struct {
@@ -47,9 +48,14 @@ type Deps struct {
 	MaxBodyBytes int64
 	HSTS         bool
 	// Auth identifies callers; nil denies every non-public route.
-	Auth   Authenticator
-	Cost   CostReader
-	Ingest IngestControl
+	Auth     Authenticator
+	Cost     CostReader
+	Ingest   IngestControl
+	Identity IdentityService
+	Audit    AuditReader
+	Login    AuthConfig
+	// SPA, when set, is served for GET requests outside /api/ (ADR-0007).
+	SPA fs.FS
 }
 
 // NewHandler returns the API handler with all routes and middleware.
@@ -61,6 +67,7 @@ func NewHandler(d Deps) (http.Handler, error) {
 // must describe exactly these routes; a test enforces it.
 func Routes(d Deps) []Route {
 	c := costHandlers{logger: d.Logger, cost: d.Cost, ingest: d.Ingest}
+	a := adminHandlers{logger: d.Logger, identity: d.Identity, audit: d.Audit, auth: d.Login}
 	return []Route{
 		{Method: http.MethodGet, Path: "/healthz", Permission: PermissionPublic, Handler: healthz},
 		{Method: http.MethodGet, Path: "/readyz", Permission: PermissionPublic, Handler: readyz(d.Logger, d.DB)},
@@ -72,6 +79,18 @@ func Routes(d Deps) []Route {
 		{Method: http.MethodGet, Path: "/api/v1/cost/dimensions/{dimension}/values", Permission: PermissionCostRead, Handler: c.dimensionValues},
 		{Method: http.MethodGet, Path: "/api/v1/ingest/runs", Permission: PermissionIngestRead, Handler: c.listRuns},
 		{Method: http.MethodPost, Path: "/api/v1/ingest/runs", Permission: PermissionIngestRun, Handler: c.requestRun},
+		{Method: http.MethodGet, Path: "/api/v1/auth/login", Permission: PermissionPublic, Handler: a.login},
+		{Method: http.MethodGet, Path: "/api/v1/auth/callback", Permission: PermissionPublic, Handler: a.callback},
+		{Method: http.MethodPost, Path: "/api/v1/auth/logout", Permission: PermissionAuthenticated, Handler: a.logout},
+		{Method: http.MethodGet, Path: "/api/v1/admin/users", Permission: PermissionUsersRead, Handler: a.listUsers},
+		{Method: http.MethodPost, Path: "/api/v1/admin/users", Permission: PermissionUsersManage, Handler: a.createUser},
+		{Method: http.MethodPost, Path: "/api/v1/admin/users/{user_id}/roles", Permission: PermissionUsersManage, Handler: a.changeRoles},
+		{Method: http.MethodPost, Path: "/api/v1/admin/users/{user_id}/lock", Permission: PermissionUsersManage, Handler: a.setLocked(true)},
+		{Method: http.MethodPost, Path: "/api/v1/admin/users/{user_id}/unlock", Permission: PermissionUsersManage, Handler: a.setLocked(false)},
+		{Method: http.MethodGet, Path: "/api/v1/approvals", Permission: PermissionApprovalsRead, Handler: a.listApprovals},
+		{Method: http.MethodPost, Path: "/api/v1/approvals/{request_id}/decision", Permission: PermissionApprovalsDecide, Handler: a.decide},
+		{Method: http.MethodGet, Path: "/api/v1/admin/audit", Permission: PermissionAuditRead, Handler: a.listAudit},
+		{Method: http.MethodGet, Path: "/api/v1/admin/audit/verify", Permission: PermissionAuditRead, Handler: a.verifyAudit},
 	}
 }
 
@@ -94,9 +113,10 @@ func newHandler(d Deps, routes []Route) (http.Handler, error) {
 		seen[pattern] = true
 		mux.Handle(pattern, authorize(d.Auth, d.Logger, rt.Permission, rt.Handler))
 	}
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	notFound := func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, http.StatusNotFound, "not_found", "The requested resource does not exist.")
-	})
+	}
+	mux.HandleFunc("/", spaHandler(d.SPA, notFound))
 
 	var h http.Handler = mux
 	h = limitBody(d.MaxBodyBytes, h)
