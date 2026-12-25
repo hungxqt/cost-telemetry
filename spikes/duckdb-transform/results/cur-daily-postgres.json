@@ -1,0 +1,52 @@
+{
+    "mode":  "postgres",
+    "workload":  "cur",
+    "run_id":  "cur-daily-postgres",
+    "input_files":  1,
+    "input_bytes":  47933460,
+    "engine_version":  "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)",
+    "phases":  [
+                   {
+                       "name":  "load (Go reads Parquet, COPY into staging)",
+                       "seconds":  21.6783394,
+                       "rows":  709454
+                   },
+                   {
+                       "name":  "focus (CREATE TABLE AS in PostgreSQL)",
+                       "seconds":  10.7507893,
+                       "rows":  709454
+                   },
+                   {
+                       "name":  "mart (aggregate in PostgreSQL)",
+                       "seconds":  7.254212,
+                       "rows":  292514
+                   }
+               ],
+    "total_seconds":  39.7187033,
+    "process":  {
+                    "max_rss_bytes":  130068480,
+                    "cpu_millis":  23070,
+                    "cgroup_memory_peak_bytes":  233525248
+                },
+    "pg_staging_bytes":  843268096,
+    "mart":  {
+                 "rows":  292514,
+                 "sums":  {
+                              "billed_cost":  "1480794.1945588518",
+                              "effective_cost":  "1830171.7137350616",
+                              "line_items":  "709454",
+                              "list_cost":  "1976231.6534750311"
+                          },
+                 "md5":  "4e4379fb0040069e552f4fd70f748a66"
+             },
+    "postgres":  {
+                     "cpu_millis":  33139,
+                     "cgroup_memory_peak_bytes":  1401094144,
+                     "cpus":  "2",
+                     "memory":  "8g"
+                 },
+    "bench_limits":  {
+                         "cpus":  "2",
+                         "memory":  "4g"
+                     }
+}

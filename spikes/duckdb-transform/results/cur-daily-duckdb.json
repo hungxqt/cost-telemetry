@@ -1,0 +1,61 @@
+{
+    "mode":  "duckdb",
+    "workload":  "cur",
+    "run_id":  "cur-daily-duckdb",
+    "input_files":  1,
+    "input_bytes":  47933460,
+    "engine_version":  "DuckDB v2.0.1",
+    "duckdb_loaded_extensions":  [
+                                     "autocomplete",
+                                     "core_functions",
+                                     "icu",
+                                     "json",
+                                     "parquet",
+                                     "tpcds",
+                                     "tpch"
+                                 ],
+    "phases":  [
+                   {
+                       "name":  "focus (read CUR, write gold Parquet)",
+                       "seconds":  8.9504194,
+                       "rows":  709454
+                   },
+                   {
+                       "name":  "manifest + CURRENT",
+                       "seconds":  0.2477256,
+                       "rows":  1
+                   },
+                   {
+                       "name":  "mart (aggregate gold, COPY into PostgreSQL)",
+                       "seconds":  6.5144483,
+                       "rows":  292514
+                   }
+               ],
+    "total_seconds":  15.854258,
+    "process":  {
+                    "max_rss_bytes":  385191936,
+                    "cpu_millis":  18441,
+                    "cgroup_memory_peak_bytes":  464818176
+                },
+    "gold_bytes":  15143096,
+    "mart":  {
+                 "rows":  292514,
+                 "sums":  {
+                              "billed_cost":  "1480794.1945588518",
+                              "effective_cost":  "1830171.7137350616",
+                              "line_items":  "709454",
+                              "list_cost":  "1976231.6534750311"
+                          },
+                 "md5":  "4e4379fb0040069e552f4fd70f748a66"
+             },
+    "postgres":  {
+                     "cpu_millis":  5474,
+                     "cgroup_memory_peak_bytes":  343080960,
+                     "cpus":  "2",
+                     "memory":  "8g"
+                 },
+    "bench_limits":  {
+                         "cpus":  "2",
+                         "memory":  "4g"
+                     }
+}

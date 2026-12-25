@@ -1,0 +1,55 @@
+{
+    "mode":  "duckdb",
+    "workload":  "flow",
+    "run_id":  "flow-duckdb",
+    "input_files":  10,
+    "input_bytes":  1064024681,
+    "engine_version":  "DuckDB v2.0.1",
+    "duckdb_loaded_extensions":  [
+                                     "autocomplete",
+                                     "core_functions",
+                                     "icu",
+                                     "json",
+                                     "parquet",
+                                     "tpcds",
+                                     "tpch"
+                                 ],
+    "phases":  [
+                   {
+                       "name":  "aggregate (read Flow Logs, write gold Parquet)",
+                       "seconds":  13.9079804,
+                       "rows":  480000
+                   },
+                   {
+                       "name":  "mart (COPY gold into PostgreSQL)",
+                       "seconds":  3.4031287,
+                       "rows":  480000
+                   }
+               ],
+    "total_seconds":  17.4385197,
+    "process":  {
+                    "max_rss_bytes":  533004288,
+                    "cpu_millis":  19162,
+                    "cgroup_memory_peak_bytes":  1000812544
+                },
+    "gold_bytes":  5184478,
+    "mart":  {
+                 "rows":  480000,
+                 "sums":  {
+                              "bytes":  "918690338574",
+                              "flows":  "19399925",
+                              "packets":  "1209609853"
+                          },
+                 "md5":  "8a0339a402f727bd4442212189b7e104"
+             },
+    "postgres":  {
+                     "cpu_millis":  7574,
+                     "cgroup_memory_peak_bytes":  442851328,
+                     "cpus":  "2",
+                     "memory":  "8g"
+                 },
+    "bench_limits":  {
+                         "cpus":  "2",
+                         "memory":  "4g"
+                     }
+}

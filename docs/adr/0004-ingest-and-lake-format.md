@@ -1,6 +1,6 @@
 # ADR-0004: Ingestion bằng Go, transformation bằng SQL trên DuckDB, lake Parquet + manifest
 
-- Trạng thái: Đề xuất (cách chạy DuckDB chờ spike Giai đoạn 1)
+- Trạng thái: Đề xuất. Spike đã xong ngày 2026-12-25 và khuyến nghị phương án (a); chờ xác nhận D11
 - Ngày: 2026-12-24
 
 ## Bối cảnh
@@ -26,14 +26,19 @@
    - Mỗi lượt ghi vào `gold/runs/<run_id>/` kèm `manifest.json` (bảng, số dòng, checksum, schema version). Sau đó mới đổi con trỏ `gold/CURRENT`, nên người đọc không bao giờ thấy dữ liệu ghi dở.
    - `silver` ghi incremental theo partition, có watermark riêng cho từng nguồn.
 5. **Bảng chuẩn** theo FOCUS (bản mới nhất mà nguồn AWS hỗ trợ), có kiểm conformance. Cột mở rộng dùng prefix riêng.
-6. **Spike Giai đoạn 1 (1 tuần)** để chốt cách chạy DuckDB:
+6. **Cách chạy DuckDB**, theo [spike ngày 2026-12-25](../spikes/duckdb-transform.md). Spike so sánh hai phương án:
    - **(a)** DuckDB nhúng trong `cmd/ingest`, CGO, distroless `cc`.
-   - **(b)** Go chỉ ghi Parquet, phép gộp chạy bằng SQL trên PostgreSQL. Không cần CGO, nhưng chậm hơn với dữ liệu lớn.
-   Tiêu chí đo trên linux/arm64 với 1 tháng CUR theo tài nguyên và 1 ngày Flow Logs của khoảng 50 account:
-   - thời gian chạy;
-   - RAM tối đa;
-   - kích thước image;
-   - độ phức tạp build trên CI và trên máy Windows.
+   - **(b)** Go chỉ ghi Parquet, phép gộp chạy bằng SQL trên PostgreSQL.
+
+   Kết quả trên 1 tháng CUR theo tài nguyên (0,7 và 8,8 triệu dòng) và 1 ngày Flow Logs (20 triệu dòng) của 50 account: hai phương án cho mart giống hệt nhau. (a) nhanh hơn 2,5–17 lần, RSS đỉnh khoảng 0,5 GB, và không cần staging trong DB. (b) cần staging gấp 5–19 lần dữ liệu nguồn ngay trên RDS.
+
+   **Khuyến nghị (a)**, kèm các quy tắc:
+   - File import DuckDB có `//go:build cgo`; bản `!cgo` trả lỗi rõ ràng. Nhờ vậy module vẫn build, vet, test và lint được trên máy không có C compiler.
+   - DuckDB chỉ đọc và ghi file cục bộ trên ephemeral storage của task. Go dùng AWS SDK để tải nguồn từ S3 và đẩy gold lên S3. Không dùng extension `httpfs`; không đưa credential vào DuckDB.
+   - Luôn đặt `memory_limit`, `threads`, `temp_directory`, và tắt `autoinstall_known_extensions` / `autoload_known_extensions`.
+   - CI build và test `internal/transform` với CGO trên amd64 và arm64.
+
+   Thời gian trên Graviton thật được đo lại trong cell `dev`.
 7. **Xem lại Apache Iceberg (S3 Tables)** khi gặp một trong các điều kiện:
    - Một bảng silver vượt khoảng 1 TB.
    - Cần time travel ở cấp bảng cho restatement.
@@ -42,6 +47,8 @@
 ## Hệ quả
 
 - Chỉ một binary cần CGO. API, worker, agent và migrate vẫn build tĩnh.
+- Máy Windows muốn chạy test của `internal/transform` cần gcc của MSYS2, hoặc chạy test đó trong Docker.
+- Binary `ingest` lớn hơn khoảng 75 MB vì thư viện DuckDB. Thư viện native của mỗi nền tảng là 110–167 MB, nên Dockerfile không được chạy `go mod download` không tham số.
 - Thứ tự ghi (dữ liệu → manifest → con trỏ) là một contract có test. Người đọc chỉ tin dữ liệu có trong manifest.
 - Khi chuyển sang Iceberg, chỉ đổi lớp đọc và ghi lake. Mart và API không đổi.
 

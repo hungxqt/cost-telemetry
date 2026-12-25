@@ -1,0 +1,46 @@
+{
+    "mode":  "postgres",
+    "workload":  "flow",
+    "run_id":  "flow-postgres",
+    "input_files":  10,
+    "input_bytes":  1064024681,
+    "engine_version":  "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5)",
+    "phases":  [
+                   {
+                       "name":  "load (Go reads Parquet, COPY into staging)",
+                       "seconds":  135.8956786,
+                       "rows":  20000000
+                   },
+                   {
+                       "name":  "mart (aggregate in PostgreSQL)",
+                       "seconds":  163.2061928,
+                       "rows":  480000
+                   }
+               ],
+    "total_seconds":  299.1079006,
+    "process":  {
+                    "max_rss_bytes":  130277376,
+                    "cpu_millis":  164014,
+                    "cgroup_memory_peak_bytes":  440868864
+                },
+    "pg_staging_bytes":  5651726336,
+    "mart":  {
+                 "rows":  480000,
+                 "sums":  {
+                              "bytes":  "918690338574",
+                              "flows":  "19399925",
+                              "packets":  "1209609853"
+                          },
+                 "md5":  "8a0339a402f727bd4442212189b7e104"
+             },
+    "postgres":  {
+                     "cpu_millis":  371237,
+                     "cgroup_memory_peak_bytes":  2130100224,
+                     "cpus":  "2",
+                     "memory":  "8g"
+                 },
+    "bench_limits":  {
+                         "cpus":  "2",
+                         "memory":  "4g"
+                     }
+}

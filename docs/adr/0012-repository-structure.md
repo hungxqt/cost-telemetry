@@ -31,6 +31,7 @@ infra/stacks/             root stack: state-backend, ci-access, cell
 build/docker/             Dockerfile của image backend
 deploy/local/             tài nguyên cho Docker Compose
 scripts/                  công cụ của repo (denylist, sqlc trong container)
+spikes/<name>/            thử nghiệm có thời hạn; mỗi spike là một Go module riêng, module chính không import
 docs/                     tài liệu tiếng Việt, ADR, runbook
 ```
 
