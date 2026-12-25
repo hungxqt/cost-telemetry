@@ -1,0 +1,100 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Read-only role that lets one Cost Telemetry cell read a CUR 2.0 Data Export
+  and call Cost Explorer for reconciliation. Deploy it in the account that owns
+  the export bucket (usually the payer account).
+
+Parameters:
+  RoleName:
+    Type: String
+    Default: ct-cost-read
+    AllowedPattern: "^ct-cost-read[A-Za-z0-9+=,.@_-]{0,40}$"
+    Description: Must start with the prefix the cell may assume (customer_role_name_prefix).
+  CellIngestRoleArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:role/.+$"
+    Description: ingest_task_role_arn output of the cell. Only this role can assume the new role.
+  ExternalId:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+    AllowedPattern: "^[A-Za-z0-9+=,.@:/-]+$"
+    Description: ExternalId printed by "ingest source add" for this data source.
+  ExportBucket:
+    Type: String
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+    Description: Bucket of the Data Export.
+  ExportPrefix:
+    Type: String
+    AllowedPattern: "^[A-Za-z0-9!_.*'()/-]+$"
+    Description: S3 prefix up to and including the export name, without leading or trailing slash, for example cur/my-export.
+  ExportKmsKeyArn:
+    Type: String
+    Default: ""
+    Description: Optional. KMS key that encrypts the export bucket, if it is not SSE-S3.
+  AllowCostExplorer:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Allow ce:GetCostAndUsage for monthly reconciliation (about USD 0.01 per pipeline run).
+
+Conditions:
+  HasKmsKey: !Not [!Equals [!Ref ExportKmsKeyArn, ""]]
+  WithCostExplorer: !Equals [!Ref AllowCostExplorer, "true"]
+
+Resources:
+  CostReadRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Ref RoleName
+      Description: Cost Telemetry read-only access to one Data Export
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref CellIngestRoleArn
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: read-data-export
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListExport
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub arn:${AWS::Partition}:s3:::${ExportBucket}
+                Condition:
+                  StringLike:
+                    s3:prefix:
+                      - !Sub ${ExportPrefix}/*
+              - Sid: ReadExport
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::${ExportBucket}/${ExportPrefix}/*
+              - !If
+                - HasKmsKey
+                - Sid: DecryptExport
+                  Effect: Allow
+                  Action: kms:Decrypt
+                  Resource: !Ref ExportKmsKeyArn
+                  Condition:
+                    StringEquals:
+                      kms:ViaService: !Sub s3.${AWS::Region}.amazonaws.com
+                - !Ref AWS::NoValue
+              - !If
+                - WithCostExplorer
+                - Sid: ReconcileWithCostExplorer
+                  Effect: Allow
+                  Action: ce:GetCostAndUsage
+                  Resource: "*"
+                - !Ref AWS::NoValue
+
+Outputs:
+  RoleArn:
+    Description: Pass to "ingest source add -role-arn".
+    Value: !GetAtt CostReadRole.Arn

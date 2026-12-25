@@ -1,7 +1,14 @@
 # Local development environment. No AWS credentials are needed.
 #   cp .env.example .env        # then set the local-only passwords
-#   docker compose up --build   # postgres, migrate, api, worker
+#   docker compose up --build   # postgres, migrate, api, worker, ingest-worker
 #   docker compose --profile tracing up --build   # adds Jaeger at http://localhost:16686
+#
+# Sample data end to end (docs/development.md):
+#   docker compose run --rm migrate /usr/local/bin/migrate bootstrap-tenant -id demo -name Demo
+#   docker compose run --rm ingest-worker /usr/local/bin/ingest sample -out /data/exports/sample-cur
+#   docker compose run --rm ingest-worker /usr/local/bin/ingest source add -tenant demo -id sample \
+#     -export file:///data/exports/sample-cur -tag-keys user_project,user_environment
+#   docker compose run --rm ingest-worker /usr/local/bin/ingest run -tenant demo
 name: cost-telemetry
 
 x-backend: &backend
@@ -9,6 +16,13 @@ x-backend: &backend
     context: .
     dockerfile: build/docker/backend.Dockerfile
   image: cost-telemetry-backend:local
+  restart: "no"
+
+x-ingest: &ingest
+  build:
+    context: .
+    dockerfile: build/docker/ingest.Dockerfile
+  image: cost-telemetry-ingest:local
   restart: "no"
 
 x-backend-env: &backend-env
@@ -57,6 +71,9 @@ services:
       CT_DATABASE_URL: postgres://ct_app@postgres:5432/ct?sslmode=disable
       CT_DATABASE_PASSWORD: ${CT_LOCAL_DB_APP_PASSWORD}
       CT_HTTP_HSTS: "false"
+      # Every request acts as a local developer of this tenant; refused outside local.
+      CT_AUTH_MODE: ${CT_AUTH_MODE:-local}
+      CT_AUTH_LOCAL_TENANT: ${CT_LOCAL_TENANT:-demo}
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
@@ -74,6 +91,23 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # Runs ingest.start jobs (the "refresh data" button) with the whole pipeline
+  # in one process; in AWS the worker starts Step Functions instead.
+  ingest-worker:
+    <<: *ingest
+    command: ["/usr/local/bin/ingest", "work"]
+    environment:
+      <<: *backend-env
+      CT_DATABASE_URL: postgres://ct_app@postgres:5432/ct?sslmode=disable
+      CT_DATABASE_PASSWORD: ${CT_LOCAL_DB_APP_PASSWORD}
+      CT_LAKE_URI: file:///data/lake
+      CT_DUCKDB_MEMORY_LIMIT: ${CT_DUCKDB_MEMORY_LIMIT:-1GB}
+    volumes:
+      - ingestdata:/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   jaeger:
     image: jaegertracing/jaeger:2.23.0
     profiles: ["tracing"]
@@ -82,3 +116,5 @@ services:
 
 volumes:
   pgdata:
+  # Lake (/data/lake) and sample exports (/data/exports) of the local cell.
+  ingestdata:

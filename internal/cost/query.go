@@ -1,0 +1,370 @@
+package cost
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/hungxqt/cost-telemetry/internal/db"
+	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
+	"github.com/hungxqt/cost-telemetry/internal/platform/money"
+	"github.com/hungxqt/cost-telemetry/internal/semantic"
+	"github.com/hungxqt/cost-telemetry/internal/tenancy"
+)
+
+// Point is the amount of one period of a series.
+type Point struct {
+	Period string        `json:"period"` // YYYY-MM-DD; the first day for months
+	Amount money.Decimal `json:"amount"`
+}
+
+// Series is one group of a query result.
+type Series struct {
+	Key      []string      `json:"key"`   // values of the group_by dimensions
+	Other    bool          `json:"other"` // sum of the groups beyond the limit
+	Currency string        `json:"currency"`
+	Total    money.Decimal `json:"total"`
+	Points   []Point       `json:"points"`
+}
+
+// Result is the answer to a semantic query.
+type Result struct {
+	Query  semantic.Query           `json:"query"`
+	Series []Series                 `json:"series"`
+	Totals map[string]money.Decimal `json:"totals"` // by currency
+}
+
+// Service reads the cost mart of a tenant.
+type Service struct {
+	Pool *pgxpool.Pool
+}
+
+// Query runs a semantic query in the tenant's context.
+func (s *Service) Query(ctx context.Context, tenant tenancy.ID, q semantic.Query) (Result, error) {
+	c, err := q.Compile()
+	if err != nil {
+		return Result{}, err
+	}
+	if err := q.Normalize(); err != nil {
+		return Result{}, err
+	}
+	res := Result{Query: q, Totals: map[string]money.Decimal{}, Series: []Series{}}
+	index := map[string]int{}
+	err = db.InTenantTx(ctx, s.Pool, tenant, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, c.SQL, c.Args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var (
+				period           time.Time
+				g1, g2, currency string
+				amount           money.Decimal
+				other            bool
+			)
+			if err := rows.Scan(&period, &g1, &g2, &currency, &amount, &other); err != nil {
+				return err
+			}
+			key := groupKey(len(q.GroupBy), g1, g2)
+			id := fmt.Sprintf("%s|%t|%q", currency, other, key)
+			i, ok := index[id]
+			if !ok {
+				i = len(res.Series)
+				index[id] = i
+				res.Series = append(res.Series, Series{Key: key, Other: other, Currency: currency, Points: []Point{}})
+			}
+			sr := &res.Series[i]
+			sr.Points = append(sr.Points, Point{Period: period.Format("2006-01-02"), Amount: amount})
+			sr.Total = sr.Total.Add(amount)
+			res.Totals[currency] = res.Totals[currency].Add(amount)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return Result{}, fmt.Errorf("cost: query: %w", err)
+	}
+	sort.SliceStable(res.Series, func(i, j int) bool {
+		a, b := res.Series[i], res.Series[j]
+		if a.Currency != b.Currency {
+			return a.Currency < b.Currency
+		}
+		if a.Other != b.Other {
+			return !a.Other
+		}
+		return a.Total.Cmp(b.Total) > 0
+	})
+	return res, nil
+}
+
+func groupKey(n int, g1, g2 string) []string {
+	switch n {
+	case 0:
+		return []string{}
+	case 1:
+		return []string{g1}
+	default:
+		return []string{g1, g2}
+	}
+}
+
+// Value is a dimension value with its billed cost in the range.
+type Value struct {
+	Value  string        `json:"value"`
+	Amount money.Decimal `json:"amount"`
+}
+
+// DimensionValues lists the values of a dimension, most costly first.
+func (s *Service) DimensionValues(ctx context.Context, tenant tenancy.ID, dimension string, start, end time.Time, limit int) ([]Value, error) {
+	c, err := semantic.DimensionValuesSQL(dimension, start, end, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := []Value{}
+	err = db.InTenantTx(ctx, s.Pool, tenant, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, c.SQL, c.Args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var v Value
+			if err := rows.Scan(&v.Value, &v.Amount); err != nil {
+				return err
+			}
+			out = append(out, v)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// Item is a named amount in an overview ranking.
+type Item struct {
+	Key    string        `json:"key"`
+	Label  string        `json:"label,omitempty"`
+	Amount money.Decimal `json:"amount"`
+}
+
+// Freshness describes how current the mart is.
+type Freshness struct {
+	LastRunID       string     `json:"last_run_id,omitempty"`
+	LastRunStatus   string     `json:"last_run_status,omitempty"`
+	LastRunAt       *time.Time `json:"last_run_at,omitempty"`
+	LastSuccessAt   *time.Time `json:"last_success_at,omitempty"`
+	DataThroughDate string     `json:"data_through_date,omitempty"` // latest usage date in the mart
+}
+
+// ReconciliationItem is the latest check of one billing period.
+type ReconciliationItem struct {
+	SourceID        string         `json:"source_id"`
+	BillingPeriod   string         `json:"billing_period"`
+	Currency        string         `json:"currency"`
+	Reference       string         `json:"reference"`
+	ReferenceAmount money.Decimal  `json:"reference_amount"`
+	MartAmount      money.Decimal  `json:"mart_amount"`
+	DifferenceRatio *money.Decimal `json:"difference_ratio,omitempty"`
+	WithinTolerance bool           `json:"within_tolerance"`
+	CheckedAt       time.Time      `json:"checked_at"`
+}
+
+// Overview is the content of the overview screen for one month.
+type Overview struct {
+	Month                   string               `json:"month"` // YYYY-MM
+	Metric                  string               `json:"metric"`
+	Currency                string               `json:"currency"`
+	Currencies              []string             `json:"currencies"`
+	MonthToDate             money.Decimal        `json:"month_to_date"`
+	PreviousMonthSamePeriod money.Decimal        `json:"previous_month_same_period"`
+	PreviousMonth           money.Decimal        `json:"previous_month"`
+	Daily                   []Point              `json:"daily"`
+	TopServices             []Item               `json:"top_services"`
+	TopAccounts             []Item               `json:"top_accounts"`
+	ByChargeCategory        []Item               `json:"by_charge_category"`
+	Freshness               Freshness            `json:"freshness"`
+	Reconciliation          []ReconciliationItem `json:"reconciliation"`
+}
+
+// ErrNoData is returned when the mart has no rows for the requested month.
+var ErrNoData = errors.New("cost: no cost data for the month")
+
+// Overview builds the overview of month (first day, UTC) for metric. When
+// currency is empty, the currency with the largest amount is used.
+func (s *Service) Overview(ctx context.Context, tenant tenancy.ID, month time.Time, metric, currency string) (Overview, error) {
+	month = time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, time.UTC)
+	next := month.AddDate(0, 1, 0)
+	prev := month.AddDate(0, -1, 0)
+	ov := Overview{Month: month.Format("2006-01"), Metric: metric, Daily: []Point{}, TopServices: []Item{},
+		TopAccounts: []Item{}, ByChargeCategory: []Item{}, Reconciliation: []ReconciliationItem{}, Currencies: []string{}}
+
+	daily, err := s.Query(ctx, tenant, semantic.Query{Metric: metric, Start: month, End: next, Granularity: semantic.Day})
+	if err != nil {
+		return Overview{}, err
+	}
+	ov.Metric = daily.Query.Metric
+	for c := range daily.Totals {
+		ov.Currencies = append(ov.Currencies, c)
+	}
+	sort.Slice(ov.Currencies, func(i, j int) bool {
+		return daily.Totals[ov.Currencies[i]].Cmp(daily.Totals[ov.Currencies[j]]) > 0
+	})
+	if len(ov.Currencies) == 0 {
+		return Overview{}, ErrNoData
+	}
+	if currency == "" {
+		currency = ov.Currencies[0]
+	}
+	ov.Currency = currency
+	var lastDay time.Time
+	for _, sr := range daily.Series {
+		if sr.Currency != currency {
+			continue
+		}
+		ov.Daily = sr.Points
+		ov.MonthToDate = sr.Total
+		if n := len(sr.Points); n > 0 {
+			lastDay, _ = time.Parse("2006-01-02", sr.Points[n-1].Period)
+		}
+	}
+
+	prevRes, err := s.Query(ctx, tenant, semantic.Query{Metric: metric, Start: prev, End: month, Granularity: semantic.Day})
+	if err != nil {
+		return Overview{}, err
+	}
+	for _, sr := range prevRes.Series {
+		if sr.Currency != currency {
+			continue
+		}
+		ov.PreviousMonth = sr.Total
+		for _, p := range sr.Points {
+			d, _ := time.Parse("2006-01-02", p.Period)
+			if !lastDay.IsZero() && d.Day() <= lastDay.Day() {
+				ov.PreviousMonthSamePeriod = ov.PreviousMonthSamePeriod.Add(p.Amount)
+			}
+		}
+	}
+
+	ranking := func(dim string, limit int) ([]Item, error) {
+		r, err := s.Query(ctx, tenant, semantic.Query{Metric: metric, Start: month, End: next,
+			Granularity: semantic.Total, GroupBy: []string{dim}, Limit: limit})
+		if err != nil {
+			return nil, err
+		}
+		items := []Item{}
+		for _, sr := range r.Series {
+			if sr.Currency != currency {
+				continue
+			}
+			key := sr.Key[0]
+			if sr.Other {
+				key = "other"
+			}
+			items = append(items, Item{Key: key, Amount: sr.Total})
+		}
+		return items, nil
+	}
+	if ov.TopServices, err = ranking("service", 5); err != nil {
+		return Overview{}, err
+	}
+	if ov.TopAccounts, err = ranking("account", 5); err != nil {
+		return Overview{}, err
+	}
+	if ov.ByChargeCategory, err = ranking("charge_category", 10); err != nil {
+		return Overview{}, err
+	}
+	if err := s.accountNames(ctx, tenant, month, next, ov.TopAccounts); err != nil {
+		return Overview{}, err
+	}
+	if ov.Freshness, err = s.Freshness(ctx, tenant); err != nil {
+		return Overview{}, err
+	}
+	if ov.Reconciliation, err = s.Reconciliation(ctx, tenant, month.AddDate(0, -12, 0)); err != nil {
+		return Overview{}, err
+	}
+	return ov, nil
+}
+
+func (s *Service) accountNames(ctx context.Context, tenant tenancy.ID, start, end time.Time, items []Item) error {
+	if len(items) == 0 {
+		return nil
+	}
+	return db.InTenantTx(ctx, s.Pool, tenant, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT DISTINCT ON (sub_account_id) sub_account_id, sub_account_name
+FROM ct.mart_cost_daily WHERE usage_date >= $1 AND usage_date < $2 AND sub_account_name <> ''
+ORDER BY sub_account_id, usage_date DESC`, start, end)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		names := map[string]string{}
+		for rows.Next() {
+			var id, name string
+			if err := rows.Scan(&id, &name); err != nil {
+				return err
+			}
+			names[id] = name
+		}
+		for i := range items {
+			items[i].Label = names[items[i].Key]
+		}
+		return rows.Err()
+	})
+}
+
+// Freshness reports the latest runs and the latest usage date in the mart.
+func (s *Service) Freshness(ctx context.Context, tenant tenancy.ID) (Freshness, error) {
+	var f Freshness
+	err := db.InTenantTx(ctx, s.Pool, tenant, func(tx pgx.Tx) error {
+		q := dbgen.New(tx)
+		runs, err := q.ListIngestRuns(ctx, 1)
+		if err != nil {
+			return err
+		}
+		if len(runs) == 1 {
+			f.LastRunID, f.LastRunStatus = runs[0].RunID, runs[0].Status
+			started := runs[0].StartedAt
+			f.LastRunAt = &started
+		}
+		ok, err := q.LatestSucceededIngestRun(ctx)
+		switch {
+		case err == nil:
+			f.LastSuccessAt = ok.FinishedAt
+		case !db.IsNotFound(err):
+			return err
+		}
+		var through *time.Time
+		if err := tx.QueryRow(ctx, `SELECT max(usage_date) FROM ct.mart_cost_daily`).Scan(&through); err != nil {
+			return err
+		}
+		if through != nil {
+			f.DataThroughDate = through.Format("2006-01-02")
+		}
+		return nil
+	})
+	return f, err
+}
+
+// Reconciliation lists reconciliation results from billing period from.
+func (s *Service) Reconciliation(ctx context.Context, tenant tenancy.ID, from time.Time) ([]ReconciliationItem, error) {
+	out := []ReconciliationItem{}
+	err := db.InTenant(ctx, s.Pool, tenant, func(q *dbgen.Queries) error {
+		rows, err := q.ListReconciliation(ctx, from)
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			out = append(out, ReconciliationItem{
+				SourceID: r.SourceID, BillingPeriod: r.BillingPeriod.Format("2006-01"), Currency: r.Currency,
+				Reference: r.Reference, ReferenceAmount: r.ReferenceAmount, MartAmount: r.MartAmount,
+				DifferenceRatio: r.DifferenceRatio, WithinTolerance: r.WithinTolerance, CheckedAt: r.CheckedAt,
+			})
+		}
+		return nil
+	})
+	return out, err
+}

@@ -1,6 +1,6 @@
 # ADR-0004: Ingestion bằng Go, transformation bằng SQL trên DuckDB, lake Parquet + manifest
 
-- Trạng thái: Đề xuất. Spike đã xong ngày 2026-12-25 và khuyến nghị phương án (a); chờ xác nhận D11
+- Trạng thái: Chấp nhận (D11, 2026-12-25: DuckDB nhúng trong `cmd/ingest`)
 - Ngày: 2026-12-24
 
 ## Bối cảnh
@@ -60,3 +60,14 @@
 | AWS Glue (Spark) | Khởi động chậm, chi phí tối thiểu theo DPU, khó chạy local; không phải Go |
 | Lambda | Giới hạn 15 phút và RAM |
 | Iceberg ngay từ đầu | Thêm độ phức tạp; công cụ ghi từ Go chưa được kiểm chứng |
+
+## Ghi chú triển khai (Giai đoạn 1)
+
+- **Collector** (`internal/cur`, `internal/pipeline`): đọc `metadata/BILLING_PERIOD=YYYY-MM/<export>-Manifest.json` của Data Exports. `executionId` khác watermark thì kỳ đó được chép vào bronze. Chỉ chấp nhận file Parquet nằm trong đúng export và đúng kỳ, nên manifest không thể trỏ collector tới object khác.
+- **Bronze:** `tenants/<tenant>/bronze/<source>/cur2/billing_period=YYYY-MM/<execution_id>/<file>`.
+- **Gold:** `gold/runs/<run_id>/{focus_cost,mart_cost_daily}/source=<source>/billing_period=YYYY-MM/part-00000.parquet`. Manifest của run liệt kê mọi file gold, kể cả file mang sang từ run trước cho các kỳ không đổi. `CURRENT` chỉ đổi sau khi manifest đã ghi, và từ chối nếu `CURRENT` đã đổi từ lúc run bắt đầu.
+- **Silver** chưa có: CUR 2.0 đã là dữ liệu chuẩn hoá theo kỳ, nên bronze đi thẳng vào gold. Silver thêm khi có nguồn cần ghép (Flow Logs, telemetry).
+- **FOCUS:** tập con v1 theo FOCUS 1.2 (`BilledCost`, `EffectiveCost`, `ListCost`, `ChargeCategory`, `CommitmentDiscountId/Type`, …) cộng cột `x_`. Chưa có kiểm conformance tự động.
+- **Cột bắt buộc:** transform từ chối export thiếu cột tiền hoặc cột phân bổ Savings Plans/RI (`transform.RequiredColumns`); cột mô tả thiếu thì thay bằng NULL có kiểu.
+- **DuckDB bị khoá:** `enable_external_access = false`, `allowed_directories` = thư mục làm việc, tắt tự cài và tự nạp extension, `lock_configuration = true`, `TimeZone = UTC`.
+- **Build:** file import DuckDB có `//go:build cgo`; bản không CGO trả `transform.ErrUnavailable`. Image `ingest` riêng trên `distroless/cc`.

@@ -1,13 +1,24 @@
-# Deploys one cell in one environment from an image digest produced by
+# Deploys one cell in one environment from the image digests produced by
 # release.yml.
 #
 #   plan  (GitHub environment "<env>-plan", plan role, read-only)
 #     -> apply (GitHub environment "<env>", deploy role; add required
-#        reviewers to "prod" in the repository settings for manual approval)
+#        reviewers to "prod" in the repository settings for manual approval):
+#        promote both images by digest -> terraform apply -> database roles
+#        -> migrations -> wait until the services are stable
+#
+# New tasks start while the migration runs, so every migration must stay
+# compatible with the previous release (expand first, contract later).
 #
 # Required variables on each GitHub environment (not set yet):
 #   CT_AWS_ACCOUNT_ID, CT_AWS_REGION, CT_STATE_BUCKET, CT_PLAN_ROLE_ARN (on <env>-plan),
-#   CT_DEPLOY_ROLE_ARN (on <env>), CT_SOURCE_IMAGE (build registry repository URI)
+#   CT_DEPLOY_ROLE_ARN (on <env>), CT_SOURCE_BACKEND_IMAGE and CT_SOURCE_INGEST_IMAGE
+#   (build registry repository URIs), CT_CERTIFICATE_ARN, CT_RUNTIME (HCL object of
+#   the stack's "runtime" variable, optional)
+#
+# First deployment of a cell: create the two ECR repositories once with
+#   terraform apply -target=module.cell.aws_ecr_repository.backend -target=module.cell.aws_ecr_repository.ingest
+# (docs/development.md), because images must exist before services start.
 name: deploy
 
 on:
@@ -22,8 +33,12 @@ on:
         description: Cell identifier
         type: string
         required: true
-      image_digest:
-        description: Image digest from the release workflow (sha256:...)
+      backend_digest:
+        description: Backend image digest from the release workflow (sha256:...)
+        type: string
+        required: true
+      ingest_digest:
+        description: Ingest image digest from the release workflow (sha256:...)
         type: string
         required: true
 
@@ -48,10 +63,13 @@ jobs:
       - name: Validate inputs
         env:
           CELL_ID: ${{ inputs.cell_id }}
-          DIGEST: ${{ inputs.image_digest }}
+          BACKEND: ${{ inputs.backend_digest }}
+          INGEST: ${{ inputs.ingest_digest }}
         run: |
           echo "$CELL_ID" | grep -Eq '^[a-z0-9]([a-z0-9-]{0,18}[a-z0-9])?$' || { echo "::error::invalid cell_id"; exit 1; }
-          echo "$DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$' || { echo "::error::invalid image_digest"; exit 1; }
+          for d in "$BACKEND" "$INGEST"; do
+            echo "$d" | grep -Eq '^sha256:[0-9a-f]{64}$' || { echo "::error::invalid image digest"; exit 1; }
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -79,11 +97,24 @@ jobs:
             -backend-config="use_lockfile=true"
       - name: terraform plan
         env:
+          ACCOUNT: ${{ vars.CT_AWS_ACCOUNT_ID }}
+          REGION: ${{ vars.CT_AWS_REGION }}
+          CELL_ID: ${{ inputs.cell_id }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          BACKEND: ${{ inputs.backend_digest }}
+          INGEST: ${{ inputs.ingest_digest }}
           TF_VAR_aws_account_id: ${{ vars.CT_AWS_ACCOUNT_ID }}
           TF_VAR_region: ${{ vars.CT_AWS_REGION }}
           TF_VAR_cell_id: ${{ inputs.cell_id }}
           TF_VAR_environment: ${{ inputs.environment }}
-        run: terraform -chdir="$TF_DIR" plan -input=false -out=tfplan
+          TF_VAR_certificate_arn: ${{ vars.CT_CERTIFICATE_ARN }}
+          RUNTIME: ${{ vars.CT_RUNTIME }}
+        run: |
+          registry="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com/ct/$CELL_ID/$ENVIRONMENT"
+          export TF_VAR_backend_image="$registry/backend@$BACKEND"
+          export TF_VAR_ingest_image="$registry/ingest@$INGEST"
+          if [ -n "$RUNTIME" ]; then export TF_VAR_runtime="$RUNTIME"; fi
+          terraform -chdir="$TF_DIR" plan -input=false -out=tfplan
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tfplan-${{ inputs.environment }}-${{ inputs.cell_id }}
@@ -112,6 +143,33 @@ jobs:
           role-to-assume: ${{ vars.CT_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.CT_AWS_REGION }}
           role-session-name: ct-deploy-${{ github.run_id }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Promote images by digest
+        env:
+          ACCOUNT: ${{ vars.CT_AWS_ACCOUNT_ID }}
+          REGION: ${{ vars.CT_AWS_REGION }}
+          CELL_ID: ${{ inputs.cell_id }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          BACKEND_SOURCE: ${{ vars.CT_SOURCE_BACKEND_IMAGE }}
+          INGEST_SOURCE: ${{ vars.CT_SOURCE_INGEST_IMAGE }}
+          BACKEND: ${{ inputs.backend_digest }}
+          INGEST: ${{ inputs.ingest_digest }}
+        run: |
+          go install github.com/google/go-containerregistry/cmd/crane@v0.22.1
+          crane="$(go env GOPATH)/bin/crane"
+          registry="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com"
+          aws ecr get-login-password | "$crane" auth login "$registry" -u AWS --password-stdin
+          for pair in "backend $BACKEND_SOURCE $BACKEND" "ingest $INGEST_SOURCE $INGEST"; do
+            set -- $pair
+            target="$registry/ct/$CELL_ID/$ENVIRONMENT/$1"
+            # crane copies manifests byte for byte, so the digest stays identical.
+            "$crane" copy "$2@$3" "$target:${3#sha256:}"
+            copied="$("$crane" digest "$target:${3#sha256:}")"
+            [ "$copied" = "$3" ] || { echo "::error::digest of $1 changed during promotion ($copied)"; exit 1; }
+          done
       - name: terraform apply
         env:
           BUCKET: ${{ vars.CT_STATE_BUCKET }}
@@ -126,21 +184,23 @@ jobs:
             -backend-config="encrypt=true" \
             -backend-config="use_lockfile=true"
           terraform -chdir="$TF_DIR" apply -input=false tfplan
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Promote image by digest
-        env:
-          SOURCE: ${{ vars.CT_SOURCE_IMAGE }}
-          DIGEST: ${{ inputs.image_digest }}
+      - name: Database roles and migrations
         run: |
-          go install github.com/google/go-containerregistry/cmd/crane@v0.22.1
-          target="$(terraform -chdir="$TF_DIR" output -json cell | jq -r .ecr_repository_url)"
-          aws ecr get-login-password | "$(go env GOPATH)/bin/crane" auth login "${target%%/*}" -u AWS --password-stdin
-          # crane copies manifests byte for byte, so the digest stays identical.
-          "$(go env GOPATH)/bin/crane" copy "$SOURCE@$DIGEST" "$target:${DIGEST#sha256:}"
-          copied="$("$(go env GOPATH)/bin/crane" digest "$target:${DIGEST#sha256:}")"
-          [ "$copied" = "$DIGEST" ] || { echo "::error::digest changed during promotion ($copied)"; exit 1; }
-      - name: Database migration and service rollout
-        run: echo "::notice::migrate task and ECS blue/green rollout are added in phase 1 together with the compute part of the cell module"
+          out="$(terraform -chdir="$TF_DIR" output -json cell)"
+          cluster="$(jq -r .cluster_name <<<"$out")"
+          subnets="$(jq -r '.private_subnet_ids | join(",")' <<<"$out")"
+          sg="$(jq -r .task_security_group_id <<<"$out")"
+          run_task() { # $1 = task definition ARN; fails unless the container exits 0
+            arn="$(aws ecs run-task --cluster "$cluster" --task-definition "$1" --launch-type FARGATE \
+              --network-configuration "awsvpcConfiguration={subnets=[$subnets],securityGroups=[$sg],assignPublicIp=DISABLED}" \
+              --query 'tasks[0].taskArn' --output text)"
+            aws ecs wait tasks-stopped --cluster "$cluster" --tasks "$arn"
+            code="$(aws ecs describe-tasks --cluster "$cluster" --tasks "$arn" --query 'tasks[0].containers[0].exitCode' --output text)"
+            [ "$code" = "0" ] || { echo "::error::task $1 exited with $code; see the cell's app log group"; exit 1; }
+          }
+          run_task "$(jq -r .task_definition_arns.bootstrap <<<"$out")"
+          run_task "$(jq -r .task_definition_arns.migrate <<<"$out")"
+      - name: Wait for stable services
+        run: |
+          cluster="$(terraform -chdir="$TF_DIR" output -json cell | jq -r .cluster_name)"
+          aws ecs wait services-stable --cluster "$cluster" --services api worker

@@ -98,7 +98,16 @@ internal/
   platform/     app, buildinfo, config, logging, telemetry, httpserver, money
   tenancy/      tenant ID và context
   db/           pgxpool, InTenant, migrate, kiểm RLS; migrations/, queries/, dbgen/ (sqlc)
-  httpapi/      route + quyền, middleware, lỗi RFC 9457
+  httpapi/      route + quyền, xác thực, middleware, lỗi RFC 9457, ETag
+  jobs/         hàng đợi job trên PostgreSQL (ADR-0003)
+  blob/, lake/  object store (S3, thư mục local); layout lake, manifest, CURRENT
+  cur/          đọc Data Exports CUR 2.0
+  transform/    DuckDB + SQL (CGO, chỉ cmd/ingest)
+  cost/         nạp mart, truy vấn, đối soát Cost Explorer
+  semantic/     metric và chiều; biên dịch truy vấn sang SQL tham số hoá
+  pipeline/     collect → transform → mart → reconcile; khởi chạy Step Functions
+  ingestctl/    API liệt kê và yêu cầu run mà không link DuckDB
+  devdata/      dữ liệu CUR giả cho local và test
   assistant/    chính sách Region của AI; sau này là vòng lặp agent và tool
   archtest/     test kiến trúc
 api/openapi/    hợp đồng HTTP dùng chung Go ↔ TypeScript
@@ -106,7 +115,7 @@ web/            SPA
 infra/          module và stack Terraform
 ```
 
-Module nghiệp vụ (`internal/cost`, `internal/anomaly`, `internal/workflow`…) được thêm khi có nghiệp vụ thật.
+Module nghiệp vụ khác (`internal/anomaly`, `internal/workflow`…) được thêm khi có nghiệp vụ thật.
 
 ## 6. Luồng chính
 

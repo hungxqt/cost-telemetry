@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 #
-# One image for every CGO-free entrypoint (api, worker, agent, ingest, migrate).
+# One image for every CGO-free entrypoint (api, worker, agent, migrate). The
+# ingest entrypoint embeds DuckDB and has its own image (ingest.Dockerfile).
 # The image is built once and promoted by digest across environments; the ECS
 # task definition selects the binary with the command, for example
 # ["/usr/local/bin/api"].
@@ -16,13 +17,14 @@ ARG TARGETARCH
 ARG VERSION=dev
 ARG COMMIT=
 WORKDIR /src
+# No "go mod download": it would also fetch DuckDB's native libraries, which
+# these binaries do not link. The build downloads only what it needs.
 COPY go.mod go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    for cmd in api worker agent ingest migrate; do \
+    for cmd in api worker agent migrate; do \
       CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
         -ldflags="-s -w -X github.com/hungxqt/cost-telemetry/internal/platform/buildinfo.version=${VERSION} -X github.com/hungxqt/cost-telemetry/internal/platform/buildinfo.commit=${COMMIT}" \
         -o /out/$cmd ./cmd/$cmd || exit 1; \

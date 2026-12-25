@@ -12,11 +12,59 @@ mock_provider "aws" {
   mock_data "aws_iam_policy_document" {
     defaults = { json = "{}" }
   }
+  mock_data "aws_availability_zones" {
+    defaults = { names = ["ap-southeast-1a", "ap-southeast-1b", "ap-southeast-1c"] }
+  }
+  # Realistic ARNs for resources whose ARNs other resources validate.
+  mock_resource "aws_kms_key" {
+    defaults = { arn = "arn:aws:kms:ap-southeast-1:111122223333:key/00000000-0000-0000-0000-000000000000" }
+  }
+  mock_resource "aws_lb" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:ap-southeast-1:111122223333:loadbalancer/app/ct-test/0000000000000000" }
+  }
+  mock_resource "aws_lb_target_group" {
+    defaults = { arn = "arn:aws:elasticloadbalancing:ap-southeast-1:111122223333:targetgroup/ct-test/0000000000000000" }
+  }
+  mock_resource "aws_cloudwatch_log_group" {
+    defaults = { arn = "arn:aws:logs:ap-southeast-1:111122223333:log-group:/ct/test-cell/dev/app" }
+  }
+  mock_resource "aws_iam_role" {
+    defaults = { arn = "arn:aws:iam::111122223333:role/ct/test-cell/dev/ct-test-cell-dev-role" }
+  }
+  mock_resource "aws_ecs_cluster" {
+    defaults = { arn = "arn:aws:ecs:ap-southeast-1:111122223333:cluster/ct-test-cell-dev" }
+  }
+  mock_resource "aws_ecs_task_definition" {
+    defaults = { arn = "arn:aws:ecs:ap-southeast-1:111122223333:task-definition/ct-test-cell-dev-api:1" }
+  }
+  mock_resource "aws_sfn_state_machine" {
+    defaults = { arn = "arn:aws:states:ap-southeast-1:111122223333:stateMachine:ct-test-cell-dev-pipeline" }
+  }
+  mock_resource "aws_ecr_repository" {
+    defaults = { arn = "arn:aws:ecr:ap-southeast-1:111122223333:repository/ct/test-cell/dev/backend" }
+  }
+  mock_resource "aws_s3_bucket" {
+    defaults = { arn = "arn:aws:s3:::ct-test-cell-dev-lake-111122223333" }
+  }
+  mock_resource "aws_db_instance" {
+    defaults = {
+      address     = "ct-test-cell-dev.example.ap-southeast-1.rds.amazonaws.com"
+      resource_id = "db-TESTRESOURCEID"
+      master_user_secret = [{
+        secret_arn    = "arn:aws:secretsmanager:ap-southeast-1:111122223333:secret:rds!db-test-AbCdEf"
+        kms_key_id    = "arn:aws:kms:ap-southeast-1:111122223333:key/00000000-0000-0000-0000-000000000000"
+        secret_status = "active"
+      }]
+    }
+  }
 }
 
 variables {
-  cell_id     = "test-cell"
-  environment = "dev"
+  cell_id         = "test-cell"
+  environment     = "dev"
+  certificate_arn = "arn:aws:acm:ap-southeast-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
+  backend_image   = "111122223333.dkr.ecr.ap-southeast-1.amazonaws.com/ct/test-cell/dev/backend@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  ingest_image    = "111122223333.dkr.ecr.ap-southeast-1.amazonaws.com/ct/test-cell/dev/ingest@sha256:1111111111111111111111111111111111111111111111111111111111111111"
 }
 
 run "dev_baseline" {
@@ -107,4 +155,113 @@ run "rejects_invalid_cell_id" {
   }
 
   expect_failures = [var.cell_id]
+}
+
+run "runtime_defaults_are_private_and_encrypted" {
+  # apply against the mocked provider so that computed JSON documents are known.
+  command = apply
+
+  assert {
+    condition     = length(aws_subnet.private) == 2 && length(aws_subnet.db) == 2 && length(aws_nat_gateway.this) == 1
+    error_message = "dev uses two AZs and one shared NAT gateway."
+  }
+  assert {
+    condition     = aws_lb.this.internal && aws_lb.this.drop_invalid_header_fields
+    error_message = "The load balancer must be internal by default and drop invalid headers."
+  }
+  assert {
+    condition     = aws_lb_listener.https.protocol == "HTTPS" && startswith(aws_lb_listener.https.ssl_policy, "ELBSecurityPolicy-TLS13")
+    error_message = "The listener must be HTTPS with a TLS 1.3 policy."
+  }
+  assert {
+    condition     = aws_db_instance.this.storage_encrypted && !aws_db_instance.this.publicly_accessible && aws_db_instance.this.iam_database_authentication_enabled && aws_db_instance.this.manage_master_user_password
+    error_message = "The database must be encrypted, private, use IAM authentication and a managed master secret."
+  }
+  assert {
+    condition     = !aws_db_instance.this.multi_az && !aws_db_instance.this.deletion_protection
+    error_message = "dev runs a single-AZ database without deletion protection."
+  }
+  assert {
+    condition     = !aws_ecs_service.api.enable_execute_command && !aws_ecs_service.worker.enable_execute_command
+    error_message = "ECS Exec must stay disabled."
+  }
+  assert {
+    condition     = alltrue([for k, v in aws_ecs_task_definition.this : jsondecode(v.container_definitions)[0].readonlyRootFilesystem])
+    error_message = "Every container must have a read-only root file system."
+  }
+  assert {
+    condition     = aws_ecs_task_definition.this["ingest"].runtime_platform[0].cpu_architecture == "ARM64" && one(aws_ecs_task_definition.this["ingest"].ephemeral_storage).size_in_gib == 50
+    error_message = "Ingest runs on arm64 with sized ephemeral storage."
+  }
+  assert {
+    condition     = length([for k, v in aws_ecs_task_definition.this : k if can(jsondecode(v.container_definitions)[0].secrets)]) == 1
+    error_message = "Only the bootstrap task may receive the database master secret."
+  }
+  assert {
+    condition     = length(aws_vpc_endpoint.interface) == 0 && aws_vpc_endpoint.s3.vpc_endpoint_type == "Gateway"
+    error_message = "With NAT egress only the S3 gateway endpoint is created."
+  }
+  assert {
+    condition     = length(jsondecode(aws_sfn_state_machine.pipeline.definition).States) == 7
+    error_message = "The state machine has four steps, a failure handler, and two terminal states."
+  }
+  assert {
+    condition     = length(aws_scheduler_schedule.pipeline) == 0
+    error_message = "No schedule without scheduled tenants."
+  }
+}
+
+run "prod_runtime_is_highly_available" {
+  command = plan
+
+  variables {
+    environment = "prod"
+    az_count    = 3
+  }
+
+  assert {
+    condition     = aws_db_instance.this.multi_az && aws_db_instance.this.deletion_protection && !aws_db_instance.this.skip_final_snapshot
+    error_message = "prod runs Multi-AZ with deletion protection and a final snapshot."
+  }
+  assert {
+    condition     = length(aws_nat_gateway.this) == 3 && aws_lb.this.enable_deletion_protection
+    error_message = "prod has one NAT gateway per AZ and a protected load balancer."
+  }
+}
+
+run "restricted_network_uses_endpoints" {
+  command = plan
+
+  variables {
+    deployment_model  = "customer_hosted"
+    egress            = "none"
+    scheduled_tenants = ["tenant-a"]
+  }
+
+  assert {
+    condition     = length(aws_nat_gateway.this) == 0 && length(aws_internet_gateway.this) == 0 && length(aws_route.private_nat) == 0
+    error_message = "A restricted cell has no Internet path."
+  }
+  assert {
+    condition     = length(aws_vpc_security_group_egress_rule.https_out) == 0 && length(aws_vpc_security_group_egress_rule.https_vpc) == 2
+    error_message = "A restricted cell allows HTTPS egress only inside the VPC and to S3."
+  }
+  assert {
+    condition     = contains(keys(aws_vpc_endpoint.interface), "ecr.dkr") && contains(keys(aws_vpc_endpoint.interface), "sts") && contains(keys(aws_vpc_endpoint.interface), "states")
+    error_message = "A restricted cell reaches AWS APIs through interface endpoints."
+  }
+  assert {
+    condition     = length(aws_scheduler_schedule.pipeline) == 1
+    error_message = "Each scheduled tenant gets a schedule."
+  }
+}
+
+run "rejects_mutable_image_reference" {
+  command = plan
+
+  variables {
+    backend_image = "111122223333.dkr.ecr.ap-southeast-1.amazonaws.com/ct/test-cell/dev/backend:latest"
+  }
+
+  expect_failures = [var.backend_image]
 }

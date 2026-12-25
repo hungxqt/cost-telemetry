@@ -11,117 +11,27 @@ package db_test
 import (
 	"context"
 	"encoding/json"
-	"net/url"
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/testcontainers/testcontainers-go"
-	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
-	"github.com/hungxqt/cost-telemetry/internal/platform/config"
+	"github.com/hungxqt/cost-telemetry/internal/db/dbtest"
 	"github.com/hungxqt/cost-telemetry/internal/platform/money"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
 
-// postgresImage matches docker-compose.yml so that tests and local development
-// use the same engine version.
-const postgresImage = "pgvector/pgvector:pg18"
-
-type env struct {
-	owner *pgxpool.Pool
-	app   *pgxpool.Pool
-}
-
-func setup(t *testing.T) env {
-	t.Helper()
-	ctx := context.Background()
-
-	ctr, err := tcpostgres.Run(ctx, postgresImage,
-		tcpostgres.WithDatabase("ct"),
-		tcpostgres.WithUsername("ct_admin"),
-		tcpostgres.WithPassword("admin-test-only"),
-		tcpostgres.BasicWaitStrategies(),
-	)
-	testcontainers.CleanupContainer(t, ctr)
-	if err != nil {
-		t.Fatalf("start postgres: %v", err)
-	}
-	adminURL, err := ctr.ConnectionString(ctx, "sslmode=disable")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	admin := open(t, adminURL)
-	exec(t, admin,
-		`CREATE ROLE ct_owner LOGIN CREATEROLE PASSWORD 'owner-test-only'`,
-		`ALTER DATABASE ct OWNER TO ct_owner`,
-		`ALTER SCHEMA public OWNER TO ct_owner`,
-	)
-
-	owner := open(t, withUser(t, adminURL, "ct_owner", "owner-test-only"))
-	migrateUp(t, owner)
-	// Production bootstrap creates the application login role the same way.
-	exec(t, owner, `CREATE ROLE ct_app LOGIN PASSWORD 'app-test-only' IN ROLE ct_app_rw`)
-
-	app := open(t, withUser(t, adminURL, "ct_app", "app-test-only"))
-	return env{owner: owner, app: app}
-}
-
-func open(t *testing.T, rawURL string) *pgxpool.Pool {
-	t.Helper()
-	pool, err := db.Open(context.Background(), config.Database{URL: rawURL, MaxConns: 4}, "ct-test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
-	return pool
-}
-
-func withUser(t *testing.T, rawURL, user, password string) string {
-	t.Helper()
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	u.User = url.UserPassword(user, password)
-	return u.String()
-}
-
-func exec(t *testing.T, pool *pgxpool.Pool, statements ...string) {
-	t.Helper()
-	for _, s := range statements {
-		if _, err := pool.Exec(context.Background(), s); err != nil {
-			t.Fatalf("%s: %v", s, err)
-		}
-	}
-}
-
-func migrateUp(t *testing.T, owner *pgxpool.Pool) {
-	t.Helper()
-	sqlDB := stdlib.OpenDBFromPool(owner)
-	defer func() { _ = sqlDB.Close() }()
-	p, err := db.NewMigrator(sqlDB)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.Up(context.Background()); err != nil {
-		t.Fatalf("migrate up: %v", err)
-	}
-}
-
 func TestMigrationsAreIdempotentAndReversible(t *testing.T) {
-	e := setup(t)
+	e := dbtest.New(t)
 	ctx := context.Background()
 
-	migrateUp(t, e.owner) // second run must be a no-op
-	if err := db.VerifyTenantIsolation(ctx, e.owner); err != nil {
+	dbtest.MigrateUp(t, e.Owner) // second run must be a no-op
+	if err := db.VerifyTenantIsolation(ctx, e.Owner); err != nil {
 		t.Fatal(err)
 	}
 
-	sqlDB := stdlib.OpenDBFromPool(e.owner)
+	sqlDB := stdlib.OpenDBFromPool(e.Owner)
 	defer func() { _ = sqlDB.Close() }()
 	p, err := db.NewMigrator(sqlDB)
 	if err != nil {
@@ -136,9 +46,9 @@ func TestMigrationsAreIdempotentAndReversible(t *testing.T) {
 }
 
 func TestRowLevelSecurityIsolatesTenants(t *testing.T) {
-	e := setup(t)
+	e := dbtest.New(t)
 	ctx := context.Background()
-	owner := dbgen.New(e.owner)
+	owner := dbgen.New(e.Owner)
 	for _, id := range []string{"tenant-a", "tenant-b"} {
 		if _, err := owner.UpsertTenant(ctx, dbgen.UpsertTenantParams{TenantID: id, DisplayName: id}); err != nil {
 			t.Fatal(err)
@@ -146,7 +56,7 @@ func TestRowLevelSecurityIsolatesTenants(t *testing.T) {
 	}
 	a, b := tenancy.ID("tenant-a"), tenancy.ID("tenant-b")
 
-	err := db.InTenant(ctx, e.app, a, func(q *dbgen.Queries) error {
+	err := db.InTenant(ctx, e.App, a, func(q *dbgen.Queries) error {
 		_, err := q.UpsertTenantSetting(ctx, dbgen.UpsertTenantSettingParams{Key: "ai.enabled", Value: json.RawMessage(`false`)})
 		return err
 	})
@@ -156,7 +66,7 @@ func TestRowLevelSecurityIsolatesTenants(t *testing.T) {
 
 	count := func(id tenancy.ID) int {
 		var n int
-		if err := db.InTenant(ctx, e.app, id, func(q *dbgen.Queries) error {
+		if err := db.InTenant(ctx, e.App, id, func(q *dbgen.Queries) error {
 			rows, err := q.ListTenantSettings(ctx)
 			n = len(rows)
 			return err
@@ -174,12 +84,12 @@ func TestRowLevelSecurityIsolatesTenants(t *testing.T) {
 
 	// Without a tenant context the application role sees nothing.
 	var n int
-	if err := e.app.QueryRow(ctx, `SELECT count(*) FROM ct.tenant_settings`).Scan(&n); err != nil || n != 0 {
+	if err := e.App.QueryRow(ctx, `SELECT count(*) FROM ct.tenant_settings`).Scan(&n); err != nil || n != 0 {
 		t.Errorf("no-context read returned %d rows (err %v)", n, err)
 	}
 
 	// Writing a row for another tenant is rejected by the policy's WITH CHECK.
-	tx, err := e.app.Begin(ctx)
+	tx, err := e.App.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,36 +107,36 @@ func TestRowLevelSecurityIsolatesTenants(t *testing.T) {
 		`ALTER TABLE ct.tenant_settings DISABLE ROW LEVEL SECURITY`,
 		`INSERT INTO ct.tenants (tenant_id, display_name) VALUES ('tenant-c', 'c')`,
 	} {
-		if _, err := e.app.Exec(ctx, stmt); err == nil {
+		if _, err := e.App.Exec(ctx, stmt); err == nil {
 			t.Errorf("application role must not be allowed to run: %s", stmt)
 		}
 	}
 
 	// The tenant setting does not leak to the next user of a pooled connection.
 	var leaked *string
-	if err := e.app.QueryRow(ctx, `SELECT ct.current_tenant_id()`).Scan(&leaked); err != nil || leaked != nil {
+	if err := e.App.QueryRow(ctx, `SELECT ct.current_tenant_id()`).Scan(&leaked); err != nil || leaked != nil {
 		t.Errorf("tenant context leaked outside the transaction: %v (err %v)", leaked, err)
 	}
 }
 
 func TestVerifyTenantIsolationDetectsUnprotectedTable(t *testing.T) {
-	e := setup(t)
+	e := dbtest.New(t)
 	ctx := context.Background()
-	exec(t, e.owner, `CREATE TABLE ct.unprotected (tenant_id text NOT NULL, note text)`)
-	if err := db.VerifyTenantIsolation(ctx, e.owner); err == nil {
+	dbtest.Exec(t, e.Owner, `CREATE TABLE ct.unprotected (tenant_id text NOT NULL, note text)`)
+	if err := db.VerifyTenantIsolation(ctx, e.Owner); err == nil {
 		t.Fatal("expected the unprotected table to be reported")
 	}
 }
 
 func TestNumericRoundTripIsExact(t *testing.T) {
-	e := setup(t)
+	e := dbtest.New(t)
 	ctx := context.Background()
 	want, err := money.Parse("12345678901234567890123456.0123456789")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var got money.Decimal
-	if err := e.app.QueryRow(ctx, `SELECT $1::numeric(38,10)`, want).Scan(&got); err != nil {
+	if err := e.App.QueryRow(ctx, `SELECT $1::numeric(38,10)`, want).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
 	if !got.Equal(want) {

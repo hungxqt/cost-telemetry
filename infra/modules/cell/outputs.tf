@@ -27,3 +27,53 @@ output "log_group_name" {
   description = "Application log group."
   value       = aws_cloudwatch_log_group.app.name
 }
+
+output "ingest_repository_url" {
+  description = "Repository for the ingest image."
+  value       = aws_ecr_repository.ingest.repository_url
+}
+
+output "vpc_id" {
+  description = "VPC of the cell."
+  value       = aws_vpc.this.id
+}
+
+output "private_subnet_ids" {
+  description = "Subnets of the tasks."
+  value       = aws_subnet.private[*].id
+}
+
+output "task_security_group_id" {
+  description = "Security group for one-off tasks (migrate, bootstrap, ingest)."
+  value       = aws_security_group.tasks.id
+}
+
+output "cluster_name" {
+  description = "ECS cluster."
+  value       = aws_ecs_cluster.this.name
+}
+
+output "task_definition_arns" {
+  description = "Task definitions by name: api, worker, migrate, bootstrap, ingest."
+  value       = { for k, v in aws_ecs_task_definition.this : k => v.arn }
+}
+
+output "alb_dns_name" {
+  description = "DNS name of the load balancer; point the cell's domain at it."
+  value       = aws_lb.this.dns_name
+}
+
+output "db_endpoint" {
+  description = "Database host name."
+  value       = aws_db_instance.this.address
+}
+
+output "pipeline_state_machine_arn" {
+  description = "Step Functions state machine of the ingest pipeline."
+  value       = aws_sfn_state_machine.pipeline.arn
+}
+
+output "ingest_task_role_arn" {
+  description = "Role that customer read-only roles must trust (deploy/customer)."
+  value       = aws_iam_role.task["ingest"].arn
+}

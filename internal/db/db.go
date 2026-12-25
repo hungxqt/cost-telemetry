@@ -29,6 +29,11 @@ func Open(ctx context.Context, cfg config.Database, applicationName string) (*pg
 	}
 	pcfg.MaxConns = cfg.MaxConns
 	pcfg.ConnConfig.RuntimeParams["application_name"] = applicationName
+	if cfg.IAMAuth {
+		if err := useIAMAuth(ctx, pcfg, cfg.Region); err != nil {
+			return nil, err
+		}
+	}
 
 	pool, err := pgxpool.NewWithConfig(ctx, pcfg)
 	if err != nil {
@@ -48,6 +53,12 @@ func Open(ctx context.Context, cfg config.Database, applicationName string) (*pg
 // ends and never leaks to the next user of the pooled connection. Row level
 // security then restricts every statement in fn to that tenant.
 func InTenant(ctx context.Context, pool *pgxpool.Pool, tenantID tenancy.ID, fn func(q *dbgen.Queries) error) error {
+	return InTenantTx(ctx, pool, tenantID, func(tx pgx.Tx) error { return fn(dbgen.New(tx)) })
+}
+
+// InTenantTx is InTenant for code that needs the transaction itself, for
+// example to use COPY into a temporary table.
+func InTenantTx(ctx context.Context, pool *pgxpool.Pool, tenantID tenancy.ID, fn func(tx pgx.Tx) error) error {
 	if tenantID == "" {
 		return tenancy.ErrNoTenant
 	}
@@ -55,7 +66,7 @@ func InTenant(ctx context.Context, pool *pgxpool.Pool, tenantID tenancy.ID, fn f
 		if _, err := tx.Exec(ctx, "SELECT set_config('ct.tenant_id', $1, true)", tenantID.String()); err != nil {
 			return fmt.Errorf("set tenant context: %w", err)
 		}
-		return fn(dbgen.New(tx))
+		return fn(tx)
 	})
 }
 

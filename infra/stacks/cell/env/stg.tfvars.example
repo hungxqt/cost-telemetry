@@ -7,3 +7,11 @@ deployment_model = "dedicated"
 tags = {
   Owner = "<team-or-owner>"
 }
+
+certificate_arn = "arn:aws:acm:ap-southeast-1:<12-digit-account-id>:certificate/<certificate-id>"
+# backend_image and ingest_image are set by the deploy workflow (-var), pinned by digest.
+
+runtime = {
+  allowed_ingress_cidrs = ["<client-cidr>"]
+  scheduled_tenants     = ["<tenant-id>"]
+}

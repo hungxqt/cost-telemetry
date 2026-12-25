@@ -1,0 +1,145 @@
+:root {
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: #1d2733;
+  background: #f6f7f9;
+}
+
+body {
+  margin: 0;
+}
+
+.app header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1.5rem;
+  background: #ffffff;
+  border-bottom: 1px solid #dde2e8;
+}
+
+.app header h1 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+
+.app nav {
+  display: flex;
+  gap: 1rem;
+}
+
+.app nav a {
+  color: #3b4a5c;
+  text-decoration: none;
+  padding: 0.25rem 0;
+}
+
+.app nav a[aria-current='page'] {
+  color: #0b5cad;
+  border-bottom: 2px solid #0b5cad;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.app main {
+  padding: 1rem 1.5rem 2rem;
+  max-width: 1200px;
+}
+
+.app footer {
+  padding: 0 1.5rem 1rem;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1rem;
+}
+
+.card {
+  background: #ffffff;
+  border: 1px solid #dde2e8;
+  border-radius: 6px;
+  padding: 0.75rem 1rem;
+}
+
+.card-label {
+  color: #5b6878;
+  font-size: 0.85rem;
+}
+
+.card-value {
+  font-size: 1.6rem;
+  font-weight: 600;
+  margin: 0.25rem 0;
+}
+
+.card-note,
+.muted {
+  color: #5b6878;
+  font-size: 0.85rem;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 1.5rem;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  background: #ffffff;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid #e8ebef;
+  font-size: 0.9rem;
+}
+
+td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+.chart {
+  width: 100%;
+  max-height: 220px;
+  background: #ffffff;
+  border: 1px solid #dde2e8;
+  border-radius: 6px;
+}
+
+.chart .bar {
+  fill: #3d7fc1;
+}
+
+.chart .bar.negative {
+  fill: #c1543d;
+}
+
+.chart .axis {
+  stroke: #9aa5b1;
+}
+
+.chart .tick {
+  font-size: 10px;
+  fill: #5b6878;
+}

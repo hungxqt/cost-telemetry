@@ -1,8 +1,9 @@
 // Package httpapi assembles the HTTP API: routes, permissions and middleware.
 //
 // Every route declares a permission. Routes without one are rejected when the
-// handler is built, and every non-public route is denied until authentication
-// is introduced (default deny).
+// handler is built. A non-public route needs an authenticated principal that
+// holds the permission (default deny); without an Authenticator every
+// non-public route is denied.
 package httpapi
 
 import (
@@ -45,6 +46,10 @@ type Deps struct {
 	Build        buildinfo.Info
 	MaxBodyBytes int64
 	HSTS         bool
+	// Auth identifies callers; nil denies every non-public route.
+	Auth   Authenticator
+	Cost   CostReader
+	Ingest IngestControl
 }
 
 // NewHandler returns the API handler with all routes and middleware.
@@ -55,10 +60,18 @@ func NewHandler(d Deps) (http.Handler, error) {
 // Routes lists every API route. The OpenAPI contract in api/openapi/openapi.yaml
 // must describe exactly these routes; a test enforces it.
 func Routes(d Deps) []Route {
+	c := costHandlers{logger: d.Logger, cost: d.Cost, ingest: d.Ingest}
 	return []Route{
 		{Method: http.MethodGet, Path: "/healthz", Permission: PermissionPublic, Handler: healthz},
 		{Method: http.MethodGet, Path: "/readyz", Permission: PermissionPublic, Handler: readyz(d.Logger, d.DB)},
 		{Method: http.MethodGet, Path: "/api/v1/version", Permission: PermissionPublic, Handler: version(d.Build)},
+		{Method: http.MethodGet, Path: "/api/v1/me", Permission: PermissionAuthenticated, Handler: me},
+		{Method: http.MethodGet, Path: "/api/v1/cost/catalog", Permission: PermissionCostRead, Handler: catalog},
+		{Method: http.MethodGet, Path: "/api/v1/cost/overview", Permission: PermissionCostRead, Handler: c.overview},
+		{Method: http.MethodPost, Path: "/api/v1/cost/query", Permission: PermissionCostRead, Handler: c.query},
+		{Method: http.MethodGet, Path: "/api/v1/cost/dimensions/{dimension}/values", Permission: PermissionCostRead, Handler: c.dimensionValues},
+		{Method: http.MethodGet, Path: "/api/v1/ingest/runs", Permission: PermissionIngestRead, Handler: c.listRuns},
+		{Method: http.MethodPost, Path: "/api/v1/ingest/runs", Permission: PermissionIngestRun, Handler: c.requestRun},
 	}
 }
 
@@ -79,7 +92,7 @@ func newHandler(d Deps, routes []Route) (http.Handler, error) {
 			return nil, fmt.Errorf("httpapi: route %s is registered twice", pattern)
 		}
 		seen[pattern] = true
-		mux.Handle(pattern, authorize(rt.Permission, rt.Handler))
+		mux.Handle(pattern, authorize(d.Auth, d.Logger, rt.Permission, rt.Handler))
 	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, http.StatusNotFound, "not_found", "The requested resource does not exist.")
@@ -94,17 +107,6 @@ func newHandler(d Deps, routes []Route) (http.Handler, error) {
 	h = otelhttp.NewHandler(h, "http.server",
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string { return "HTTP " + r.Method }))
 	return h, nil
-}
-
-// authorize enforces default deny. Authentication arrives in phase 2; until
-// then only public routes are reachable.
-func authorize(p Permission, next http.Handler) http.Handler {
-	if p == PermissionPublic {
-		return next
-	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeProblem(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
-	})
 }
 
 func healthz(w http.ResponseWriter, _ *http.Request) {

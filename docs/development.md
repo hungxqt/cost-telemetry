@@ -25,15 +25,24 @@ docker compose up --build
 |---|---|
 | `postgres` | PostgreSQL 18 + pgvector. Script init tạo role `ct_owner` (owner, chạy migration), `ct_app_rw` (nhóm DML) và `ct_app` (login của ứng dụng), giống production |
 | `migrate` | `migrate up`: áp migration rồi kiểm RLS; thoát khi xong |
-| `api` | `http://localhost:8080` (`/healthz`, `/readyz`, `/api/v1/version`) |
-| `worker` | Chờ job (bộ xử lý job có từ Giai đoạn 1) |
+| `api` | `http://localhost:8080`. Compose bật `CT_AUTH_MODE=local`: mọi request là "local-developer" của tenant `CT_LOCAL_TENANT` (mặc định `demo`) với mọi quyền. Chế độ này bị từ chối ngoài `CT_ENVIRONMENT=local` |
+| `worker` | Hàng đợi job. Local không có Step Functions nên worker không xử lý `ingest.start` |
+| `ingest-worker` | Image `ingest` (CGO, DuckDB) chạy `ingest work`: nhận job `ingest.start` (nút "Lấy dữ liệu mới") và chạy cả pipeline trong một process. Lake và export mẫu nằm trong volume `ingestdata` (`/data/lake`, `/data/exports`) |
 | `jaeger` | Chỉ có khi chạy `docker compose --profile tracing up` và đặt `CT_TRACES_EXPORTER=otlp` trong `.env`. Xem trace ở `http://localhost:16686` |
 
-Tạo tenant local:
+Chạy pipeline với dữ liệu mẫu (13 tháng CUR 2.0 giả, không có dữ liệu thật):
 
 ```sh
-docker compose run --rm migrate /usr/local/bin/migrate bootstrap-tenant -id local -name "Local tenant"
+docker compose run --rm migrate /usr/local/bin/migrate bootstrap-tenant -id demo -name Demo
+docker compose run --rm ingest-worker /usr/local/bin/ingest sample -out /data/exports/sample-cur
+docker compose run --rm ingest-worker /usr/local/bin/ingest source add -tenant demo -id sample \
+  -export file:///data/exports/sample-cur -tag-keys user_project,user_environment
+docker compose run --rm ingest-worker /usr/local/bin/ingest run -tenant demo
 ```
+
+Sau đó mở SPA: `cd web && npm run dev`, rồi vào `http://localhost:5173` (Vite chuyển `/api` sang `localhost:8080`).
+
+Đọc export thật của khách từ máy local: thay `file://` bằng `s3://<bucket>/<prefix>/<export-name>`, thêm `-role-arn` và `-region`, và cấp credential AWS cho container `ingest-worker` (ví dụ biến `AWS_PROFILE` và mount `~/.aws` chỉ đọc). Lake vẫn là thư mục local.
 
 Image PostgreSQL local nhúng sẵn script init, không bind-mount thư mục repo. Nhờ vậy Compose vẫn chạy khi Docker Desktop không chia sẻ thư mục chứa repo.
 
@@ -42,7 +51,8 @@ Image PostgreSQL local nhúng sẵn script init, không bind-mount thư mục re
 | Loại | Lệnh | Cần |
 |---|---|---|
 | Unit test Go | `go test ./...` | Không cần Docker |
-| Integration test Go (PostgreSQL thật, role giống production, RLS) | `go test -tags=integration ./internal/db/...` | Docker |
+| Integration test Go (PostgreSQL thật, role giống production, RLS, hàng đợi job, pipeline) | `go test -tags=integration ./...` | Docker. Test pipeline cần CGO, nên tự bỏ qua trên máy không có C compiler |
+| Test DuckDB (CGO) | Linux/macOS có gcc: `CGO_ENABLED=1 go test ./internal/transform/...`. Windows không có gcc: `docker build -f build/docker/ingest.Dockerfile --target test .` | Docker hoặc gcc |
 | Lint Go | `golangci-lint run ./...` | |
 | Kiểm code sqlc | Linux/macOS: `make sqlc-diff`; Windows: `scripts/sqlc.ps1 diff` | Docker |
 | Sinh lại code sqlc | Linux/macOS: `make sqlc`; Windows: `scripts/sqlc.ps1 generate` | Docker |
@@ -57,7 +67,8 @@ Trên Linux/macOS, `make check` chạy gần đủ các bước trên (trừ int
 - Chặn `float32`/`float64` trong `cmd/` và `internal/`. Ngoại lệ phải ghi vào `floatAllowed` kèm lý do (ADR-0011).
 - Giới hạn import:
   - `shopspring/decimal` chỉ trong `internal/platform/money`;
-  - DuckDB chỉ trong `internal/transform`;
+  - DuckDB chỉ trong `internal/transform`; `internal/transform` chỉ được `cmd/ingest` và `internal/pipeline` dùng; `internal/pipeline` chỉ được `cmd/ingest` và `cmd/worker` dùng (API đi qua `internal/ingestctl`, nên không link DuckDB);
+  - `internal/devdata` (dữ liệu giả) chỉ trong `cmd/ingest`;
   - `bedrockruntime` chỉ trong `internal/assistant`;
   - cấm package `log` (dùng `log/slog`).
 
@@ -100,3 +111,14 @@ Mọi biến dùng prefix `CT_`. Giá trị thiếu hoặc sai được báo cù
   - Quyền cấp tường minh cho `ct_app_rw`.
   - Thay đổi phá vỡ tương thích chia thành hai lần phát hành (expand/contract).
 - **Truy vấn:** viết trong `internal/db/queries/`, rồi sinh lại `internal/db/dbgen`. Truy vấn trên bảng tenant không nhận tham số `tenant_id`; chạy chúng trong `db.InTenant`.
+
+## 6. Triển khai một cell (lần đầu)
+
+Chưa chạy thật trên AWS. Trình tự dự kiến:
+
+1. Stack `state-backend`, rồi `ci-access` (role OIDC) cho account đích.
+2. Tạo hai repository ECR trước, vì service cần image tồn tại khi khởi động:
+   `terraform -chdir=infra/stacks/cell apply -target=module.cell.aws_ecr_repository.backend -target=module.cell.aws_ecr_repository.ingest`
+3. Chạy workflow `release` (build hai image), rồi `deploy` với hai digest. `deploy` chép image vào ECR của cell theo digest, `terraform apply`, chạy task `bootstrap` (tạo role DB, IAM auth), task `migrate`, rồi chờ service ổn định.
+4. Tạo tenant: chạy task `migrate` với lệnh `bootstrap-tenant -id <tenant> -name <tên>`.
+5. Onboarding nguồn: `deploy/customer/README.md`.
