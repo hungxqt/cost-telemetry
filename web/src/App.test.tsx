@@ -63,9 +63,10 @@ describe('App', () => {
     })
     render(<App />)
     expect(await screen.findByText(/Cần đăng nhập/)).toBeDefined()
+    expect(screen.getByRole('link', { name: 'Đăng nhập' }).getAttribute('href')).toBe('/api/v1/auth/login?return_to=%2F')
     expect(await screen.findByText('0.2.0')).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: 'English' }))
-    expect(screen.getByText(/Sign-in is required/)).toBeDefined()
+    expect(screen.getByText(/Sign in with your organization account/)).toBeDefined()
   })
 
   it('shows the overview with exact amounts and the reconciliation', async () => {
@@ -130,5 +131,30 @@ describe('App', () => {
       expect(body.group_by).toEqual(['service'])
       expect(body.granularity).toBe('month')
     })
+  })
+
+  it('shows administration to tenant admins and sends the CSRF header', async () => {
+    window.location.hash = '#/admin'
+    const admin = { subject: 'u1', user_id: 'u1', email: 'alice@example.com', tenant_id: 'demo', permissions: ['authenticated', 'cost:read', 'users:read', 'users:manage', 'approvals:read', 'approvals:decide', 'audit:read'] }
+    const fetchMock = route({
+      '/api/v1/version': () => json({ version: '0.3.0', commit: 'abc', go_version: 'go1.27.5' }),
+      '/api/v1/me': () => json(admin),
+      '/api/v1/admin/users': () =>
+        json({ users: [{ user_id: 'u2', email: 'bob@example.com', display_name: 'Bob', status: 'active', roles: ['viewer'], linked: false }], roles: ['viewer'] }),
+      '/api/v1/approvals': () => json({ approvals: [{ request_id: 'r1', kind: 'role_change', summary: 'grant tenant_admin for user u2', payload: {}, status: 'pending', requested_by: 'u3', requested_at: '2026-12-25T01:00:00Z', expires_at: '2027-01-01T00:00:00Z' }] }),
+      '/api/v1/admin/audit/verify': () => json({ events: 12, last_seq: 12, valid: true }),
+      '/api/v1/admin/audit': () => json({ events: [] }),
+      '/api/v1/admin/users/u2/lock': () => new Response(null, { status: 204 }),
+    })
+    render(<App />)
+    expect(await screen.findByText('bob@example.com')).toBeDefined()
+    expect(screen.getByText(/grant tenant_admin for user u2/)).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Khoá' }))
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/lock'))
+      expect((call?.[1]?.headers as Record<string, string>)['X-CT-Request']).toBe('1')
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Kiểm chuỗi hash' }))
+    expect(await screen.findByText('Chuỗi hợp lệ (12)')).toBeDefined()
   })
 })

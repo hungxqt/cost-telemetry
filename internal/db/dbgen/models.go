@@ -11,6 +11,48 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/platform/money"
 )
 
+type CtApprovalRequest struct {
+	TenantID       string
+	RequestID      string
+	Kind           string
+	Payload        json.RawMessage
+	Summary        string
+	RequestedBy    string
+	RequestedAt    time.Time
+	ExpiresAt      time.Time
+	Status         string
+	DecidedBy      *string
+	DecidedAt      *time.Time
+	DecisionReason *string
+}
+
+type CtAuditEvent struct {
+	TenantID   string
+	Seq        int64
+	EventID    string
+	OccurredAt time.Time
+	ActorType  string
+	ActorID    string
+	Action     string
+	TargetType string
+	TargetID   string
+	Outcome    string
+	RequestID  string
+	Details    json.RawMessage
+	PrevHash   []byte
+	Hash       []byte
+}
+
+type CtAuditExport struct {
+	TenantID   string
+	FromSeq    int64
+	ThroughSeq int64
+	ObjectKey  string
+	Sha256     string
+	LastHash   []byte
+	ExportedAt time.Time
+}
+
 type CtCostReconciliation struct {
 	TenantID        string
 	SourceID        string
@@ -72,6 +114,15 @@ type CtJob struct {
 	FinishedAt  *time.Time
 }
 
+type CtLoginRequest struct {
+	TenantID     string
+	StateHash    []byte
+	Nonce        string
+	CodeVerifier string
+	ReturnTo     string
+	ExpiresAt    time.Time
+}
+
 type CtMartCostDaily struct {
 	TenantID         string
 	SourceID         string
@@ -92,6 +143,18 @@ type CtMartCostDaily struct {
 	ListCost         money.Decimal
 	LineItems        int64
 	RunID            string
+}
+
+type CtSession struct {
+	TenantID    string
+	TokenHash   []byte
+	UserID      string
+	CreatedAt   time.Time
+	LastSeenAt  time.Time
+	IdleSeconds int32
+	ExpiresAt   time.Time
+	RevokedAt   *time.Time
+	UserAgent   string
 }
 
 type CtSourcePartition struct {
@@ -126,4 +189,35 @@ type CtTenantSetting struct {
 	Key       string
 	Value     json.RawMessage
 	UpdatedAt time.Time
+}
+
+type CtTenantSso struct {
+	TenantID            string
+	Issuer              string
+	ClientID            string
+	ClientSecretRef     *string
+	AllowedEmailDomains []string
+	RolesClaim          *string
+	RoleMapping         json.RawMessage
+	UpdatedAt           time.Time
+}
+
+type CtUser struct {
+	TenantID    string
+	UserID      string
+	Email       string
+	DisplayName string
+	Issuer      *string
+	Subject     *string
+	Status      string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	LastLoginAt *time.Time
+}
+
+type CtUserRole struct {
+	TenantID  string
+	UserID    string
+	Role      string
+	GrantedAt time.Time
 }

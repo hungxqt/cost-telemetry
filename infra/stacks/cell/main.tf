@@ -58,6 +58,23 @@ variable "certificate_arn" {
   type        = string
 }
 
+variable "domain_name" {
+  description = "Host name of the cell, covered by certificate_arn."
+  type        = string
+}
+
+variable "default_tenant" {
+  description = "Tenant used for sign-in when none is given (Dedicated Cell)."
+  type        = string
+  default     = ""
+}
+
+variable "alarm_emails" {
+  description = "E-mail addresses that receive alarms."
+  type        = list(string)
+  default     = []
+}
+
 variable "backend_image" {
   description = "Backend image pinned by digest; set by the deploy workflow."
   type        = string
@@ -112,6 +129,9 @@ module "cell" {
   allow_destroy        = var.allow_destroy
 
   certificate_arn       = var.certificate_arn
+  domain_name           = var.domain_name
+  default_tenant        = var.default_tenant
+  alarm_emails          = var.alarm_emails
   backend_image         = var.backend_image
   ingest_image          = var.ingest_image
   vpc_cidr              = var.runtime.vpc_cidr

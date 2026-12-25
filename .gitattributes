@@ -3,3 +3,5 @@
 *.jpg binary
 *.xlsx binary
 *.pdf binary
+# Pinned by SHA-256 in internal/db/rdsca; never convert line endings.
+*.pem binary

@@ -115,6 +115,15 @@ td.num {
   white-space: nowrap;
 }
 
+a.button {
+  display: inline-block;
+  padding: 0.3rem 0.8rem;
+  border-radius: 4px;
+  background: #0b5cad;
+  color: #ffffff;
+  text-decoration: none;
+}
+
 .scroll {
   overflow-x: auto;
 }

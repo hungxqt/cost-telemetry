@@ -13,7 +13,8 @@
 # Required variables on each GitHub environment (not set yet):
 #   CT_AWS_ACCOUNT_ID, CT_AWS_REGION, CT_STATE_BUCKET, CT_PLAN_ROLE_ARN (on <env>-plan),
 #   CT_DEPLOY_ROLE_ARN (on <env>), CT_SOURCE_BACKEND_IMAGE and CT_SOURCE_INGEST_IMAGE
-#   (build registry repository URIs), CT_CERTIFICATE_ARN, CT_RUNTIME (HCL object of
+#   (build registry repository URIs), CT_CERTIFICATE_ARN, CT_DOMAIN_NAME, CT_DEFAULT_TENANT,
+#   CT_ALARM_EMAILS (HCL list, optional), CT_RUNTIME (HCL object of
 #   the stack's "runtime" variable, optional)
 #
 # First deployment of a cell: create the two ECR repositories once with
@@ -108,12 +109,16 @@ jobs:
           TF_VAR_cell_id: ${{ inputs.cell_id }}
           TF_VAR_environment: ${{ inputs.environment }}
           TF_VAR_certificate_arn: ${{ vars.CT_CERTIFICATE_ARN }}
+          TF_VAR_domain_name: ${{ vars.CT_DOMAIN_NAME }}
+          TF_VAR_default_tenant: ${{ vars.CT_DEFAULT_TENANT }}
+          ALARM_EMAILS: ${{ vars.CT_ALARM_EMAILS }}
           RUNTIME: ${{ vars.CT_RUNTIME }}
         run: |
           registry="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com/ct/$CELL_ID/$ENVIRONMENT"
           export TF_VAR_backend_image="$registry/backend@$BACKEND"
           export TF_VAR_ingest_image="$registry/ingest@$INGEST"
           if [ -n "$RUNTIME" ]; then export TF_VAR_runtime="$RUNTIME"; fi
+          if [ -n "$ALARM_EMAILS" ]; then export TF_VAR_alarm_emails="$ALARM_EMAILS"; fi
           terraform -chdir="$TF_DIR" plan -input=false -out=tfplan
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

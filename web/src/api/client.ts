@@ -14,6 +14,14 @@ export type DimensionValues = Schemas['DimensionValues']
 export type RunList = Schemas['RunList']
 export type RunRequestAccepted = Schemas['RunRequestAccepted']
 export type Problem = Schemas['Problem']
+export type UserList = Schemas['UserList']
+export type User = Schemas['User']
+export type Role = Schemas['Role']
+export type ChangeResult = Schemas['ChangeResult']
+export type Approval = Schemas['Approval']
+export type ApprovalList = Schemas['ApprovalList']
+export type AuditList = Schemas['AuditList']
+export type AuditVerification = Schemas['AuditVerification']
 
 // ApiError carries the RFC 9457 problem returned by the API.
 export class ApiError extends Error {
@@ -31,7 +39,13 @@ export class ApiError extends Error {
 async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const init: RequestInit = {
     method,
-    headers: body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
+    // X-CT-Request is the API's CSRF guard for cookie sessions; browsers send it
+    // cross-site only after a CORS preflight, which the API never allows.
+    headers: {
+      Accept: 'application/json',
+      ...(method === 'GET' ? {} : { 'X-CT-Request': '1' }),
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
     credentials: 'same-origin',
   }
   if (body !== undefined) {
@@ -50,6 +64,9 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, 
       detail = problem.detail ?? detail
     }
     throw new ApiError(res.status, code, detail)
+  }
+  if (res.status === 204) {
+    return undefined as T
   }
   return (await res.json()) as T
 }
@@ -86,4 +103,45 @@ export function listRuns(signal?: AbortSignal): Promise<RunList> {
 
 export function requestRun(): Promise<RunRequestAccepted> {
   return request('POST', '/api/v1/ingest/runs')
+}
+
+// loginURL starts single sign-on and comes back to the current page.
+export function loginURL(returnTo: string): string {
+  return `/api/v1/auth/login?${new URLSearchParams({ return_to: returnTo }).toString()}`
+}
+
+export function logout(): Promise<void> {
+  return request('POST', '/api/v1/auth/logout')
+}
+
+export function listUsers(signal?: AbortSignal): Promise<UserList> {
+  return request('GET', '/api/v1/admin/users', undefined, signal)
+}
+
+export function createUser(email: string, displayName: string, roles: Role[]): Promise<{ user: User; change: ChangeResult }> {
+  return request('POST', '/api/v1/admin/users', { email, display_name: displayName, roles })
+}
+
+export function changeRoles(userID: string, grant: Role[], revoke: Role[]): Promise<ChangeResult> {
+  return request('POST', `/api/v1/admin/users/${encodeURIComponent(userID)}/roles`, { grant, revoke })
+}
+
+export function setLocked(userID: string, locked: boolean): Promise<void> {
+  return request('POST', `/api/v1/admin/users/${encodeURIComponent(userID)}/${locked ? 'lock' : 'unlock'}`)
+}
+
+export function listApprovals(signal?: AbortSignal): Promise<ApprovalList> {
+  return request('GET', '/api/v1/approvals?status=pending', undefined, signal)
+}
+
+export function decideApproval(requestID: string, approve: boolean, reason: string): Promise<Approval> {
+  return request('POST', `/api/v1/approvals/${encodeURIComponent(requestID)}/decision`, { approve, reason })
+}
+
+export function listAudit(signal?: AbortSignal): Promise<AuditList> {
+  return request('GET', '/api/v1/admin/audit?limit=200', undefined, signal)
+}
+
+export function verifyAudit(): Promise<AuditVerification> {
+  return request('GET', '/api/v1/admin/audit/verify')
 }

@@ -43,6 +43,15 @@ mock_provider "aws" {
   mock_resource "aws_ecr_repository" {
     defaults = { arn = "arn:aws:ecr:ap-southeast-1:111122223333:repository/ct/test-cell/dev/backend" }
   }
+  mock_data "aws_elb_service_account" {
+    defaults = { arn = "arn:aws:iam::114774131450:root" }
+  }
+  mock_resource "aws_wafv2_web_acl" {
+    defaults = { arn = "arn:aws:wafv2:ap-southeast-1:111122223333:regional/webacl/ct-test-cell-dev/00000000-0000-0000-0000-000000000000" }
+  }
+  mock_resource "aws_sns_topic" {
+    defaults = { arn = "arn:aws:sns:ap-southeast-1:111122223333:ct-test-cell-dev-alarms" }
+  }
   mock_resource "aws_s3_bucket" {
     defaults = { arn = "arn:aws:s3:::ct-test-cell-dev-lake-111122223333" }
   }
@@ -65,6 +74,7 @@ variables {
   certificate_arn = "arn:aws:acm:ap-southeast-1:111122223333:certificate/00000000-0000-0000-0000-000000000000"
   backend_image   = "111122223333.dkr.ecr.ap-southeast-1.amazonaws.com/ct/test-cell/dev/backend@sha256:0000000000000000000000000000000000000000000000000000000000000000"
   ingest_image    = "111122223333.dkr.ecr.ap-southeast-1.amazonaws.com/ct/test-cell/dev/ingest@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+  domain_name     = "cost.example.com"
 }
 
 run "dev_baseline" {
@@ -208,6 +218,26 @@ run "runtime_defaults_are_private_and_encrypted" {
   assert {
     condition     = length(aws_scheduler_schedule.pipeline) == 0
     error_message = "No schedule without scheduled tenants."
+  }
+  assert {
+    condition     = aws_lb.this.access_logs[0].enabled && aws_wafv2_web_acl_association.alb.resource_arn == aws_lb.this.arn
+    error_message = "The load balancer must log access and sit behind WAF."
+  }
+  assert {
+    condition     = length(aws_wafv2_web_acl.this.rule) == 5 && length(aws_wafv2_web_acl_logging_configuration.this.redacted_fields) == 2
+    error_message = "WAF has a rate limit and four managed rule groups, and redacts cookies and authorization."
+  }
+  assert {
+    condition     = contains([for e in jsondecode(aws_ecs_task_definition.this["api"].container_definitions)[0].environment : "${e.name}=${e.value}"], "CT_AUTH_REDIRECT_URL=https://cost.example.com/api/v1/auth/callback")
+    error_message = "The API signs users in with OIDC at the cell's domain."
+  }
+  assert {
+    condition     = alltrue([for k in ["api", "worker", "ingest"] : contains([for e in jsondecode(aws_ecs_task_definition.this[k].container_definitions)[0].environment : "${e.name}=${e.value}"], "CT_DATABASE_TLS_CA=rds")])
+    error_message = "Application tasks verify the database certificate."
+  }
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.log) == 5 && length(aws_cloudwatch_metric_alarm.metric) == 6
+    error_message = "Security and health alarms exist."
   }
 }
 

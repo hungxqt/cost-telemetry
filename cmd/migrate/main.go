@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -20,8 +21,10 @@ import (
 
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
+	"github.com/hungxqt/cost-telemetry/internal/identity"
 	"github.com/hungxqt/cost-telemetry/internal/platform/app"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
+	"github.com/hungxqt/cost-telemetry/internal/rbac"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
 
@@ -35,6 +38,11 @@ commands:
   bootstrap-tenant -id ID -name NAME   create or rename a tenant (idempotent)
   bootstrap-roles                      create ct_owner, ct_app_rw and ct_app with the RDS master
                                        user (CT_BOOTSTRAP_DATABASE_*); run once per cell
+  bootstrap-admin -tenant T -email E [-name N]
+                                       make a user tenant_admin without approval (first admin)
+  configure-sso -tenant T -issuer URL -client-id ID [-client-secret-ref env:VAR|aws-sm:ARN]
+                [-domains a.com,b.com] [-roles-claim groups -role-map value=role,...]
+                                       set the tenant's OIDC provider
 `
 
 func main() {
@@ -51,7 +59,7 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 	}
 	cmd, cmdArgs := args[0], args[1:]
 	switch cmd {
-	case "up", "status", "verify", "down-to", "bootstrap-tenant", "bootstrap-roles":
+	case "up", "status", "verify", "down-to", "bootstrap-tenant", "bootstrap-roles", "bootstrap-admin", "configure-sso":
 	default:
 		_, _ = fmt.Fprint(errOut, usage)
 		return fmt.Errorf("unknown command %q", cmd)
@@ -93,6 +101,8 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 		return nil
 	case "down-to":
 		return downTo(ctx, rt, pool, cmdArgs, errOut)
+	case "bootstrap-admin", "configure-sso":
+		return tenantAdminCommand(ctx, rt, pool, cmd, cmdArgs, errOut)
 	case "bootstrap-roles":
 		iam, err := db.BootstrapRoles(ctx, pool)
 		if err != nil {
@@ -216,5 +226,68 @@ func bootstrapTenant(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, a
 		return fmt.Errorf("upsert tenant: %w", err)
 	}
 	rt.Logger.InfoContext(ctx, "tenant ready", slog.String("tenant_id", t.TenantID), slog.String("status", t.Status))
+	return nil
+}
+
+// tenantAdminCommand runs the operator commands that prepare a tenant's sign-in.
+func tenantAdminCommand(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cmd string, args []string, errOut io.Writer) error {
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	fs.SetOutput(errOut)
+	tenantFlag := fs.String("tenant", "", "tenant ID")
+	email := fs.String("email", "", "e-mail of the first administrator (bootstrap-admin)")
+	name := fs.String("name", "", "display name (bootstrap-admin)")
+	issuer := fs.String("issuer", "", "OIDC issuer URL (configure-sso)")
+	clientID := fs.String("client-id", "", "OIDC client ID")
+	secretRef := fs.String("client-secret-ref", "", "env:<VARIABLE> or aws-sm:<secret ARN>; empty for a public client")
+	domains := fs.String("domains", "", "comma-separated e-mail domains allowed to sign in (empty: any)")
+	rolesClaim := fs.String("roles-claim", "", "ID token claim that carries groups or roles (optional)")
+	roleMap := fs.String("role-map", "", "comma-separated <claim value>=<role> pairs, with -roles-claim")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	tenant, err := tenancy.ParseID(*tenantFlag)
+	if err != nil {
+		return err
+	}
+	operator := "operator"
+	if u, ok := os.LookupEnv("USER"); ok && u != "" {
+		operator = "operator:" + u
+	}
+	if cmd == "bootstrap-admin" {
+		id, err := identity.BootstrapAdmin(ctx, pool, tenant, operator, *email, *name)
+		if err != nil {
+			return err
+		}
+		rt.Logger.InfoContext(ctx, "tenant administrator ready", slog.String("tenant_id", tenant.String()), slog.String("user_id", id))
+		return nil
+	}
+	mapping := map[string]string{}
+	for _, pair := range strings.Split(*roleMap, ",") {
+		if pair = strings.TrimSpace(pair); pair == "" {
+			continue
+		}
+		k, v, ok := strings.Cut(pair, "=")
+		if _, err := rbac.ParseRole(v); !ok || err != nil {
+			return fmt.Errorf("invalid -role-map entry %q: use <claim value>=<role>", pair)
+		}
+		mapping[k] = v
+	}
+	if len(mapping) > 0 && *rolesClaim == "" {
+		return errors.New("-role-map needs -roles-claim")
+	}
+	var domainList []string
+	for _, d := range strings.Split(*domains, ",") {
+		if d = strings.TrimSpace(d); d != "" {
+			domainList = append(domainList, strings.ToLower(d))
+		}
+	}
+	id, err := identity.ConfigureSSO(ctx, pool, tenant, operator, identity.SSO{
+		Issuer: *issuer, ClientID: *clientID, ClientSecretRef: *secretRef, AllowedEmailDomains: domainList,
+		RolesClaim: *rolesClaim, RoleMapping: mapping,
+	})
+	if err != nil {
+		return err
+	}
+	rt.Logger.InfoContext(ctx, "single sign-on configured", slog.String("tenant_id", tenant.String()), slog.String("issuer", id))
 	return nil
 }

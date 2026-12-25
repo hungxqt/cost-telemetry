@@ -25,7 +25,7 @@ locals {
 
 # ---------------------------------------------------------------- KMS
 
-data "aws_iam_policy_document" "kms" {
+data "aws_iam_policy_document" "kms_base" {
   statement {
     sid       = "AccountAdministration"
     actions   = ["kms:*"]
@@ -53,7 +53,29 @@ data "aws_iam_policy_document" "kms" {
     condition {
       test     = "ArnLike"
       variable = "kms:EncryptionContext:aws:logs:arn"
-      values   = ["arn:${local.partition}:logs:${local.region}:${local.account_id}:log-group:${local.path}/*"]
+      values = [
+        "arn:${local.partition}:logs:${local.region}:${local.account_id}:log-group:${local.path}/*",
+        # WAF requires log group names that start with aws-waf-logs-.
+        "arn:${local.partition}:logs:${local.region}:${local.account_id}:log-group:aws-waf-logs-${local.name}",
+      ]
+    }
+  }
+}
+
+data "aws_iam_policy_document" "kms_sns" {
+  source_policy_documents = [data.aws_iam_policy_document.kms_base.json]
+  statement {
+    sid       = "CloudWatchAlarmsToEncryptedTopic"
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey*"]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudwatch.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.account_id]
     }
   }
 }
@@ -62,7 +84,7 @@ resource "aws_kms_key" "cell" {
   description             = "Encryption key of cell ${local.name}"
   enable_key_rotation     = true
   deletion_window_in_days = var.kms_deletion_window_days
-  policy                  = data.aws_iam_policy_document.kms.json
+  policy                  = data.aws_iam_policy_document.kms_sns.json
 }
 
 resource "aws_kms_alias" "cell" {

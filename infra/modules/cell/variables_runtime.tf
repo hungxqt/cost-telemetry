@@ -200,3 +200,43 @@ variable "cost_explorer_region" {
   type        = string
   default     = "us-east-1"
 }
+
+# --- Phase 2: identity, edge and monitoring
+
+variable "domain_name" {
+  description = "Host name users open, for example cost.example.com; must match certificate_arn. The OIDC redirect URI is https://<domain_name>/api/v1/auth/callback."
+  type        = string
+
+  validation {
+    condition     = can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}$", var.domain_name))
+    error_message = "domain_name must be a lowercase DNS name."
+  }
+}
+
+variable "default_tenant" {
+  description = "Tenant used when /api/v1/auth/login has no tenant parameter (Dedicated Cell: the customer's tenant)."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.default_tenant == "" || can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.default_tenant))
+    error_message = "default_tenant must be a tenant ID."
+  }
+}
+
+variable "waf_rate_limit_per_5min" {
+  description = "Requests per client IP per five minutes before WAF blocks it."
+  type        = number
+  default     = 2000
+
+  validation {
+    condition     = var.waf_rate_limit_per_5min >= 100
+    error_message = "waf_rate_limit_per_5min must be at least 100."
+  }
+}
+
+variable "alarm_emails" {
+  description = "E-mail addresses subscribed to the alarm topic (each must confirm)."
+  type        = list(string)
+  default     = []
+}

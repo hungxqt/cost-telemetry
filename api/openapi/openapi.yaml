@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cost Telemetry API
-  version: 0.2.0
+  version: 0.3.0
   description: |
     HTTP contract between the SPA and the Go API. Every operation declares
     x-ct-permission; the Go route table must match this file (contract test).
@@ -237,8 +237,299 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /api/v1/auth/login:
+    get:
+      operationId: startLogin
+      summary: Redirect to the tenant's identity provider (OIDC, PKCE).
+      x-ct-permission: public
+      parameters:
+        - name: tenant
+          in: query
+          description: Tenant ID; defaults to the cell's default tenant.
+          schema:
+            type: string
+        - name: return_to
+          in: query
+          description: Local path to open after sign-in.
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirect to the identity provider.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          description: Single sign-on is not configured.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/auth/callback:
+    get:
+      operationId: completeLogin
+      summary: OIDC redirect target. Sets the session cookie and redirects to return_to, or to /?login_error=<code>.
+      x-ct-permission: public
+      parameters:
+        - name: state
+          in: query
+          schema:
+            type: string
+        - name: code
+          in: query
+          schema:
+            type: string
+      responses:
+        "302":
+          description: Redirect into the application.
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      summary: End the session. Requires the X-CT-Request header.
+      x-ct-permission: authenticated
+      responses:
+        "204":
+          description: Signed out.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+  /api/v1/admin/users:
+    get:
+      operationId: listUsers
+      summary: Users of the tenant with their roles.
+      x-ct-permission: "users:read"
+      responses:
+        "200":
+          description: Users.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createUser
+      summary: Provision a user. Privileged roles (tenant_admin, approver) become an approval request.
+      x-ct-permission: "users:manage"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUser"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateUserResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/users/{user_id}/roles:
+    post:
+      operationId: changeUserRoles
+      summary: Grant and revoke roles. Privileged changes need another administrator's approval (202).
+      x-ct-permission: "users:manage"
+      parameters:
+        - $ref: "#/components/parameters/UserID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleChangeRequest"
+      responses:
+        "200":
+          description: Applied.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeResult"
+        "202":
+          description: Partly applied; the rest awaits approval.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/admin/users/{user_id}/lock:
+    post:
+      operationId: lockUser
+      summary: Lock a user and end their sessions.
+      x-ct-permission: "users:manage"
+      parameters:
+        - $ref: "#/components/parameters/UserID"
+      responses:
+        "204":
+          description: Locked.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The tenant would have no active administrator.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/admin/users/{user_id}/unlock:
+    post:
+      operationId: unlockUser
+      summary: Unlock a user.
+      x-ct-permission: "users:manage"
+      parameters:
+        - $ref: "#/components/parameters/UserID"
+      responses:
+        "204":
+          description: Unlocked.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/approvals:
+    get:
+      operationId: listApprovals
+      summary: Maker-checker requests (default status pending).
+      x-ct-permission: "approvals:read"
+      parameters:
+        - name: status
+          in: query
+          description: Comma-separated statuses.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Requests.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApprovalList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/approvals/{request_id}/decision:
+    post:
+      operationId: decideApproval
+      summary: Approve or reject a request. The maker cannot decide it.
+      x-ct-permission: "approvals:decide"
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Decision"
+      responses:
+        "200":
+          description: Decided.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Approval"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The request is no longer pending.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/admin/audit:
+    get:
+      operationId: listAuditEvents
+      summary: Audit events in sequence order.
+      x-ct-permission: "audit:read"
+      parameters:
+        - name: after_seq
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+        - name: action
+          in: query
+          description: Action prefix, for example users.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+      responses:
+        "200":
+          description: Events.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/audit/verify:
+    get:
+      operationId: verifyAudit
+      summary: Recompute the tenant's audit hash chain.
+      x-ct-permission: "audit:read"
+      responses:
+        "200":
+          description: Result of the check.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditVerification"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 components:
+  parameters:
+    UserID:
+      name: user_id
+      in: path
+      required: true
+      schema:
+        type: string
   responses:
+    NotFound:
+      description: Not found.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     BadRequest:
       description: The request is invalid.
       content:
@@ -270,6 +561,12 @@ components:
       required: [subject, tenant_id, permissions]
       properties:
         subject:
+          type: string
+        user_id:
+          type: string
+        email:
+          type: string
+        display_name:
           type: string
         tenant_id:
           type: string
@@ -584,3 +881,193 @@ components:
           type: string
         request_id:
           type: string
+    Role:
+      type: string
+      enum: [viewer, finops_analyst, app_owner, approver, operations, tenant_admin]
+    User:
+      type: object
+      required: [user_id, email, display_name, status, roles, linked]
+      properties:
+        user_id:
+          type: string
+        email:
+          type: string
+        display_name:
+          type: string
+        status:
+          type: string
+          enum: [active, locked]
+        roles:
+          type: array
+          items:
+            type: string
+        linked:
+          type: boolean
+        last_login_at:
+          type: string
+          format: date-time
+    UserList:
+      type: object
+      required: [users, roles]
+      properties:
+        users:
+          type: array
+          items:
+            $ref: "#/components/schemas/User"
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/Role"
+    CreateUser:
+      type: object
+      required: [email]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+        display_name:
+          type: string
+        roles:
+          type: array
+          items:
+            $ref: "#/components/schemas/Role"
+    RoleChangeRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        grant:
+          type: array
+          items:
+            $ref: "#/components/schemas/Role"
+        revoke:
+          type: array
+          items:
+            $ref: "#/components/schemas/Role"
+    RoleChange:
+      type: object
+      required: [user_id, grant, revoke]
+      properties:
+        user_id:
+          type: string
+        grant:
+          type: array
+          items:
+            type: string
+        revoke:
+          type: array
+          items:
+            type: string
+    ChangeResult:
+      type: object
+      required: [applied]
+      properties:
+        applied:
+          $ref: "#/components/schemas/RoleChange"
+        approval:
+          $ref: "#/components/schemas/Approval"
+    CreateUserResult:
+      type: object
+      required: [user, change]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        change:
+          $ref: "#/components/schemas/ChangeResult"
+    Approval:
+      type: object
+      required: [request_id, kind, summary, payload, status, requested_by, requested_at, expires_at]
+      properties:
+        request_id:
+          type: string
+        kind:
+          type: string
+        summary:
+          type: string
+        payload:
+          type: object
+        status:
+          type: string
+          enum: [pending, approved, rejected, expired]
+        requested_by:
+          type: string
+        requested_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        decided_by:
+          type: string
+        decided_at:
+          type: string
+          format: date-time
+        reason:
+          type: string
+    ApprovalList:
+      type: object
+      required: [approvals]
+      properties:
+        approvals:
+          type: array
+          items:
+            $ref: "#/components/schemas/Approval"
+    Decision:
+      type: object
+      required: [approve]
+      additionalProperties: false
+      properties:
+        approve:
+          type: boolean
+        reason:
+          type: string
+          maxLength: 1000
+    AuditEvent:
+      type: object
+      required: [seq, event_id, occurred_at, actor_type, actor_id, action, target_type, target_id, outcome, request_id, details]
+      properties:
+        seq:
+          type: integer
+        event_id:
+          type: string
+        occurred_at:
+          type: string
+          format: date-time
+        actor_type:
+          type: string
+        actor_id:
+          type: string
+        action:
+          type: string
+        target_type:
+          type: string
+        target_id:
+          type: string
+        outcome:
+          type: string
+          enum: [success, failure, denied]
+        request_id:
+          type: string
+        details:
+          type: object
+    AuditList:
+      type: object
+      required: [events]
+      properties:
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditEvent"
+    AuditVerification:
+      type: object
+      required: [events, last_seq, valid]
+      properties:
+        events:
+          type: integer
+        last_seq:
+          type: integer
+        last_hash:
+          type: string
+        valid:
+          type: boolean
+        broken_at:
+          type: integer

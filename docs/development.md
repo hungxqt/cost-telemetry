@@ -42,6 +42,16 @@ docker compose run --rm ingest-worker /usr/local/bin/ingest run -tenant demo
 
 Sau đó mở SPA: `cd web && npm run dev`, rồi vào `http://localhost:5173` (Vite chuyển `/api` sang `localhost:8080`).
 
+Chế độ đăng nhập của API (`CT_AUTH_MODE`):
+
+| Giá trị | Dùng khi |
+|---|---|
+| `local` | Compose. Một principal cố định có mọi quyền nhưng không phải người dùng thật, nên các thao tác quản trị (tạo người dùng, duyệt) trả `user_required` |
+| `oidc` | Mọi môi trường AWS. Cần `CT_AUTH_REDIRECT_URL` và cấu hình SSO của tenant (`docs/runbooks/sso.md`). Ở local có thể đặt `CT_AUTH_COOKIE_SECURE=false` |
+| `none` | Từ chối mọi route không public |
+
+Image backend nhúng SPA, nên `http://localhost:8080/` cũng mở được giao diện (bản build, không hot reload).
+
 Đọc export thật của khách từ máy local: thay `file://` bằng `s3://<bucket>/<prefix>/<export-name>`, thêm `-role-arn` và `-region`, và cấp credential AWS cho container `ingest-worker` (ví dụ biến `AWS_PROFILE` và mount `~/.aws` chỉ đọc). Lake vẫn là thư mục local.
 
 Image PostgreSQL local nhúng sẵn script init, không bind-mount thư mục repo. Nhờ vậy Compose vẫn chạy khi Docker Desktop không chia sẻ thư mục chứa repo.
@@ -120,5 +130,5 @@ Chưa chạy thật trên AWS. Trình tự dự kiến:
 2. Tạo hai repository ECR trước, vì service cần image tồn tại khi khởi động:
    `terraform -chdir=infra/stacks/cell apply -target=module.cell.aws_ecr_repository.backend -target=module.cell.aws_ecr_repository.ingest`
 3. Chạy workflow `release` (build hai image), rồi `deploy` với hai digest. `deploy` chép image vào ECR của cell theo digest, `terraform apply`, chạy task `bootstrap` (tạo role DB, IAM auth), task `migrate`, rồi chờ service ổn định.
-4. Tạo tenant: chạy task `migrate` với lệnh `bootstrap-tenant -id <tenant> -name <tên>`.
+4. Tạo tenant: chạy task `migrate` với lệnh `bootstrap-tenant -id <tenant> -name <tên>`, rồi `configure-sso` và `bootstrap-admin` (`docs/runbooks/sso.md`).
 5. Onboarding nguồn: `deploy/customer/README.md`.
