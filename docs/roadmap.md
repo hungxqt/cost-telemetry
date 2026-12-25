@@ -60,7 +60,7 @@ Xác nhận thời hạn audit ────────────────�
 | Rủi ro | Khả năng | Ảnh hưởng | Giảm thiểu |
 |---|---|---|---|
 | **Ít model in-Region cho AI.** Theo trang Regional availability của Bedrock (kiểm ngày 2026-12-24), ở ap-southeast-1 chỉ Claude Sonnet 5 và Cohere Embed English/Multilingual có In-Region; các model Claude mới hơn chỉ có qua Global | Cao | Trung bình | Chọn Claude Sonnet 5 + Cohere Embed Multilingual cho single-Region; hoặc xin phê duyệt geo/global. AI là tuỳ chọn nên không chặn MVP. Kiểm lại ngay đầu Giai đoạn 1 |
-| DuckDB + CGO làm build phức tạp (ARM64, Windows) | Trung bình | Trung bình | Spike 1 tuần; phương án dự phòng là SQL trên PostgreSQL (ADR-0004) |
+| DuckDB + CGO làm build phức tạp (ARM64, Windows) | Thấp (sau spike) | Trung bình | Spike ngày 2026-12-25: cross-build arm64 chạy được; Windows cần MSYS2 gcc hoặc Docker; dùng build tag `cgo`. Dự phòng vẫn là SQL trên PostgreSQL (ADR-0004) |
 | Mart PostgreSQL chậm với Cost Explorer khi dữ liệu lớn | Trung bình | Trung bình | Phân vùng theo tháng, index theo chiều lọc; đo ở Giai đoạn 1 với dữ liệu thật |
 | Tích hợp IdP của khách (nhất là SAML) kéo dài | Trung bình | Cao | Làm OIDC trước; xin metadata IdP sớm |
 | Môi trường Customer-Hosted có SCP, IAM hoặc mạng chặt hơn dự kiến | Trung bình | Cao | Diễn tập cài đặt trong account bị khoá ở Giai đoạn 2; tài liệu quyền tối thiểu |
