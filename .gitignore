@@ -1,0 +1,37 @@
+# Denylist of forbidden terms: local file or CI secret only, never committed
+.denylist
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+*.tfplan
+tfplan
+backend.hcl
+# Lock files are kept for root stacks only; reusable modules are resolved by the caller.
+infra/modules/**/.terraform.lock.hcl
+
+# Locally downloaded tools (sqlc, terraform, golangci-lint, actionlint)
+.tools/
+
+# Build output and dependencies
+bin/
+node_modules/
+dist/
+build/out/
+target/
+coverage/
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

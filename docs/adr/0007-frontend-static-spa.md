@@ -1,0 +1,34 @@
+# ADR-0007: Frontend là SPA tĩnh
+
+- Trạng thái: Đề xuất
+- Ngày: 2026-12-24
+
+## Bối cảnh
+
+- Giao diện là ứng dụng nội bộ có đăng nhập, không cần SEO. Mọi dữ liệu đến từ API.
+- Một server frontend riêng là thêm một thành phần phải chạy, scale và vá lỗi. Nếu server đó còn làm proxy cho API, upload file lớn và request dài sẽ bị ảnh hưởng.
+- Customer-Hosted Cell có thể không dùng được CloudFront, và có thể nằm trong mạng hạn chế Internet.
+
+## Quyết định
+
+1. SPA viết bằng React + TypeScript, build thành file tĩnh bằng Vite.
+2. **Nơi phục vụ file tĩnh:**
+   - Dedicated Cell và SaaS: S3 + CloudFront (Origin Access Control), WAF trên CloudFront.
+   - Customer-Hosted Cell không có CloudFront: `cmd/api` phục vụ thư mục `dist` qua cùng ALB, với cache header phù hợp. Tính năng này thêm ở Giai đoạn 1.
+3. SPA gọi API cùng origin qua `/api/*`, dùng cookie phiên HttpOnly, Secure, SameSite=Lax.
+4. Client và type sinh từ OpenAPI (`npm run gen:api`). CI fail nếu type lệch hợp đồng.
+5. Header bảo mật (CSP, HSTS, `frame-ancestors 'none'`, nosniff, Referrer-Policy, Permissions-Policy) đặt ở CloudFront response headers policy, hoặc ở API khi API phục vụ file tĩnh.
+6. Tiếng Việt và tiếng Anh có từ đầu. Branding (tên, logo, màu) lấy theo tenant từ API.
+7. Phiên bản công cụ: TypeScript 5.9. TypeScript 7 chưa được `typescript-eslint` (≤ 6.0) và `openapi-typescript` (^5) hỗ trợ.
+
+## Hệ quả
+
+- Không có server frontend để vận hành. Upload đi thẳng lên S3 bằng presigned URL.
+- Kiểm tra đăng nhập ở client chỉ dùng để điều hướng; backend vẫn kiểm mọi request.
+
+## Phương án đã cân nhắc
+
+| Phương án | Lý do không chọn |
+|---|---|
+| Framework có server (SSR) | Thêm service; proxy API qua server frontend; không cần SSR |
+| Server-rendered templates từ Go | Trải nghiệm tương tác kém với màn phân tích có biểu đồ và lọc động |

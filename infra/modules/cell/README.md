@@ -1,0 +1,43 @@
+# Module `cell`
+
+Một cell là một bộ hạ tầng đầy đủ của Cost Telemetry. Module này dùng chung cho cả ba mô hình triển khai: Dedicated Cell, Pooled Cell và Customer-Hosted Cell (ADR-0001). Khác biệt giữa các mô hình nằm ở biến đầu vào, không nằm ở mã nguồn.
+
+## Đã có (Giai đoạn 0)
+
+| Thành phần | Baseline bảo mật |
+|---|---|
+| KMS CMK | Xoay vòng khoá tự động. CloudWatch Logs chỉ dùng được khoá cho log group của chính cell |
+| Bucket `lake` | Chặn public access, `BucketOwnerEnforced`, versioning, SSE-KMS với bucket key, từ chối kết nối không TLS, lifecycle cho multipart dở và bản cũ |
+| Bucket `audit` | Như bucket `lake`, cộng Object Lock: `GOVERNANCE` ở `dev`, `COMPLIANCE` ở `stg` và `prod` |
+| ECR `backend` | Tag immutable, scan khi push, mã hoá bằng KMS CMK, lifecycle giữ N image gần nhất |
+| CloudWatch Logs `app` | Mã hoá bằng KMS CMK, thời gian giữ cấu hình được |
+
+Ở `stg` và `prod`, validation chặn `allow_destroy = true` và `audit_retention_days < 365`.
+
+## Thêm ở Giai đoạn 1
+
+- Mạng: dùng VPC có sẵn hoặc tạo mới; VPC endpoint cho S3, STS, ECR, CloudWatch Logs, Secrets Manager, Step Functions, Bedrock Runtime. Thiết kế này không cần NAT Gateway.
+- RDS PostgreSQL Multi-AZ (PITR ≥ 14 ngày, deletion protection), secret và xoay vòng.
+- ECS cluster, task definition cho `api`, `worker`, `agent`, `ingest`, `migrate`; ALB HTTPS + WAF.
+- Step Functions, EventBridge Scheduler, alarm.
+
+## Biến chính
+
+| Biến | Ý nghĩa |
+|---|---|
+| `cell_id` | Định danh của cell, bắt buộc, không có giá trị mặc định |
+| `environment` | `dev`, `stg` hoặc `prod` |
+| `deployment_model` | `dedicated` (mặc định), `pooled`, `customer_hosted` |
+| `audit_retention_days` | Thời gian khoá bản lưu audit, mặc định 1825 ngày. Cần khách hàng xác nhận |
+| `allow_destroy` | Chỉ được bật ở `dev` |
+
+Module không chứa account ID, Region hay tên miền. Root stack (`infra/stacks/cell`) truyền các giá trị này qua provider và biến.
+
+## Kiểm thử
+
+```sh
+terraform init -backend=false
+terraform test
+```
+
+Test dùng `mock_provider`, không cần AWS credentials và không tạo tài nguyên.

@@ -1,0 +1,207 @@
+// Command migrate manages the database schema and bootstrap data. It connects
+// with the owner role (CT_MIGRATION_DATABASE_*) and runs as a one-off job
+// before every deployment (ADR-0010).
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"text/tabwriter"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
+
+	"costtelemetry/internal/db"
+	"costtelemetry/internal/db/dbgen"
+	"costtelemetry/internal/platform/app"
+	"costtelemetry/internal/platform/config"
+	"costtelemetry/internal/tenancy"
+)
+
+const usage = `usage: migrate <command> [flags]
+
+commands:
+  up                                   apply pending migrations, then verify tenant isolation
+  status                               list applied and pending migrations
+  verify                               verify tenant isolation invariants only
+  down-to -version N -confirm          roll back to version N (refused in stg and prod)
+  bootstrap-tenant -id ID -name NAME   create or rename a tenant (idempotent)
+`
+
+func main() {
+	if err := run(context.Background(), os.Args[1:], os.LookupEnv, os.Stdout, os.Stderr); err != nil {
+		fmt.Fprintf(os.Stderr, "migrate: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errOut io.Writer) error {
+	if len(args) == 0 {
+		_, _ = fmt.Fprint(errOut, usage)
+		return errors.New("missing command")
+	}
+	cmd, cmdArgs := args[0], args[1:]
+	switch cmd {
+	case "up", "status", "verify", "down-to", "bootstrap-tenant":
+	default:
+		_, _ = fmt.Fprint(errOut, usage)
+		return fmt.Errorf("unknown command %q", cmd)
+	}
+
+	ctx, stop := app.SignalContext(ctx)
+	defer stop()
+
+	rt, err := app.Start(ctx, "migrate", lookup, out)
+	if err != nil {
+		return err
+	}
+	defer rt.Close(ctx)
+
+	dbCfg, err := config.LoadDatabase(lookup, "CT_MIGRATION_DATABASE")
+	if err != nil {
+		return fmt.Errorf("load database configuration: %w", err)
+	}
+	pool, err := db.Open(ctx, dbCfg, "ct-migrate")
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	switch cmd {
+	case "up":
+		return up(ctx, rt, pool)
+	case "status":
+		return status(ctx, pool, out)
+	case "verify":
+		if err := db.VerifyTenantIsolation(ctx, pool); err != nil {
+			return err
+		}
+		rt.Logger.InfoContext(ctx, "tenant isolation verified")
+		return nil
+	case "down-to":
+		return downTo(ctx, rt, pool, cmdArgs, errOut)
+	default:
+		return bootstrapTenant(ctx, rt, pool, cmdArgs, errOut)
+	}
+}
+
+func migrator(pool *pgxpool.Pool) (*goose.Provider, func(), error) {
+	sqlDB := stdlib.OpenDBFromPool(pool)
+	p, err := db.NewMigrator(sqlDB)
+	if err != nil {
+		_ = sqlDB.Close()
+		return nil, nil, err
+	}
+	return p, func() { _ = sqlDB.Close() }, nil
+}
+
+func up(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool) error {
+	p, closeDB, err := migrator(pool)
+	if err != nil {
+		return err
+	}
+	defer closeDB()
+
+	results, err := p.Up(ctx)
+	for _, r := range results {
+		rt.Logger.InfoContext(ctx, "migration applied",
+			slog.Int64("schema_version", r.Source.Version),
+			slog.String("file", r.Source.Path),
+			slog.Duration("duration", r.Duration))
+	}
+	if err != nil {
+		return fmt.Errorf("apply migrations: %w", err)
+	}
+	if err := db.VerifyTenantIsolation(ctx, pool); err != nil {
+		return err
+	}
+	current, _, err := p.GetVersions(ctx)
+	if err != nil {
+		return fmt.Errorf("read schema version: %w", err)
+	}
+	rt.Logger.InfoContext(ctx, "schema up to date", slog.Int64("schema_version", current), slog.Int("applied", len(results)))
+	return nil
+}
+
+func status(ctx context.Context, pool *pgxpool.Pool, out io.Writer) error {
+	p, closeDB, err := migrator(pool)
+	if err != nil {
+		return err
+	}
+	defer closeDB()
+
+	statuses, err := p.Status(ctx)
+	if err != nil {
+		return fmt.Errorf("read migration status: %w", err)
+	}
+	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(tw, "VERSION\tSTATE\tAPPLIED AT\tFILE")
+	for _, s := range statuses {
+		applied := "-"
+		if !s.AppliedAt.IsZero() {
+			applied = s.AppliedAt.UTC().Format(time.RFC3339)
+		}
+		_, _ = fmt.Fprintf(tw, "%d\t%s\t%s\t%s\n", s.Source.Version, s.State, applied, s.Source.Path)
+	}
+	return tw.Flush()
+}
+
+func downTo(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, args []string, errOut io.Writer) error {
+	fs := flag.NewFlagSet("down-to", flag.ContinueOnError)
+	fs.SetOutput(errOut)
+	version := fs.Int64("version", -1, "target schema version")
+	confirm := fs.Bool("confirm", false, "confirm that data in rolled-back tables may be lost")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if rt.Base.Environment.Strict() {
+		return fmt.Errorf("down-to is not allowed in %s: ship a new forward migration instead", rt.Base.Environment)
+	}
+	if *version < 0 || !*confirm {
+		return errors.New("down-to requires -version N and -confirm")
+	}
+
+	p, closeDB, err := migrator(pool)
+	if err != nil {
+		return err
+	}
+	defer closeDB()
+	results, err := p.DownTo(ctx, *version)
+	for _, r := range results {
+		rt.Logger.InfoContext(ctx, "migration rolled back", slog.Int64("schema_version", r.Source.Version), slog.String("file", r.Source.Path))
+	}
+	if err != nil {
+		return fmt.Errorf("roll back migrations: %w", err)
+	}
+	return nil
+}
+
+func bootstrapTenant(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, args []string, errOut io.Writer) error {
+	fs := flag.NewFlagSet("bootstrap-tenant", flag.ContinueOnError)
+	fs.SetOutput(errOut)
+	rawID := fs.String("id", "", "tenant id (lowercase letters, digits, hyphens)")
+	name := fs.String("name", "", "display name")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	id, err := tenancy.ParseID(*rawID)
+	if err != nil {
+		return err
+	}
+	if *name == "" {
+		return errors.New("bootstrap-tenant requires -name")
+	}
+	t, err := dbgen.New(pool).UpsertTenant(ctx, dbgen.UpsertTenantParams{TenantID: id.String(), DisplayName: *name})
+	if err != nil {
+		return fmt.Errorf("upsert tenant: %w", err)
+	}
+	rt.Logger.InfoContext(ctx, "tenant ready", slog.String("tenant_id", t.TenantID), slog.String("status", t.Status))
+	return nil
+}

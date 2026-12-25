@@ -1,0 +1,12 @@
+# Copy to dev.tfvars and replace the placeholders. dev and stg may share an
+# account: names, state keys and IAM roles already include the environment.
+aws_account_id   = "<12-digit-account-id>"
+region           = "ap-southeast-1"
+cell_id          = "<cell-id>"
+environment      = "dev"
+deployment_model = "dedicated"
+allow_destroy    = true
+
+tags = {
+  Owner = "<team-or-owner>"
+}
