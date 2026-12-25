@@ -97,7 +97,17 @@ func (a AWSSources) Export(_ context.Context, tenant tenancy.ID, src dbgen.CtDat
 
 // Reference implements Sources: Cost Explorer of the payer account, through
 // the same customer role. file:// sources have no reference.
-func (a AWSSources) Reference(_ context.Context, tenant tenancy.ID, src dbgen.CtDataSource) (cost.Reference, error) {
+func (a AWSSources) Reference(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource) (cost.Reference, error) {
+	client, err := a.CostExplorer(ctx, tenant, src)
+	if client == nil || err != nil {
+		return nil, err
+	}
+	return cost.CostExplorer{Client: client}, nil
+}
+
+// CostExplorer returns a Cost Explorer client of the payer account, through
+// the customer role, or nil for file:// sources. Cost Anomaly Detection uses it too.
+func (a AWSSources) CostExplorer(_ context.Context, tenant tenancy.ID, src dbgen.CtDataSource) (*ce.Client, error) {
 	if strings.HasPrefix(src.ExportUri, "file://") {
 		return nil, nil
 	}
@@ -109,5 +119,5 @@ func (a AWSSources) Reference(_ context.Context, tenant tenancy.ID, src dbgen.Ct
 	if err != nil {
 		return nil, err
 	}
-	return cost.CostExplorer{Client: ce.NewFromConfig(cfg)}, nil
+	return ce.NewFromConfig(cfg), nil
 }

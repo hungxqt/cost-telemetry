@@ -97,3 +97,11 @@
 - **WAF regional** trước ALB: AWS managed rules (IP reputation, common, known bad inputs, SQLi), giới hạn theo IP, log có che `cookie` và `authorization`. **ALB access log** vào bucket riêng (SSE-S3, vì ALB không hỗ trợ KMS).
 - **Alarm:** đăng nhập lỗi, từ chối quyền, job chết, chuỗi audit hỏng, lệch đối soát, 5xx, task không khoẻ, CPU và dung lượng DB, pipeline lỗi, WAF chặn nhiều; gửi qua SNS mã hoá KMS. Dashboard theo cell.
 - **Còn mở:** CloudTrail data events, GuardDuty, Security Hub, AWS Backup copy sang account backup (thuộc hạ tầng account, không thuộc module cell); diễn tập restore và cài Customer-Hosted cần AWS.
+
+## Bổ sung ở Giai đoạn 3
+
+- **Break-glass (F18):** lệnh `migrate breakglass-issue` cấp cho một người dùng mật khẩu ngẫu nhiên (Argon2id, 19 MiB, 2 lượt) và secret TOTP (RFC 6238, SHA-1, 6 số, cửa sổ ±1 bước, không dùng lại mã), có hạn tối đa 24 giờ. Ngoài `local`, thông tin được ghi vào secret `<path>/breakglass` trong Secrets Manager, không in ra log; role của `migrate` chỉ có `PutSecretValue` trên secret đó. Đăng nhập qua `POST /api/v1/auth/breakglass` (cần header CSRF); mọi lỗi đều trả 401 giống nhau; 5 lần sai khoá credential 15 phút; phiên break-glass tối đa 1 giờ. Mỗi lần cấp, dùng hoặc thu hồi đều ghi audit và log `alarm=breakglass_used`, có alarm riêng. Runbook: `docs/runbooks/breakglass.md`.
+- **Maker-checker cho ngân sách:** loại yêu cầu `budget_version`. Chỉ người import được gửi duyệt; người duyệt cần `budgets:approve` (chỉ vai trò `approver`) và không được là người import. `tenant_admin` không duyệt ngân sách.
+- **Kênh thông báo:** URL webhook và Teams phải khớp danh sách host do vận hành cho phép (`CT_NOTIFY_WEBHOOK_HOSTS`), kiểm khi tạo kênh và lại khi gửi; client không theo redirect. Cell không có host nào được phép thì chỉ gửi e-mail. Webhook ký HMAC-SHA256 trên `<timestamp>.<body>`; khoá ký chỉ hiện một lần. URL webhook bị che khi trả về API.
+- **Import ngân sách:** file `.xlsx` < 960 KiB gửi thẳng tới API, đọc bằng `excelize` với giới hạn giải nén (32 MiB, XML 16 MiB), tối đa 5000 dòng. File gốc không được lưu (chỉ SHA-256 và các dòng đã kiểm), nên chưa cần đường upload qua S3 và GuardDuty Malware Protection của ADR-0003 §6.6.
+- **Alarm mới:** `notification_failed`, `breakglass_used`.

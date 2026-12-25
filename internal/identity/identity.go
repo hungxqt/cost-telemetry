@@ -47,6 +47,8 @@ type Service struct {
 	MaxAge      time.Duration // absolute session lifetime; default 12 hours
 	// ApprovalTTL is how long a maker-checker request stays open; default 7 days.
 	ApprovalTTL time.Duration
+
+	kinds map[string]ApprovalKind
 }
 
 func (s *Service) idle() time.Duration { return defaultDuration(s.IdleTimeout, 30*time.Minute) }

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cost Telemetry API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     HTTP contract between the SPA and the Go API. Every operation declares
     x-ct-permission; the Go route table must match this file (contract test).
@@ -515,8 +515,452 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /api/v1/auth/breakglass:
+    post:
+      operationId: breakglassLogin
+      summary: Emergency sign-in with time-limited password and TOTP credentials (ADR-0008). Every failure answers 401.
+      x-ct-permission: "public"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BreakglassLogin"
+      responses:
+        "204":
+          description: Signed in; the session cookie is set.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/budgets/template:
+    get:
+      operationId: getBudgetTemplate
+      summary: The Excel template for budget imports.
+      x-ct-permission: "budgets:read"
+      responses:
+        "200":
+          description: An .xlsx workbook.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/budgets/versions:
+    get:
+      operationId: listBudgetVersions
+      summary: Budget versions, newest first.
+      x-ct-permission: "budgets:read"
+      responses:
+        "200":
+          description: Versions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BudgetVersionList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: importBudget
+      summary: Import a filled template as a new draft version.
+      x-ct-permission: "budgets:import"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, name]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: The .xlsx file, smaller than 960 KiB.
+                name:
+                  type: string
+                  maxLength: 200
+                currency:
+                  type: string
+                  pattern: "^[A-Z]{3}$"
+                  description: Default USD.
+                metric:
+                  type: string
+                  enum: [billed_cost, effective_cost]
+      responses:
+        "201":
+          description: The draft version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BudgetVersion"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          description: The file does not match the template; errors lists the rows.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/InvalidFileProblem"
+  /api/v1/budgets/versions/{version_id}:
+    get:
+      operationId: getBudgetVersion
+      summary: A version with its lines.
+      x-ct-permission: "budgets:read"
+      parameters:
+        - $ref: "#/components/parameters/VersionID"
+      responses:
+        "200":
+          description: The version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BudgetVersionDetail"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/budgets/versions/{version_id}/submit:
+    post:
+      operationId: submitBudgetVersion
+      summary: Ask for approval of a draft. Only its importer may submit; someone else with budgets:approve decides.
+      x-ct-permission: "budgets:import"
+      parameters:
+        - $ref: "#/components/parameters/VersionID"
+      responses:
+        "202":
+          description: The approval request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Approval"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The version is not a draft.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/budgets/status:
+    get:
+      operationId: getBudgetStatus
+      summary: The active version's lines of a month against actual cost.
+      x-ct-permission: "budgets:read"
+      parameters:
+        - name: month
+          in: query
+          description: YYYY-MM; default the current month.
+          schema:
+            type: string
+            pattern: "^\\d{4}-(0[1-9]|1[0-2])$"
+      responses:
+        "200":
+          description: Status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BudgetStatus"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/anomalies:
+    get:
+      operationId: listAnomalies
+      summary: Anomalies by usage date, most recent first.
+      x-ct-permission: "anomalies:read"
+      parameters:
+        - name: from
+          in: query
+          description: First usage date, YYYY-MM-DD; default 90 days ago.
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: Day after the last usage date; default tomorrow.
+          schema:
+            type: string
+            format: date
+        - name: status
+          in: query
+          description: Comma-separated statuses; default open,acknowledged.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+      responses:
+        "200":
+          description: Anomalies.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnomalyList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/anomalies/{anomaly_id}/status:
+    post:
+      operationId: setAnomalyStatus
+      summary: Acknowledge, resolve, dismiss or reopen an anomaly.
+      x-ct-permission: "anomalies:manage"
+      parameters:
+        - name: anomaly_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnomalyStatusChange"
+      responses:
+        "200":
+          description: The anomaly.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Anomaly"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/anomalies/rules:
+    get:
+      operationId: getAnomalyRules
+      summary: The tenant's anomaly rules (the defaults when none are set).
+      x-ct-permission: "anomalies:read"
+      responses:
+        "200":
+          description: Rules.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnomalyRules"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: setAnomalyRules
+      summary: Replace the tenant's anomaly rules; an empty list restores the defaults.
+      x-ct-permission: "anomalies:manage"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rules]
+              additionalProperties: false
+              properties:
+                rules:
+                  type: array
+                  maxItems: 20
+                  items:
+                    $ref: "#/components/schemas/AnomalyRule"
+      responses:
+        "200":
+          description: Rules.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnomalyRules"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/notification-channels:
+    get:
+      operationId: listNotificationChannels
+      summary: Notification channels of the tenant. Webhook URLs are masked.
+      x-ct-permission: "notifications:manage"
+      responses:
+        "200":
+          description: Channels.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createNotificationChannel
+      summary: Add a channel. Webhook and Teams hosts must be allowed by the cell's operator.
+      x-ct-permission: "notifications:manage"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChannelInput"
+      responses:
+        "201":
+          description: The channel; signing_secret is returned once, for webhooks.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChannelCreated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/notification-channels/{channel_id}:
+    patch:
+      operationId: updateNotificationChannel
+      summary: Change a channel's name, subscriptions, locale or state.
+      x-ct-permission: "notifications:manage"
+      parameters:
+        - $ref: "#/components/parameters/ChannelID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChannelPatch"
+      responses:
+        "200":
+          description: The channel.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Channel"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      operationId: deleteNotificationChannel
+      summary: Delete a channel and its delivery history.
+      x-ct-permission: "notifications:manage"
+      parameters:
+        - $ref: "#/components/parameters/ChannelID"
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/admin/notification-channels/{channel_id}/test:
+    post:
+      operationId: testNotificationChannel
+      summary: Send a test notification to this channel only.
+      x-ct-permission: "notifications:manage"
+      parameters:
+        - $ref: "#/components/parameters/ChannelID"
+      responses:
+        "202":
+          description: The test event was emitted; see the deliveries.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [event_id]
+                properties:
+                  event_id:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/admin/notification-deliveries:
+    get:
+      operationId: listNotificationDeliveries
+      summary: The latest notification deliveries.
+      x-ct-permission: "notifications:manage"
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+      responses:
+        "200":
+          description: Deliveries.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeliveryList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 components:
   parameters:
+    CSRF:
+      name: X-CT-Request
+      in: header
+      required: true
+      schema:
+        type: string
+        enum: ["1"]
+    VersionID:
+      name: version_id
+      in: path
+      required: true
+      schema:
+        type: string
+    ChannelID:
+      name: channel_id
+      in: path
+      required: true
+      schema:
+        type: string
     UserID:
       name: user_id
       in: path
@@ -1071,3 +1515,402 @@ components:
           type: boolean
         broken_at:
           type: integer
+    BreakglassLogin:
+      type: object
+      required: [email, password, code]
+      additionalProperties: false
+      properties:
+        tenant:
+          type: string
+          description: Default CT_AUTH_DEFAULT_TENANT.
+        email:
+          type: string
+        password:
+          type: string
+        code:
+          type: string
+          description: Six-digit TOTP code.
+    BudgetVersion:
+      type: object
+      required: [version_id, version_no, name, metric, currency, status, source_filename, source_sha256, line_count, total_amount, created_by, created_at]
+      properties:
+        version_id:
+          type: string
+        version_no:
+          type: integer
+        name:
+          type: string
+        metric:
+          type: string
+          enum: [billed_cost, effective_cost]
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [draft, pending_approval, approved, rejected, superseded]
+        source_filename:
+          type: string
+        source_sha256:
+          type: string
+        line_count:
+          type: integer
+        total_amount:
+          $ref: "#/components/schemas/Decimal"
+        created_by:
+          type: string
+        created_by_email:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        approval_request_id:
+          type: string
+        approved_at:
+          type: string
+          format: date-time
+    BudgetVersionList:
+      type: object
+      required: [versions]
+      properties:
+        versions:
+          type: array
+          items:
+            $ref: "#/components/schemas/BudgetVersion"
+    BudgetLine:
+      type: object
+      required: [line_no, dimension, value, month, amount, thresholds]
+      properties:
+        line_no:
+          type: integer
+        dimension:
+          type: string
+          description: Empty for the whole tenant.
+        value:
+          type: string
+        month:
+          type: string
+          description: YYYY-MM.
+        amount:
+          $ref: "#/components/schemas/Decimal"
+        thresholds:
+          type: array
+          items:
+            type: integer
+    BudgetVersionDetail:
+      type: object
+      required: [version, lines]
+      properties:
+        version:
+          $ref: "#/components/schemas/BudgetVersion"
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/BudgetLine"
+    BudgetLineStatus:
+      allOf:
+        - $ref: "#/components/schemas/BudgetLine"
+        - type: object
+          required: [actual]
+          properties:
+            actual:
+              $ref: "#/components/schemas/Decimal"
+            percent:
+              $ref: "#/components/schemas/Decimal"
+            forecast:
+              $ref: "#/components/schemas/Decimal"
+    BudgetStatus:
+      type: object
+      required: [month, lines]
+      properties:
+        month:
+          type: string
+        version:
+          $ref: "#/components/schemas/BudgetVersion"
+        data_through_date:
+          type: string
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/BudgetLineStatus"
+    RowError:
+      type: object
+      required: [row, message]
+      properties:
+        row:
+          type: integer
+        column:
+          type: string
+        message:
+          type: string
+    InvalidFileProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          required: [errors]
+          properties:
+            errors:
+              type: array
+              items:
+                $ref: "#/components/schemas/RowError"
+    Contributor:
+      type: object
+      required: [dimension, value, impact]
+      properties:
+        dimension:
+          type: string
+        value:
+          type: string
+        expected:
+          $ref: "#/components/schemas/Decimal"
+        actual:
+          $ref: "#/components/schemas/Decimal"
+        impact:
+          $ref: "#/components/schemas/Decimal"
+    Anomaly:
+      type: object
+      required: [anomaly_id, source, source_key, dimension, value, usage_date, currency, metric, expected, actual, impact, severity, contributors, status, first_detected_at, last_detected_at]
+      properties:
+        anomaly_id:
+          type: string
+        source:
+          type: string
+          enum: [rule, aws_cad]
+        source_key:
+          type: string
+        dimension:
+          type: string
+        value:
+          type: string
+        usage_date:
+          type: string
+          format: date
+        currency:
+          type: string
+        metric:
+          type: string
+        expected:
+          $ref: "#/components/schemas/Decimal"
+        actual:
+          $ref: "#/components/schemas/Decimal"
+        impact:
+          $ref: "#/components/schemas/Decimal"
+        impact_percent:
+          $ref: "#/components/schemas/Decimal"
+        severity:
+          type: string
+          enum: [warning, critical]
+        contributors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Contributor"
+        status:
+          type: string
+          enum: [open, acknowledged, resolved, dismissed]
+        status_note:
+          type: string
+        status_by:
+          type: string
+        status_at:
+          type: string
+          format: date-time
+        first_detected_at:
+          type: string
+          format: date-time
+        last_detected_at:
+          type: string
+          format: date-time
+    AnomalyList:
+      type: object
+      required: [anomalies]
+      properties:
+        anomalies:
+          type: array
+          items:
+            $ref: "#/components/schemas/Anomaly"
+    AnomalyStatusChange:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [open, acknowledged, resolved, dismissed]
+        note:
+          type: string
+          maxLength: 1000
+    AnomalyRule:
+      type: object
+      required: [rule_id, dimension, metric, baseline_days, min_increase_percent, min_increase_amount, critical_amount, enabled]
+      properties:
+        rule_id:
+          type: string
+          pattern: "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$"
+        dimension:
+          type: string
+          description: Empty for the whole tenant, or a cost dimension such as service or tag:<key>.
+        metric:
+          type: string
+          enum: [billed_cost, effective_cost]
+        baseline_days:
+          type: integer
+          minimum: 7
+          maximum: 90
+        min_increase_percent:
+          $ref: "#/components/schemas/Decimal"
+        min_increase_amount:
+          $ref: "#/components/schemas/Decimal"
+        critical_amount:
+          $ref: "#/components/schemas/Decimal"
+        enabled:
+          type: boolean
+    AnomalyRules:
+      type: object
+      required: [rules, defaults, dimensions]
+      properties:
+        rules:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnomalyRule"
+        defaults:
+          type: boolean
+        dimensions:
+          type: array
+          items:
+            type: string
+    Channel:
+      type: object
+      required: [channel_id, kind, display_name, target, event_types, min_severity, locale, enabled, created_at, updated_at]
+      properties:
+        channel_id:
+          type: string
+        kind:
+          type: string
+          enum: [email, webhook, teams]
+        display_name:
+          type: string
+        target:
+          type: string
+          description: E-mail addresses, or the masked URL.
+        event_types:
+          type: array
+          items:
+            type: string
+        min_severity:
+          type: string
+          enum: [info, warning, critical]
+        locale:
+          type: string
+          enum: [en, vi]
+        enabled:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ChannelList:
+      type: object
+      required: [channels, event_types]
+      properties:
+        channels:
+          type: array
+          items:
+            $ref: "#/components/schemas/Channel"
+        event_types:
+          type: array
+          items:
+            type: string
+    ChannelInput:
+      type: object
+      required: [kind, display_name, target]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [email, webhook, teams]
+        display_name:
+          type: string
+          maxLength: 200
+        target:
+          type: string
+          description: Comma-separated e-mail addresses, or an https URL.
+        event_types:
+          type: array
+          description: Empty for every type.
+          items:
+            type: string
+        min_severity:
+          type: string
+          enum: [info, warning, critical]
+        locale:
+          type: string
+          enum: [en, vi]
+    ChannelPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        display_name:
+          type: string
+        event_types:
+          type: array
+          items:
+            type: string
+        min_severity:
+          type: string
+          enum: [info, warning, critical]
+        locale:
+          type: string
+          enum: [en, vi]
+        enabled:
+          type: boolean
+    ChannelCreated:
+      type: object
+      required: [channel]
+      properties:
+        channel:
+          $ref: "#/components/schemas/Channel"
+        signing_secret:
+          type: string
+          description: HMAC-SHA256 key of X-CT-Signature; shown only once.
+    Delivery:
+      type: object
+      required: [delivery_id, status, attempts, created_at, channel_id, channel_name, kind, event_id, event_type, severity, subject_id]
+      properties:
+        delivery_id:
+          type: string
+        status:
+          type: string
+          enum: [pending, sent, failed]
+        attempts:
+          type: integer
+        last_error:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        channel_id:
+          type: string
+        channel_name:
+          type: string
+        kind:
+          type: string
+        event_id:
+          type: string
+        event_type:
+          type: string
+        severity:
+          type: string
+        subject_id:
+          type: string
+    DeliveryList:
+      type: object
+      required: [deliveries]
+      properties:
+        deliveries:
+          type: array
+          items:
+            $ref: "#/components/schemas/Delivery"

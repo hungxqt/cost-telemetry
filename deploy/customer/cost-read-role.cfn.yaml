@@ -36,7 +36,7 @@ Parameters:
     Type: String
     Default: "true"
     AllowedValues: ["true", "false"]
-    Description: Allow ce:GetCostAndUsage for monthly reconciliation (about USD 0.01 per pipeline run).
+    Description: Allow ce:GetCostAndUsage for monthly reconciliation and ce:GetAnomalies for AWS Cost Anomaly Detection (Cost Explorer API requests, about USD 0.01 each, a few per pipeline run).
 
 Conditions:
   HasKmsKey: !Not [!Equals [!Ref ExportKmsKeyArn, ""]]
@@ -90,7 +90,9 @@ Resources:
                 - WithCostExplorer
                 - Sid: ReconcileWithCostExplorer
                   Effect: Allow
-                  Action: ce:GetCostAndUsage
+                  Action:
+                    - ce:GetCostAndUsage
+                    - ce:GetAnomalies
                   Resource: "*"
                 - !Ref AWS::NoValue
 

@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 
-import { ApiError, getMe, getVersion, loginURL, logout, type Me, type VersionInfo } from './api/client'
+import { ApiError, breakglassLogin, getMe, getVersion, loginURL, logout, type Me, type VersionInfo } from './api/client'
 import { translate, type Locale, type MessageKey } from './i18n'
 import { AdminPage } from './pages/AdminPage'
+import { AnomaliesPage } from './pages/AnomaliesPage'
+import { BudgetsPage } from './pages/BudgetsPage'
 import { ExplorerPage } from './pages/ExplorerPage'
 import { OverviewPage } from './pages/OverviewPage'
 
-type Page = 'overview' | 'explorer' | 'admin'
+type Page = 'overview' | 'explorer' | 'budgets' | 'anomalies' | 'admin' | 'breakglass'
 
 type Session = { kind: 'loading' } | { kind: 'signed-in'; me: Me } | { kind: 'anonymous' } | { kind: 'error' }
 
@@ -16,12 +18,18 @@ function pageFromHash(): Page {
       return 'explorer'
     case '#/admin':
       return 'admin'
+    case '#/budgets':
+      return 'budgets'
+    case '#/anomalies':
+      return 'anomalies'
+    case '#/breakglass':
+      return 'breakglass'
     default:
       return 'overview'
   }
 }
 
-const adminPermissions = ['users:read', 'approvals:read', 'audit:read']
+const adminPermissions = ['users:read', 'approvals:read', 'audit:read', 'notifications:manage']
 
 export function App() {
   const [locale, setLocale] = useState<Locale>('vi')
@@ -37,6 +45,7 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
+  const [signIns, setSignIns] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
     getVersion(controller.signal)
@@ -54,7 +63,7 @@ export function App() {
         setSession({ kind: 'error' })
       })
     return () => controller.abort()
-  }, [])
+  }, [signIns])
 
   const permissions = session.kind === 'signed-in' ? session.me.permissions : []
   const canRun = permissions.includes('ingest:run')
@@ -77,6 +86,16 @@ export function App() {
             <a href="#/explorer" aria-current={page === 'explorer' ? 'page' : undefined}>
               {t('navExplorer')}
             </a>
+            {permissions.includes('budgets:read') && (
+              <a href="#/budgets" aria-current={page === 'budgets' ? 'page' : undefined}>
+                {t('navBudgets')}
+              </a>
+            )}
+            {permissions.includes('anomalies:read') && (
+              <a href="#/anomalies" aria-current={page === 'anomalies' ? 'page' : undefined}>
+                {t('navAnomalies')}
+              </a>
+            )}
             {canAdmin && (
               <a href="#/admin" aria-current={page === 'admin' ? 'page' : undefined}>
                 {t('navAdmin')}
@@ -106,7 +125,7 @@ export function App() {
           </p>
         )}
         {session.kind === 'loading' && <p>{t('loading')}</p>}
-        {session.kind === 'anonymous' && (
+        {session.kind === 'anonymous' && page !== 'breakglass' && (
           <p>
             {t('signInRequired')}{' '}
             <a className="button" href={loginURL(`/${window.location.hash}`)}>
@@ -114,14 +133,74 @@ export function App() {
             </a>
           </p>
         )}
+        {session.kind === 'anonymous' && page === 'breakglass' && (
+          <Breakglass
+            t={t}
+            onSignedIn={() => {
+              window.location.hash = '#/'
+              setSignIns((n) => n + 1)
+            }}
+          />
+        )}
         {session.kind === 'error' && <p role="alert">{t('apiUnavailable')}</p>}
         {session.kind === 'signed-in' && page === 'overview' && <OverviewPage locale={locale} t={t} canRun={canRun} />}
         {session.kind === 'signed-in' && page === 'explorer' && <ExplorerPage locale={locale} t={t} />}
+        {session.kind === 'signed-in' && page === 'budgets' && (
+          <BudgetsPage locale={locale} t={t} permissions={permissions} userID={session.me.user_id} />
+        )}
+        {session.kind === 'signed-in' && page === 'anomalies' && <AnomaliesPage locale={locale} t={t} permissions={permissions} />}
         {session.kind === 'signed-in' && page === 'admin' && canAdmin && <AdminPage t={t} permissions={permissions} userID={session.me.user_id} />}
       </main>
       <footer className="muted">
         {t('apiVersion')}: {version ? <code>{version.version}</code> : '—'}
       </footer>
     </div>
+  )
+}
+
+// Breakglass is the emergency sign-in form at #/breakglass (ADR-0008).
+function Breakglass({ t, onSignedIn }: { t: (key: MessageKey) => string; onSignedIn: () => void }) {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [code, setCode] = useState('')
+  const [failed, setFailed] = useState(false)
+  return (
+    <form
+      aria-labelledby="breakglass-title"
+      onSubmit={(e) => {
+        e.preventDefault()
+        setFailed(false)
+        breakglassLogin(email, password, code)
+          .then(onSignedIn)
+          .catch(() => setFailed(true))
+      }}
+    >
+      <h2 id="breakglass-title">{t('breakglassTitle')}</h2>
+      <p className="muted">{t('breakglassHint')}</p>
+      {failed && <p role="alert">{t('loginFailed')}</p>}
+      <div className="toolbar">
+        <input type="email" required autoComplete="username" aria-label={t('email')} placeholder={t('email')} value={email} onChange={(e) => setEmail(e.target.value)} />
+        <input
+          type="password"
+          required
+          autoComplete="current-password"
+          aria-label={t('password')}
+          placeholder={t('password')}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        <input
+          required
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="[0-9]{6}"
+          aria-label={t('totpCode')}
+          placeholder={t('totpCode')}
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+        />
+        <button type="submit">{t('signIn')}</button>
+      </div>
+    </form>
   )
 }

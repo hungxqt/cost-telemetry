@@ -7,6 +7,7 @@
 //	ingest transform -tenant T -run-id R
 //	ingest mart      -tenant T -run-id R
 //	ingest reconcile -tenant T -run-id R
+//	ingest analyze   -tenant T -run-id R
 //	ingest fail      -tenant T -run-id R -error "..."
 //
 // Development and operations:
@@ -36,7 +37,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hungxqt/cost-telemetry/internal/anomaly"
 	"github.com/hungxqt/cost-telemetry/internal/blob"
+	"github.com/hungxqt/cost-telemetry/internal/budget"
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/devdata"
@@ -51,7 +54,7 @@ import (
 const usage = `usage: ingest <command> [flags]
 
 pipeline steps (Step Functions):
-  collect | transform | mart | reconcile | fail   -tenant T -run-id R
+  collect | transform | mart | reconcile | analyze | fail   -tenant T -run-id R
 development and operations:
   check                    validate configuration, database, lake and DuckDB
   run -tenant T            run every step in this process
@@ -77,7 +80,7 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 		return sample(rest, out)
 	}
 	switch cmd {
-	case "check", "run", "work", "source", "collect", "transform", "mart", "reconcile", "fail":
+	case "check", "run", "work", "source", "collect", "transform", "mart", "reconcile", "analyze", "fail":
 	default:
 		_, _ = fmt.Fprint(errOut, usage)
 		return fmt.Errorf("unknown command %q", cmd)
@@ -154,6 +157,8 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 		err = p.Mart(ctx, tenant, *runID)
 	case "reconcile":
 		err = p.Reconcile(ctx, tenant, *runID)
+	case "analyze":
+		err = p.Analyze(ctx, tenant, *runID)
 	case "fail":
 		msg := *failure
 		if msg == "" {
@@ -198,12 +203,21 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 		return nil, nil, err
 	}
 
+	sources := pipeline.AWSSources{
+		Config: awsCfg, AllowFileSources: cfg.AllowFileSources, CostExplorerRegion: cfg.CostExplorerRegion,
+	}
+	detector := &anomaly.Detector{Pool: pool, Logger: rt.Logger,
+		CAD: func(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource) (anomaly.CADAPI, error) {
+			c, err := sources.CostExplorer(ctx, tenant, src)
+			if c == nil || err != nil {
+				return nil, err
+			}
+			return c, nil
+		}}
 	p := &pipeline.Pipeline{
 		Pool: pool, Lake: lakeStore, WorkDir: filepath.Join(workDir, "runs"), Logger: rt.Logger,
-		LookbackMonths: cfg.LookbackMonths,
-		Sources: pipeline.AWSSources{
-			Config: awsCfg, AllowFileSources: cfg.AllowFileSources, CostExplorerRegion: cfg.CostExplorerRegion,
-		},
+		LookbackMonths: cfg.LookbackMonths, Sources: sources,
+		Analyzers: []pipeline.Analyzer{detector, &budget.Evaluator{Pool: pool, Logger: rt.Logger}},
 	}
 	closeFn := func() {}
 	engine, err := transform.Open(transform.Options{

@@ -129,6 +129,9 @@ type Auth struct {
 	CookieSecure  bool
 	SessionIdle   time.Duration
 	SessionMaxAge time.Duration
+	// Breakglass enables POST /api/v1/auth/breakglass with oidc. Without
+	// issued credentials (migrate breakglass-issue) it accepts nobody.
+	Breakglass bool
 }
 
 var tenantPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -144,6 +147,7 @@ func LoadAuth(lookup LookupFunc, env Environment) (Auth, error) {
 		CookieSecure:  r.boolean("CT_AUTH_COOKIE_SECURE", true),
 		SessionIdle:   r.duration("CT_SESSION_IDLE_TIMEOUT", 30*time.Minute),
 		SessionMaxAge: r.duration("CT_SESSION_MAX_AGE", 12*time.Hour),
+		Breakglass:    r.boolean("CT_AUTH_BREAKGLASS", true),
 	}
 	if a.Mode == "oidc" {
 		u, err := url.Parse(a.RedirectURL)

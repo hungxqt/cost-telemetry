@@ -11,12 +11,15 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 
+	"github.com/hungxqt/cost-telemetry/internal/anomaly"
 	"github.com/hungxqt/cost-telemetry/internal/audit"
+	"github.com/hungxqt/cost-telemetry/internal/budget"
 	"github.com/hungxqt/cost-telemetry/internal/cost"
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/httpapi"
 	"github.com/hungxqt/cost-telemetry/internal/identity"
 	"github.com/hungxqt/cost-telemetry/internal/ingestctl"
+	"github.com/hungxqt/cost-telemetry/internal/notify"
 	"github.com/hungxqt/cost-telemetry/internal/oidcauth"
 	"github.com/hungxqt/cost-telemetry/internal/platform/app"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
@@ -54,6 +57,10 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 	if err != nil {
 		return fmt.Errorf("load auth configuration: %w", err)
 	}
+	notifyCfg, err := config.LoadNotify(lookup, rt.Base.Environment)
+	if err != nil {
+		return fmt.Errorf("load notification configuration: %w", err)
+	}
 	pool, err := db.Open(ctx, dbCfg, "ct-api")
 	if err != nil {
 		return err
@@ -61,7 +68,12 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 	defer pool.Close()
 
 	ids := &identity.Service{Pool: pool, IdleTimeout: authCfg.SessionIdle, MaxAge: authCfg.SessionMaxAge}
+	budgets := &budget.Service{Pool: pool, Identity: ids, Logger: rt.Logger}
+	ids.RegisterKind(identity.KindBudgetVersion, budgets.ApprovalKind())
 	login := httpapi.AuthConfig{CookieSecure: authCfg.CookieSecure}
+	if authCfg.DefaultTenant != "" {
+		login.DefaultTenant = tenancy.ID(authCfg.DefaultTenant)
+	}
 	var auth httpapi.Authenticator
 	switch authCfg.Mode {
 	case "oidc":
@@ -74,9 +86,6 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 			flow.Secrets = secretsmanager.NewFromConfig(awsCfg)
 		}
 		login.Flow = flow
-		if authCfg.DefaultTenant != "" {
-			login.DefaultTenant = tenancy.ID(authCfg.DefaultTenant)
-		}
 		auth = httpapi.SessionAuthenticator{Sessions: ids}
 	case "local":
 		tenant, err := tenancy.ParseID(authCfg.LocalTenant)
@@ -88,6 +97,11 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 			slog.String("tenant_id", tenant.String()))
 	}
 
+	// Break-glass sign-in creates cookie sessions, so it needs session authentication.
+	var breakglass httpapi.BreakglassService
+	if authCfg.Mode == "oidc" && authCfg.Breakglass {
+		breakglass = ids
+	}
 	handler, err := httpapi.NewHandler(httpapi.Deps{
 		Logger:       rt.Logger,
 		DB:           pool,
@@ -100,7 +114,14 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 		Identity:     ids,
 		Audit:        audit.Reader{Pool: pool},
 		Login:        login,
-		SPA:          webui.FS(),
+		Budgets:      budgets,
+		Anomalies:    &anomaly.Service{Pool: pool},
+		Notifications: &notify.Service{Pool: pool, Policy: notify.Policy{
+			WebhookHosts: notifyCfg.WebhookHosts, AllowHTTP: rt.Base.Environment == config.EnvLocal,
+			EmailEnabled: notifyCfg.EmailTransport != "none",
+		}},
+		Breakglass: breakglass,
+		SPA:        webui.FS(),
 	})
 	if err != nil {
 		return err

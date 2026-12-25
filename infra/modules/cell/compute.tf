@@ -245,15 +245,18 @@ locals {
       # OIDC client secrets referenced as aws-sm:<arn> by configure-sso.
       { sid = "ReadOIDCClientSecrets", actions = ["secretsmanager:GetSecretValue"], resources = ["arn:${local.partition}:secretsmanager:${local.region}:${local.account_id}:secret:${local.path}/oidc/*"] },
     ]
-    worker = [
+    worker = concat([
       { sid = "ConnectAsApp", actions = ["rds-db:connect"], resources = ["${local.db_user_arn}/ct_app"] },
       { sid = "StartPipeline", actions = ["states:StartExecution"], resources = [aws_sfn_state_machine.pipeline.arn] },
       { sid = "EncryptExecutionInput", actions = ["kms:GenerateDataKey", "kms:Decrypt"], resources = [aws_kms_key.cell.arn] },
       # Audit export: write-only to the Object Lock bucket; nothing can delete.
       { sid = "WriteAuditArchive", actions = ["s3:PutObject"], resources = ["${aws_s3_bucket.this["audit"].arn}/tenants/*"] },
-    ]
+    ], local.worker_notify_policies)
     migrate = [
       { sid = "ConnectAsOwner", actions = ["rds-db:connect"], resources = ["${local.db_user_arn}/ct_owner"] },
+      # migrate breakglass-issue stores the credentials it issues; it never reads them back.
+      { sid = "WriteBreakglassSecret", actions = ["secretsmanager:PutSecretValue"], resources = [aws_secretsmanager_secret.breakglass.arn] },
+      { sid = "EncryptBreakglassSecret", actions = ["kms:GenerateDataKey", "kms:Decrypt"], resources = [aws_kms_key.cell.arn] },
     ]
     bootstrap = []
     ingest = [
@@ -318,7 +321,8 @@ locals {
         { name = "CT_AUTH_MODE", value = "oidc" },
         { name = "CT_AUTH_REDIRECT_URL", value = "https://${var.domain_name}/api/v1/auth/callback" },
         { name = "CT_AUTH_DEFAULT_TENANT", value = var.default_tenant },
-      ])
+        { name = "CT_AUTH_BREAKGLASS", value = tostring(var.breakglass_enabled) },
+      ], local.notify_env)
     }
     worker = {
       image   = var.backend_image
@@ -328,7 +332,7 @@ locals {
         { name = "CT_PIPELINE_STARTER", value = "stepfunctions" },
         { name = "CT_PIPELINE_STATE_MACHINE_ARN", value = "arn:${local.partition}:states:${local.region}:${local.account_id}:stateMachine:${local.name}-pipeline" },
         { name = "CT_AUDIT_ARCHIVE_URI", value = "s3://${aws_s3_bucket.this["audit"].bucket}" },
-      ])
+      ], local.worker_notify_env)
     }
     migrate = {
       image   = var.backend_image

@@ -23,6 +23,13 @@ const (
 	ApprovalsRead   Permission = "approvals:read"
 	ApprovalsDecide Permission = "approvals:decide"
 	AuditRead       Permission = "audit:read"
+	// Phase 3: budgets, anomalies and notifications.
+	BudgetsRead         Permission = "budgets:read"
+	BudgetsImport       Permission = "budgets:import"
+	BudgetsApprove      Permission = "budgets:approve"
+	AnomaliesRead       Permission = "anomalies:read"
+	AnomaliesManage     Permission = "anomalies:manage"
+	NotificationsManage Permission = "notifications:manage"
 )
 
 // Role is a role of a tenant user.
@@ -38,13 +45,16 @@ const (
 	TenantAdmin   Role = "tenant_admin"
 )
 
+// Budgets are approved by approvers only (Finance), never by the analysts
+// who import them or by tenant administrators (segregation of duties).
 var matrix = map[Role][]Permission{
-	Viewer:        {CostRead},
-	FinOpsAnalyst: {CostRead, IngestRead, IngestRun},
-	AppOwner:      {CostRead},
-	Approver:      {CostRead, ApprovalsRead, ApprovalsDecide},
-	Operations:    {CostRead, IngestRead},
-	TenantAdmin:   {CostRead, IngestRead, IngestRun, UsersRead, UsersManage, ApprovalsRead, ApprovalsDecide, AuditRead},
+	Viewer:        {CostRead, BudgetsRead, AnomaliesRead},
+	FinOpsAnalyst: {CostRead, IngestRead, IngestRun, BudgetsRead, BudgetsImport, AnomaliesRead, AnomaliesManage},
+	AppOwner:      {CostRead, BudgetsRead, AnomaliesRead},
+	Approver:      {CostRead, ApprovalsRead, ApprovalsDecide, BudgetsRead, BudgetsApprove, AnomaliesRead},
+	Operations:    {CostRead, IngestRead, AnomaliesRead},
+	TenantAdmin: {CostRead, IngestRead, IngestRun, UsersRead, UsersManage, ApprovalsRead, ApprovalsDecide, AuditRead,
+		BudgetsRead, AnomaliesRead, NotificationsManage},
 }
 
 // Privileged reports whether granting or revoking r needs a second person

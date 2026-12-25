@@ -52,6 +52,17 @@ Chế độ đăng nhập của API (`CT_AUTH_MODE`):
 
 Image backend nhúng SPA, nên `http://localhost:8080/` cũng mở được giao diện (bản build, không hot reload).
 
+Thử ngân sách, duyệt và thông báo ở local (Giai đoạn 3). Các thao tác này cần người dùng thật, nên chạy API với `CT_AUTH_MODE=oidc` (đặt trong `.env`) và đăng nhập bằng break-glass, không cần IdP:
+
+```sh
+docker compose run --rm migrate /usr/local/bin/migrate breakglass-issue -tenant demo \
+  -email analyst@example.com -roles finops_analyst,tenant_admin
+docker compose run --rm migrate /usr/local/bin/migrate breakglass-issue -tenant demo \
+  -email finance@example.com -roles approver
+```
+
+Ở `local`, lệnh in mật khẩu và `totp_uri`; thêm URI vào ứng dụng TOTP rồi đăng nhập ở `http://localhost:8080/#/breakglass`. Người thứ nhất import ngân sách và gửi duyệt; người thứ hai duyệt. Worker ghi e-mail vào log (`CT_NOTIFY_EMAIL_TRANSPORT=log`); để thử webhook, đặt `CT_NOTIFY_WEBHOOK_HOSTS` là host của server nhận. Anomaly theo quy tắc chạy ở bước `analyze` của mỗi lượt `ingest run`.
+
 Đọc export thật của khách từ máy local: thay `file://` bằng `s3://<bucket>/<prefix>/<export-name>`, thêm `-role-arn` và `-region`, và cấp credential AWS cho container `ingest-worker` (ví dụ biến `AWS_PROFILE` và mount `~/.aws` chỉ đọc). Lake vẫn là thư mục local.
 
 Image PostgreSQL local nhúng sẵn script init, không bind-mount thư mục repo. Nhờ vậy Compose vẫn chạy khi Docker Desktop không chia sẻ thư mục chứa repo.
@@ -110,6 +121,15 @@ Mọi biến dùng prefix `CT_`. Giá trị thiếu hoặc sai được báo cù
 | `CT_AI_MODEL_ID`, `CT_AI_EMBEDDING_MODEL_ID` | — | agent | Model ID, inference profile hoặc ARN |
 | `CT_AI_GUARDRAIL_ID`, `CT_AI_GUARDRAIL_VERSION` | — | agent | Bắt buộc ở `stg` và `prod` khi bật AI |
 | `CT_AI_ALLOW_CROSS_REGION`, `CT_AI_CROSS_REGION_APPROVAL_REF` | `false`, — | agent | Cả hai phải có để dùng profile Geo hoặc Global (ADR-0006) |
+| `CT_AUTH_BREAKGLASS` | `true` | api | Nhận đăng nhập break-glass khi `CT_AUTH_MODE=oidc`; chưa ai đăng nhập được khi chưa có `migrate breakglass-issue` |
+| `CT_NOTIFY_EMAIL_TRANSPORT` | `none` | api, worker | `none`, `ses`, `smtp`; `log` chỉ ở local |
+| `CT_NOTIFY_EMAIL_FROM` | — | api, worker | Địa chỉ gửi; bắt buộc khi có transport |
+| `CT_NOTIFY_SES_CONFIGURATION_SET` | — | worker | Tuỳ chọn, với `ses` |
+| `CT_NOTIFY_SMTP_ADDR`, `CT_NOTIFY_SMTP_USERNAME`, `CT_NOTIFY_SMTP_PASSWORD_REF` | — | worker | Với `smtp`: `host:port`; mật khẩu là `env:<VAR>` hoặc `aws-sm:<ARN>` |
+| `CT_NOTIFY_WEBHOOK_HOSTS` | — | api, worker | Host được phép cho webhook và Teams: tên chính xác hoặc `*.<suffix>`, cách nhau bằng dấu phẩy |
+| `CT_PUBLIC_URL` | — | worker | URL của SPA, dùng cho liên kết trong thông báo |
+| `CT_EVENT_BUS_ARN` | — | worker | Khi có, mọi sự kiện cũng được phát lên EventBridge bus này |
+| `CT_EVENTS_DISPATCH_INTERVAL` | `1m` | worker | Chu kỳ quét outbox của mỗi tenant |
 
 ## 5. Quy ước
 

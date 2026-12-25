@@ -65,7 +65,7 @@ variable "export_kms_key_arn" {
 }
 
 variable "allow_cost_explorer" {
-  description = "Allow ce:GetCostAndUsage for reconciliation."
+  description = "Allow ce:GetCostAndUsage for reconciliation and ce:GetAnomalies for Cost Anomaly Detection."
   type        = bool
   default     = true
 }
@@ -121,7 +121,7 @@ data "aws_iam_policy_document" "read" {
     for_each = var.allow_cost_explorer ? [1] : []
     content {
       sid       = "ReconcileWithCostExplorer"
-      actions   = ["ce:GetCostAndUsage"]
+      actions   = ["ce:GetCostAndUsage", "ce:GetAnomalies"]
       resources = ["*"]
     }
   }

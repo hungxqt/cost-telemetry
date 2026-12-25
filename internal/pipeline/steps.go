@@ -282,11 +282,11 @@ func (p *Pipeline) Mart(ctx context.Context, tenant tenancy.ID, runID string) er
 	})
 }
 
-// Reconcile compares the mart with each source's reference and finishes the
-// run. A reference that cannot be reached is a warning, not a failed run: the
-// mart is already correct and the next run checks again.
+// Reconcile compares the mart with each source's reference. A reference that
+// cannot be reached is a warning, not a failed run: the mart is already
+// correct and the next run checks again.
 func (p *Pipeline) Reconcile(ctx context.Context, tenant tenancy.ID, runID string) error {
-	err := p.step(ctx, tenant, runID, StepReconcile, func(ctx context.Context, st *State) error {
+	return p.step(ctx, tenant, runID, StepReconcile, func(ctx context.Context, st *State) error {
 		var sources []dbgen.CtDataSource
 		if err := db.InTenant(ctx, p.Pool, tenant, func(q *dbgen.Queries) error {
 			var err error
@@ -320,6 +320,35 @@ func (p *Pipeline) Reconcile(ctx context.Context, tenant tenancy.ID, runID strin
 						slog.String("currency", r.Currency), slog.String("difference", r.Difference.String()),
 						slog.String("alarm", "reconciliation_out_of_tolerance"))
 				}
+			}
+		}
+		return nil
+	})
+}
+
+// Analyze runs the analyzers (anomalies, budget thresholds), which emit their
+// events in the transactions that record them, and finishes the run.
+func (p *Pipeline) Analyze(ctx context.Context, tenant tenancy.ID, runID string) error {
+	err := p.step(ctx, tenant, runID, StepAnalyze, func(ctx context.Context, st *State) error {
+		if len(p.Analyzers) == 0 {
+			return nil
+		}
+		var sources []dbgen.CtDataSource
+		if err := db.InTenant(ctx, p.Pool, tenant, func(q *dbgen.Queries) error {
+			var err error
+			sources, err = q.ListEnabledDataSources(ctx)
+			return err
+		}); err != nil {
+			return err
+		}
+		for _, a := range p.Analyzers {
+			warnings, err := a.Analyze(ctx, tenant, runID, sources)
+			if err != nil {
+				return fmt.Errorf("%s: %w", a.Name(), err)
+			}
+			for _, w := range warnings {
+				st.Warnings = append(st.Warnings, w)
+				p.log(tenant, runID).WarnContext(ctx, "analysis warning", slog.String("analyzer", a.Name()), slog.String("warning", w))
 			}
 		}
 		return nil

@@ -77,3 +77,13 @@ output "ingest_task_role_arn" {
   description = "Role that customer read-only roles must trust (deploy/customer)."
   value       = aws_iam_role.task["ingest"].arn
 }
+
+output "breakglass_secret_arn" {
+  description = "Secret that migrate breakglass-issue writes emergency credentials to (-secret-arn)."
+  value       = aws_secretsmanager_secret.breakglass.arn
+}
+
+output "event_bus_arn" {
+  description = "EventBridge bus that receives the cell's business events; empty when disabled."
+  value       = var.event_bus_enabled ? aws_cloudwatch_event_bus.events[0].arn : ""
+}

@@ -21,3 +21,11 @@ runtime = {
   allowed_ingress_cidrs = ["<client-cidr>"]
   scheduled_tenants     = ["<tenant-id>"]
 }
+
+# Phase 3: e-mail through SES with a verified identity; Teams workflow webhooks.
+notifications = {
+  email_transport  = "ses"
+  email_from       = "<sender-address>"
+  ses_identity_arn = "arn:aws:ses:ap-southeast-1:<12-digit-account-id>:identity/<verified-domain>"
+  webhook_hosts    = ["<allowed-webhook-host>"]
+}

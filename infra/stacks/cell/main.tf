@@ -99,6 +99,25 @@ variable "runtime" {
   default = {}
 }
 
+variable "notifications" {
+  description = "Optional notification settings passed to the cell module (Phase 3): email_transport (none, ses, smtp), email_from, ses_identity_arn, ses_configuration_set, smtp_address, smtp_port, smtp_cidrs, smtp_username, smtp_password_secret_arn, webhook_hosts, event_bus_enabled, breakglass_enabled."
+  type = object({
+    email_transport          = optional(string, "none")
+    email_from               = optional(string, "")
+    ses_identity_arn         = optional(string, "")
+    ses_configuration_set    = optional(string, "")
+    smtp_address             = optional(string, "")
+    smtp_port                = optional(number, 587)
+    smtp_cidrs               = optional(list(string), [])
+    smtp_username            = optional(string, "")
+    smtp_password_secret_arn = optional(string, "")
+    webhook_hosts            = optional(list(string), [])
+    event_bus_enabled        = optional(bool, true)
+    breakglass_enabled       = optional(bool, true)
+  })
+  default = {}
+}
+
 variable "tags" {
   description = "Extra tags, for example Owner and CostCenter."
   type        = map(string)
@@ -141,6 +160,19 @@ module "cell" {
   allowed_ingress_cidrs = var.runtime.allowed_ingress_cidrs
   db_instance_class     = var.runtime.db_instance_class
   scheduled_tenants     = var.runtime.scheduled_tenants
+
+  notify_email_transport          = var.notifications.email_transport
+  notify_email_from               = var.notifications.email_from
+  notify_ses_identity_arn         = var.notifications.ses_identity_arn
+  notify_ses_configuration_set    = var.notifications.ses_configuration_set
+  notify_smtp_address             = var.notifications.smtp_address
+  notify_smtp_port                = var.notifications.smtp_port
+  notify_smtp_cidrs               = var.notifications.smtp_cidrs
+  notify_smtp_username            = var.notifications.smtp_username
+  notify_smtp_password_secret_arn = var.notifications.smtp_password_secret_arn
+  notify_webhook_hosts            = var.notifications.webhook_hosts
+  event_bus_enabled               = var.notifications.event_bus_enabled
+  breakglass_enabled              = var.notifications.breakglass_enabled
 }
 
 output "cell" {

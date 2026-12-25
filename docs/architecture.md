@@ -51,8 +51,8 @@ flowchart LR
     ING["cmd/ingest<br/>collect · transform · mart"]
     LAKE[("S3 lake<br/>bronze / silver / gold")]
     PG[("PostgreSQL Multi-AZ<br/>mart · workflow · jobs · audit<br/>RLS · FTS + pgvector")]
-    BUS["EventBridge bus"]
-    NOTI["Lambda notifier"]
+    BUS["EventBridge bus<br/>tích hợp của khách"]
+    CHAN["Kênh của tenant<br/>e-mail · webhook · Teams"]
     WORM[("S3 Object Lock<br/>bản sao audit")]
     UP[("S3 uploads<br/>GuardDuty Malware Protection")]
   end
@@ -67,8 +67,9 @@ flowchart LR
   SF --> ING
   ING --> LAKE
   ING -->|dựng mart| PG
-  PG -->|outbox| BUS
-  BUS --> NOTI
+  PG -->|outbox| WK
+  WK -->|notify.deliver| CHAN
+  WK -->|PutEvents| BUS
   PG -.->|xuất định kỳ| WORM
 ```
 
@@ -79,7 +80,7 @@ Customer-Hosted Cell không có CloudFront: ALB dẫn thẳng tới `cmd/api`, v
 | Entrypoint | Vai trò | CGO | Chạy trên |
 |---|---|---|---|
 | `cmd/api` | HTTP API, xác thực, RBAC, đọc mart, nhận lệnh ghi, cấp presigned URL | Không | ECS service sau ALB |
-| `cmd/worker` | Xử lý job: export, kiểm file import, phát outbox | Không | ECS service |
+| `cmd/worker` | Xử lý job: export audit, phát outbox, gửi thông báo, dọn dữ liệu hết hạn | Không | ECS service |
 | `cmd/agent` | Trợ lý AI: hỏi đáp, giải thích, embedding. Chỉ chạy khi `CT_AI_ENABLED=true` | Không | ECS service, tuỳ chọn |
 | `cmd/ingest` | Thu thập (AWS SDK, parquet-go), transform (SQL/DuckDB), dựng mart | Có, nếu dùng DuckDB (ADR-0004) | ECS task do Step Functions gọi |
 | `cmd/migrate` | Migration (goose), kiểm RLS, `bootstrap-tenant` | Không | ECS task một lần trước mỗi deploy |
@@ -115,7 +116,7 @@ web/            SPA
 infra/          module và stack Terraform
 ```
 
-Module nghiệp vụ khác (`internal/anomaly`, `internal/workflow`…) được thêm khi có nghiệp vụ thật.
+Module nghiệp vụ được thêm khi có nghiệp vụ thật. Giai đoạn 3 thêm `internal/events` (outbox, dispatch, EventBridge), `internal/notify` (kênh, gửi e-mail/webhook/Teams), `internal/budget` (template Excel, version, duyệt, ngưỡng) và `internal/anomaly` (quy tắc, AWS Cost Anomaly Detection).
 
 ## 6. Luồng chính
 
@@ -132,7 +133,7 @@ Module nghiệp vụ khác (`internal/anomaly`, `internal/workflow`…) được
    - **`ingest collect`:** assume role của khách, đọc phần dữ liệu mới, ghi `bronze` và `silver` bằng parquet-go.
    - **`ingest transform`:** chạy SQL có version trên DuckDB, ghi `gold/runs/<run_id>/` cùng `manifest.json`, sau đó mới đổi `gold/CURRENT`.
    - **`ingest mart`:** dựng mart trong PostgreSQL bằng một transaction cho mỗi lượt, trong tenant context.
-   - **Phân tích:** chạy anomaly và finding, phát sự kiện qua outbox.
+   - **`ingest analyze`:** chạy quy tắc anomaly trên mart, đọc AWS Cost Anomaly Detection, kiểm ngưỡng ngân sách; phát sự kiện qua outbox.
 3. Mỗi bước có retry và timeout. Lỗi đi vào nhánh báo SNS và ghi trạng thái lượt chạy. Mọi bước cũng chạy được bằng dòng lệnh khi phát triển local.
 
 ### 6.3 Đọc màn hình
@@ -150,7 +151,7 @@ SPA gọi `/api/*` qua ALB tới `cmd/api`. API làm các bước:
 4. Model và Region theo chính sách của deployment. Không có fallback sang Region khác (ADR-0006).
 
 ### 6.5 Workflow và thông báo
-Lệnh ghi (duyệt, trả lời, khoá kỳ) chạy trong một transaction gồm cập nhật trạng thái, ghi audit và ghi outbox. Worker phát outbox lên EventBridge bus; notifier gửi theo cấu hình kênh của tenant.
+Lệnh ghi (duyệt, trả lời, khoá kỳ) chạy trong một transaction gồm cập nhật trạng thái, ghi audit và ghi outbox. Worker đọc outbox, tạo một lần gửi cho mỗi kênh của tenant khớp loại sự kiện và mức độ, gửi bằng job có retry, và phát sự kiện lên EventBridge bus của cell nếu bật. Notifier chạy trong worker thay vì Lambda (ADR-0003, ghi chú Giai đoạn 3).
 
 ### 6.6 Upload file
 API cấp presigned URL vào `tenants/<tenant_id>/uploads/`. GuardDuty Malware Protection quét file, worker kiểm tra theo template, rồi file được chấp nhận kích hoạt một lượt ingest nhẹ.

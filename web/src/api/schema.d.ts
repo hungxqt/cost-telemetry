@@ -346,6 +346,231 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/breakglass": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Emergency sign-in with time-limited password and TOTP credentials (ADR-0008). Every failure answers 401. */
+        post: operations["breakglassLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/budgets/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The Excel template for budget imports. */
+        get: operations["getBudgetTemplate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/budgets/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Budget versions, newest first. */
+        get: operations["listBudgetVersions"];
+        put?: never;
+        /** Import a filled template as a new draft version. */
+        post: operations["importBudget"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/budgets/versions/{version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A version with its lines. */
+        get: operations["getBudgetVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/budgets/versions/{version_id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask for approval of a draft. Only its importer may submit; someone else with budgets:approve decides. */
+        post: operations["submitBudgetVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/budgets/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The active version's lines of a month against actual cost. */
+        get: operations["getBudgetStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/anomalies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Anomalies by usage date, most recent first. */
+        get: operations["listAnomalies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/anomalies/{anomaly_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Acknowledge, resolve, dismiss or reopen an anomaly. */
+        post: operations["setAnomalyStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/anomalies/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tenant's anomaly rules (the defaults when none are set). */
+        get: operations["getAnomalyRules"];
+        /** Replace the tenant's anomaly rules; an empty list restores the defaults. */
+        put: operations["setAnomalyRules"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/notification-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Notification channels of the tenant. Webhook URLs are masked. */
+        get: operations["listNotificationChannels"];
+        put?: never;
+        /** Add a channel. Webhook and Teams hosts must be allowed by the cell's operator. */
+        post: operations["createNotificationChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/notification-channels/{channel_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a channel and its delivery history. */
+        delete: operations["deleteNotificationChannel"];
+        options?: never;
+        head?: never;
+        /** Change a channel's name, subscriptions, locale or state. */
+        patch: operations["updateNotificationChannel"];
+        trace?: never;
+    };
+    "/api/v1/admin/notification-channels/{channel_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a test notification to this channel only. */
+        post: operations["testNotificationChannel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/notification-deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The latest notification deliveries. */
+        get: operations["listNotificationDeliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -593,6 +818,202 @@ export interface components {
             valid: boolean;
             broken_at?: number;
         };
+        BreakglassLogin: {
+            /** @description Default CT_AUTH_DEFAULT_TENANT. */
+            tenant?: string;
+            email: string;
+            password: string;
+            /** @description Six-digit TOTP code. */
+            code: string;
+        };
+        BudgetVersion: {
+            version_id: string;
+            version_no: number;
+            name: string;
+            /** @enum {string} */
+            metric: "billed_cost" | "effective_cost";
+            currency: string;
+            /** @enum {string} */
+            status: "draft" | "pending_approval" | "approved" | "rejected" | "superseded";
+            source_filename: string;
+            source_sha256: string;
+            line_count: number;
+            total_amount: components["schemas"]["Decimal"];
+            created_by: string;
+            created_by_email?: string;
+            /** Format: date-time */
+            created_at: string;
+            approval_request_id?: string;
+            /** Format: date-time */
+            approved_at?: string;
+        };
+        BudgetVersionList: {
+            versions: components["schemas"]["BudgetVersion"][];
+        };
+        BudgetLine: {
+            line_no: number;
+            /** @description Empty for the whole tenant. */
+            dimension: string;
+            value: string;
+            /** @description YYYY-MM. */
+            month: string;
+            amount: components["schemas"]["Decimal"];
+            thresholds: number[];
+        };
+        BudgetVersionDetail: {
+            version: components["schemas"]["BudgetVersion"];
+            lines: components["schemas"]["BudgetLine"][];
+        };
+        BudgetLineStatus: components["schemas"]["BudgetLine"] & {
+            actual: components["schemas"]["Decimal"];
+            percent?: components["schemas"]["Decimal"];
+            forecast?: components["schemas"]["Decimal"];
+        };
+        BudgetStatus: {
+            month: string;
+            version?: components["schemas"]["BudgetVersion"];
+            data_through_date?: string;
+            lines: components["schemas"]["BudgetLineStatus"][];
+        };
+        RowError: {
+            row: number;
+            column?: string;
+            message: string;
+        };
+        InvalidFileProblem: components["schemas"]["Problem"] & {
+            errors: components["schemas"]["RowError"][];
+        };
+        Contributor: {
+            dimension: string;
+            value: string;
+            expected?: components["schemas"]["Decimal"];
+            actual?: components["schemas"]["Decimal"];
+            impact: components["schemas"]["Decimal"];
+        };
+        Anomaly: {
+            anomaly_id: string;
+            /** @enum {string} */
+            source: "rule" | "aws_cad";
+            source_key: string;
+            dimension: string;
+            value: string;
+            /** Format: date */
+            usage_date: string;
+            currency: string;
+            metric: string;
+            expected: components["schemas"]["Decimal"];
+            actual: components["schemas"]["Decimal"];
+            impact: components["schemas"]["Decimal"];
+            impact_percent?: components["schemas"]["Decimal"];
+            /** @enum {string} */
+            severity: "warning" | "critical";
+            contributors: components["schemas"]["Contributor"][];
+            /** @enum {string} */
+            status: "open" | "acknowledged" | "resolved" | "dismissed";
+            status_note?: string;
+            status_by?: string;
+            /** Format: date-time */
+            status_at?: string;
+            /** Format: date-time */
+            first_detected_at: string;
+            /** Format: date-time */
+            last_detected_at: string;
+        };
+        AnomalyList: {
+            anomalies: components["schemas"]["Anomaly"][];
+        };
+        AnomalyStatusChange: {
+            /** @enum {string} */
+            status: "open" | "acknowledged" | "resolved" | "dismissed";
+            note?: string;
+        };
+        AnomalyRule: {
+            rule_id: string;
+            /** @description Empty for the whole tenant, or a cost dimension such as service or tag:<key>. */
+            dimension: string;
+            /** @enum {string} */
+            metric: "billed_cost" | "effective_cost";
+            baseline_days: number;
+            min_increase_percent: components["schemas"]["Decimal"];
+            min_increase_amount: components["schemas"]["Decimal"];
+            critical_amount: components["schemas"]["Decimal"];
+            enabled: boolean;
+        };
+        AnomalyRules: {
+            rules: components["schemas"]["AnomalyRule"][];
+            defaults: boolean;
+            dimensions: string[];
+        };
+        Channel: {
+            channel_id: string;
+            /** @enum {string} */
+            kind: "email" | "webhook" | "teams";
+            display_name: string;
+            /** @description E-mail addresses, or the masked URL. */
+            target: string;
+            event_types: string[];
+            /** @enum {string} */
+            min_severity: "info" | "warning" | "critical";
+            /** @enum {string} */
+            locale: "en" | "vi";
+            enabled: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ChannelList: {
+            channels: components["schemas"]["Channel"][];
+            event_types: string[];
+        };
+        ChannelInput: {
+            /** @enum {string} */
+            kind: "email" | "webhook" | "teams";
+            display_name: string;
+            /** @description Comma-separated e-mail addresses, or an https URL. */
+            target: string;
+            /** @description Empty for every type. */
+            event_types?: string[];
+            /** @enum {string} */
+            min_severity?: "info" | "warning" | "critical";
+            /** @enum {string} */
+            locale?: "en" | "vi";
+        };
+        ChannelPatch: {
+            display_name?: string;
+            event_types?: string[];
+            /** @enum {string} */
+            min_severity?: "info" | "warning" | "critical";
+            /** @enum {string} */
+            locale?: "en" | "vi";
+            enabled?: boolean;
+        };
+        ChannelCreated: {
+            channel: components["schemas"]["Channel"];
+            /** @description HMAC-SHA256 key of X-CT-Signature; shown only once. */
+            signing_secret?: string;
+        };
+        Delivery: {
+            delivery_id: string;
+            /** @enum {string} */
+            status: "pending" | "sent" | "failed";
+            attempts: number;
+            last_error?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            finished_at?: string;
+            channel_id: string;
+            channel_name: string;
+            kind: string;
+            event_id: string;
+            event_type: string;
+            severity: string;
+            subject_id: string;
+        };
+        DeliveryList: {
+            deliveries: components["schemas"]["Delivery"][];
+        };
     };
     responses: {
         /** @description Not found. */
@@ -633,6 +1054,9 @@ export interface components {
         };
     };
     parameters: {
+        CSRF: "1";
+        VersionID: string;
+        ChannelID: string;
         UserID: string;
     };
     requestBodies: never;
@@ -1231,6 +1655,476 @@ export interface operations {
                     "application/json": components["schemas"]["AuditVerification"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    breakglassLogin: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CT-Request": components["parameters"]["CSRF"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BreakglassLogin"];
+            };
+        };
+        responses: {
+            /** @description Signed in; the session cookie is set. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getBudgetTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An .xlsx workbook. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listBudgetVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Versions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetVersionList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    importBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description The .xlsx file, smaller than 960 KiB.
+                     */
+                    file: string;
+                    name: string;
+                    /** @description Default USD. */
+                    currency?: string;
+                    /** @enum {string} */
+                    metric?: "billed_cost" | "effective_cost";
+                };
+            };
+        };
+        responses: {
+            /** @description The draft version. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetVersion"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The file does not match the template; errors lists the rows. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["InvalidFileProblem"];
+                };
+            };
+        };
+    };
+    getBudgetVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: components["parameters"]["VersionID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetVersionDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    submitBudgetVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: components["parameters"]["VersionID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The approval request. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Approval"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The version is not a draft. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBudgetStatus: {
+        parameters: {
+            query?: {
+                /** @description YYYY-MM; default the current month. */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetStatus"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listAnomalies: {
+        parameters: {
+            query?: {
+                /** @description First usage date, YYYY-MM-DD; default 90 days ago. */
+                from?: string;
+                /** @description Day after the last usage date; default tomorrow. */
+                to?: string;
+                /** @description Comma-separated statuses; default open,acknowledged. */
+                status?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Anomalies. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnomalyList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setAnomalyStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                anomaly_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnomalyStatusChange"];
+            };
+        };
+        responses: {
+            /** @description The anomaly. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Anomaly"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getAnomalyRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rules. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnomalyRules"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setAnomalyRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    rules: components["schemas"]["AnomalyRule"][];
+                };
+            };
+        };
+        responses: {
+            /** @description Rules. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnomalyRules"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listNotificationChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Channels. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createNotificationChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelInput"];
+            };
+        };
+        responses: {
+            /** @description The channel; signing_secret is returned once, for webhooks. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelCreated"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    deleteNotificationChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["parameters"]["ChannelID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateNotificationChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["parameters"]["ChannelID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelPatch"];
+            };
+        };
+        responses: {
+            /** @description The channel. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Channel"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    testNotificationChannel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: components["parameters"]["ChannelID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The test event was emitted; see the deliveries. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        event_id: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listNotificationDeliveries: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deliveries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
         };

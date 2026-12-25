@@ -22,21 +22,42 @@ export type Approval = Schemas['Approval']
 export type ApprovalList = Schemas['ApprovalList']
 export type AuditList = Schemas['AuditList']
 export type AuditVerification = Schemas['AuditVerification']
+export type BudgetVersion = Schemas['BudgetVersion']
+export type BudgetVersionList = Schemas['BudgetVersionList']
+export type BudgetVersionDetail = Schemas['BudgetVersionDetail']
+export type BudgetStatus = Schemas['BudgetStatus']
+export type RowError = Schemas['RowError']
+export type Anomaly = Schemas['Anomaly']
+export type AnomalyList = Schemas['AnomalyList']
+export type AnomalyRules = Schemas['AnomalyRules']
+export type Channel = Schemas['Channel']
+export type ChannelList = Schemas['ChannelList']
+export type ChannelInput = Schemas['ChannelInput']
+export type ChannelPatch = Schemas['ChannelPatch']
+export type ChannelCreated = Schemas['ChannelCreated']
+export type DeliveryList = Schemas['DeliveryList']
 
 // ApiError carries the RFC 9457 problem returned by the API.
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
 
-  constructor(status: number, code: string, message: string) {
+  // rowErrors lists the problems of an invalid budget file.
+  readonly rowErrors: RowError[]
+
+  constructor(status: number, code: string, message: string, rowErrors: RowError[] = []) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
+    this.rowErrors = rowErrors
   }
 }
 
-async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+
+async function request<T>(method: Method, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const form = body instanceof FormData
   const init: RequestInit = {
     method,
     // X-CT-Request is the API's CSRF guard for cookie sessions; browsers send it
@@ -44,12 +65,12 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, 
     headers: {
       Accept: 'application/json',
       ...(method === 'GET' ? {} : { 'X-CT-Request': '1' }),
-      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(body === undefined || form ? {} : { 'Content-Type': 'application/json' }),
     },
     credentials: 'same-origin',
   }
   if (body !== undefined) {
-    init.body = JSON.stringify(body)
+    init.body = form ? body : JSON.stringify(body)
   }
   if (signal) {
     init.signal = signal
@@ -58,12 +79,14 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown, 
   if (!res.ok) {
     let code = 'http_error'
     let detail = `${method} ${path} failed with status ${res.status}`
+    let rowErrors: RowError[] = []
     if ((res.headers.get('Content-Type') ?? '').includes('json')) {
-      const problem = (await res.json()) as Partial<Problem>
+      const problem = (await res.json()) as Partial<Problem> & { errors?: RowError[] }
       code = problem.code ?? code
       detail = problem.detail ?? detail
+      rowErrors = problem.errors ?? []
     }
-    throw new ApiError(res.status, code, detail)
+    throw new ApiError(res.status, code, detail, rowErrors)
   }
   if (res.status === 204) {
     return undefined as T
@@ -144,4 +167,79 @@ export function listAudit(signal?: AbortSignal): Promise<AuditList> {
 
 export function verifyAudit(): Promise<AuditVerification> {
   return request('GET', '/api/v1/admin/audit/verify')
+}
+
+// ---- budgets ----
+
+export const budgetTemplateURL = '/api/v1/budgets/template'
+
+export function listBudgetVersions(signal?: AbortSignal): Promise<BudgetVersionList> {
+  return request('GET', '/api/v1/budgets/versions', undefined, signal)
+}
+
+export function getBudgetVersion(id: string, signal?: AbortSignal): Promise<BudgetVersionDetail> {
+  return request('GET', `/api/v1/budgets/versions/${encodeURIComponent(id)}`, undefined, signal)
+}
+
+export function importBudget(file: File, name: string, currency: string, metric: string): Promise<BudgetVersion> {
+  const form = new FormData()
+  form.set('file', file)
+  form.set('name', name)
+  form.set('currency', currency)
+  form.set('metric', metric)
+  return request('POST', '/api/v1/budgets/versions', form)
+}
+
+export function submitBudget(id: string): Promise<Approval> {
+  return request('POST', `/api/v1/budgets/versions/${encodeURIComponent(id)}/submit`)
+}
+
+export function getBudgetStatus(month: string, signal?: AbortSignal): Promise<BudgetStatus> {
+  return request('GET', `/api/v1/budgets/status?${new URLSearchParams({ month }).toString()}`, undefined, signal)
+}
+
+// ---- anomalies ----
+
+export function listAnomalies(status: string, signal?: AbortSignal): Promise<AnomalyList> {
+  return request('GET', `/api/v1/anomalies?${new URLSearchParams({ status }).toString()}`, undefined, signal)
+}
+
+export function setAnomalyStatus(id: string, status: Anomaly['status'], note: string): Promise<Anomaly> {
+  return request('POST', `/api/v1/anomalies/${encodeURIComponent(id)}/status`, { status, note })
+}
+
+export function getAnomalyRules(signal?: AbortSignal): Promise<AnomalyRules> {
+  return request('GET', '/api/v1/anomalies/rules', undefined, signal)
+}
+
+// ---- notification channels ----
+
+export function listChannels(signal?: AbortSignal): Promise<ChannelList> {
+  return request('GET', '/api/v1/admin/notification-channels', undefined, signal)
+}
+
+export function createChannel(input: ChannelInput): Promise<ChannelCreated> {
+  return request('POST', '/api/v1/admin/notification-channels', input)
+}
+
+export function updateChannel(id: string, patch: ChannelPatch): Promise<Channel> {
+  return request('PATCH', `/api/v1/admin/notification-channels/${encodeURIComponent(id)}`, patch)
+}
+
+export function deleteChannel(id: string): Promise<void> {
+  return request('DELETE', `/api/v1/admin/notification-channels/${encodeURIComponent(id)}`)
+}
+
+export function testChannel(id: string): Promise<{ event_id: string }> {
+  return request('POST', `/api/v1/admin/notification-channels/${encodeURIComponent(id)}/test`)
+}
+
+export function listDeliveries(signal?: AbortSignal): Promise<DeliveryList> {
+  return request('GET', '/api/v1/admin/notification-deliveries?limit=50', undefined, signal)
+}
+
+// ---- break-glass ----
+
+export function breakglassLogin(email: string, password: string, code: string): Promise<void> {
+  return request('POST', '/api/v1/auth/breakglass', { email, password, code })
 }

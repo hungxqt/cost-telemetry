@@ -2,8 +2,11 @@
 //
 // Handlers:
 //
-//	ingest.start  starts the tenant's pipeline state machine (CT_PIPELINE_STARTER=stepfunctions)
-//	audit.export  copies new audit events to the Object Lock bucket (CT_AUDIT_ARCHIVE_URI)
+//	ingest.start         starts the tenant's pipeline state machine (CT_PIPELINE_STARTER=stepfunctions)
+//	audit.export         copies new audit events to the Object Lock bucket (CT_AUDIT_ARCHIVE_URI)
+//	events.dispatch      routes outbox events to notification channels and the event bus
+//	notify.deliver       sends one notification (e-mail, webhook, Teams)
+//	maintenance.cleanup  removes expired sessions, login requests and old outbox events
 //
 // Locally there is no Step Functions; "ingest work" handles ingest.start instead.
 package main
@@ -19,7 +22,10 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
+	"github.com/aws/aws-sdk-go-v2/service/sesv2"
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -27,14 +33,23 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/blob"
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
+	"github.com/hungxqt/cost-telemetry/internal/events"
+	"github.com/hungxqt/cost-telemetry/internal/identity"
 	"github.com/hungxqt/cost-telemetry/internal/jobs"
+	"github.com/hungxqt/cost-telemetry/internal/notify"
 	"github.com/hungxqt/cost-telemetry/internal/pipeline"
 	"github.com/hungxqt/cost-telemetry/internal/platform/app"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
+	"github.com/hungxqt/cost-telemetry/internal/secretref"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
 
-const auditExportKind = "audit.export"
+const (
+	auditExportKind = "audit.export"
+	cleanupKind     = "maintenance.cleanup"
+	// outboxRetentionDays keeps dispatched events and their deliveries.
+	outboxRetentionDays = 90
+)
 
 func main() {
 	if err := run(context.Background(), os.LookupEnv, os.Stdout); err != nil {
@@ -60,6 +75,13 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 	wcfg, err := config.LoadWorker(lookup)
 	if err != nil {
 		return fmt.Errorf("load worker configuration: %w", err)
+	}
+	ncfg, err := config.LoadNotify(lookup, rt.Base.Environment)
+	if err != nil {
+		return fmt.Errorf("load notification configuration: %w", err)
+	}
+	if ncfg.AWSRegion == "" {
+		ncfg.AWSRegion = wcfg.AWSRegion
 	}
 	pool, err := db.Open(ctx, dbCfg, "ct-worker")
 	if err != nil {
@@ -109,13 +131,50 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 			}
 			return nil
 		}
-		go scheduleAuditExports(ctx, rt.Logger, pool, wcfg.AuditExportInterval)
+		go schedule(ctx, rt.Logger, pool, auditExportKind, "audit-export", wcfg.AuditExportInterval)
 	}
-	if len(handlers) == 0 {
-		rt.Logger.InfoContext(ctx, "worker started without job handlers; set CT_PIPELINE_STARTER or CT_AUDIT_ARCHIVE_URI")
-		<-ctx.Done()
+
+	mailer, err := newMailer(ctx, ncfg, rt, lookup)
+	if err != nil {
+		return err
+	}
+	dispatcher := &events.Dispatcher{Pool: pool, Routers: []events.Router{notify.Router{}}, Logger: rt.Logger}
+	if ncfg.EventBusARN != "" {
+		c, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(ncfg.AWSRegion))
+		if err != nil {
+			return fmt.Errorf("load AWS configuration: %w", err)
+		}
+		dispatcher.Publisher = events.EventBridge{Client: eventbridge.NewFromConfig(c), BusARN: ncfg.EventBusARN}
+	}
+	deliverer := &notify.Deliverer{Pool: pool, Mailer: mailer, Logger: rt.Logger, PublicURL: ncfg.PublicURL,
+		HTTP: notify.NewHTTPClient(), Policy: notifyPolicy(ncfg, rt.Base.Environment)}
+	handlers[events.DispatchKind] = dispatcher.Handle
+	handlers[notify.DeliverKind] = deliverer.Handle
+	handlers[cleanupKind] = func(ctx context.Context, _ jobs.Job) error {
+		tenant, err := tenancy.FromContext(ctx)
+		if err != nil {
+			return jobs.Permanent(err)
+		}
+		n, err := identity.Cleanup(ctx, pool, tenant)
+		if err != nil {
+			return err
+		}
+		var pruned int64
+		if err := db.InTenant(ctx, pool, tenant, func(q *dbgen.Queries) error {
+			pruned, err = q.PruneOutboxEvents(ctx, outboxRetentionDays)
+			return err
+		}); err != nil {
+			return err
+		}
+		if n+pruned > 0 {
+			rt.Logger.InfoContext(ctx, "maintenance cleanup", slog.Int64("rows", n), slog.Int64("outbox_events", pruned))
+		}
 		return nil
 	}
+	// Events enqueue their dispatch job when they are emitted; the sweep
+	// catches events emitted while a dispatch job was already running.
+	go schedule(ctx, rt.Logger, pool, events.DispatchKind, "dispatch", ncfg.DispatchInterval)
+	go schedule(ctx, rt.Logger, pool, cleanupKind, "cleanup", time.Hour)
 
 	owner, _ := os.Hostname()
 	if id := os.Getenv("ECS_CONTAINER_METADATA_URI_V4"); id != "" {
@@ -150,23 +209,57 @@ func openArchive(uri string, env config.Environment, loadAWS func() (aws.Config,
 	return blob.NewS3(s3.NewFromConfig(c), loc)
 }
 
-// scheduleAuditExports enqueues one audit.export job per tenant every
-// interval. The dedupe key keeps at most one pending export per tenant, so
-// several workers do not pile up jobs.
-func scheduleAuditExports(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool, interval time.Duration) {
+func notifyPolicy(n config.Notify, env config.Environment) notify.Policy {
+	return notify.Policy{WebhookHosts: n.WebhookHosts, AllowHTTP: env == config.EnvLocal, EmailEnabled: n.EmailTransport != "none"}
+}
+
+func newMailer(ctx context.Context, n config.Notify, rt *app.Runtime, lookup config.LookupFunc) (notify.Mailer, error) {
+	switch n.EmailTransport {
+	case "ses":
+		c, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(n.AWSRegion))
+		if err != nil {
+			return nil, fmt.Errorf("load AWS configuration: %w", err)
+		}
+		return notify.SESMailer{Client: sesv2.NewFromConfig(c), From: n.EmailFrom, ConfigurationSet: n.SESConfigurationSet}, nil
+	case "smtp":
+		m := notify.SMTPMailer{Addr: n.SMTPAddr, From: n.EmailFrom, Username: n.SMTPUsername}
+		if n.SMTPPasswordRef != "" {
+			res := &secretref.Resolver{Lookup: lookup}
+			if strings.HasPrefix(n.SMTPPasswordRef, "aws-sm:") {
+				c, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(n.AWSRegion))
+				if err != nil {
+					return nil, fmt.Errorf("load AWS configuration: %w", err)
+				}
+				res.Secrets = secretsmanager.NewFromConfig(c)
+			}
+			ref := n.SMTPPasswordRef
+			m.Password = func(ctx context.Context) (string, error) { return res.Resolve(ctx, ref) }
+		}
+		return m, nil
+	case "log":
+		return notify.LogMailer{Logger: rt.Logger}, nil
+	default:
+		return nil, nil
+	}
+}
+
+// schedule enqueues one job of kind per tenant every interval. The dedupe key
+// keeps at most one pending job per tenant, so several workers do not pile
+// up jobs.
+func schedule(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool, kind, dedupe string, interval time.Duration) {
 	enqueue := func() {
 		tenants, err := dbgen.New(pool).ListActiveTenantIDs(ctx)
 		if err != nil {
-			logger.WarnContext(ctx, "list tenants for audit export failed", slog.Any("error", err))
+			logger.WarnContext(ctx, "list tenants for scheduled jobs failed", slog.String("kind", kind), slog.Any("error", err))
 			return
 		}
 		for _, t := range tenants {
 			err := db.InTenant(ctx, pool, tenancy.ID(t), func(q *dbgen.Queries) error {
-				_, _, err := jobs.Enqueue(ctx, q, auditExportKind, map[string]string{}, jobs.Options{MaxAttempts: 10, DedupeKey: "audit-export"})
+				_, _, err := jobs.Enqueue(ctx, q, kind, map[string]string{}, jobs.Options{MaxAttempts: 10, DedupeKey: dedupe})
 				return err
 			})
 			if err != nil && !strings.Contains(err.Error(), "context canceled") {
-				logger.WarnContext(ctx, "enqueue audit export failed", slog.String("tenant_id", t), slog.Any("error", err))
+				logger.WarnContext(ctx, "enqueue scheduled job failed", slog.String("kind", kind), slog.String("tenant_id", t), slog.Any("error", err))
 			}
 		}
 	}

@@ -45,11 +45,11 @@ const overview = {
   ],
 }
 
-function route(handlers: Record<string, () => Response>) {
-  const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>((input) => {
+function route(handlers: Record<string, (init?: RequestInit) => Response>) {
+  const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>((input, init) => {
     const url = String(input)
     const key = Object.keys(handlers).find((k) => url.startsWith(k))
-    return Promise.resolve(key ? (handlers[key] as () => Response)() : new Response('not found', { status: 404 }))
+    return Promise.resolve(key ? (handlers[key] as (init?: RequestInit) => Response)(init) : new Response('not found', { status: 404 }))
   })
   vi.stubGlobal('fetch', fetchMock)
   return fetchMock
@@ -156,5 +156,82 @@ describe('App', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Kiểm chuỗi hash' }))
     expect(await screen.findByText('Chuỗi hợp lệ (12)')).toBeDefined()
+  })
+
+  it('imports a budget file and lists the rows that do not match the template', async () => {
+    window.location.hash = '#/budgets'
+    const analyst = { subject: 'u1', user_id: 'u1', tenant_id: 'demo', permissions: ['authenticated', 'cost:read', 'budgets:read', 'budgets:import'] }
+    const fetchMock = route({
+      '/api/v1/version': () => json({ version: '0.4.0', commit: 'abc', go_version: 'go1.27.5' }),
+      '/api/v1/me': () => json(analyst),
+      '/api/v1/budgets/status': () =>
+        json({
+          month: '2027-03',
+          version: { version_id: 'v1', version_no: 1, name: 'FY27', metric: 'billed_cost', currency: 'USD', status: 'approved', source_filename: 'a.xlsx', source_sha256: 'x', line_count: 1, total_amount: '1000', created_by: 'u9', created_at: '2027-03-01T00:00:00Z' },
+          lines: [{ line_no: 1, dimension: '', value: '', month: '2027-03', amount: '1000', thresholds: [80, 100], actual: '1200', percent: '120' }],
+        }),
+      '/api/v1/budgets/versions': (init?: RequestInit) =>
+        init?.method === 'POST'
+          ? json({ type: 'about:blank', title: 'Unprocessable Entity', status: 422, code: 'invalid_file', errors: [{ row: 3, column: 'amount', message: 'is not a number' }] }, 422)
+          : json({ versions: [{ version_id: 'v2', version_no: 2, name: 'draft', metric: 'billed_cost', currency: 'USD', status: 'draft', source_filename: 'b.xlsx', source_sha256: 'x', line_count: 2, total_amount: '5', created_by: 'u1', created_at: '2027-03-02T00:00:00Z' }] }),
+    })
+    render(<App />)
+    expect(await screen.findByText('120.0%')).toBeDefined()
+    expect(screen.getByRole('button', { name: 'Gửi duyệt' })).toBeDefined()
+    fireEvent.change(screen.getByLabelText('Tên phiên bản'), { target: { value: 'FY28' } })
+    fireEvent.change(screen.getByLabelText('File .xlsx'), { target: { files: [new File(['x'], 'plan.xlsx')] } })
+    const form = screen.getByRole('button', { name: 'Import phiên bản mới' }).closest('form')
+    fireEvent.submit(form as HTMLFormElement)
+    expect(await screen.findByText('is not a number')).toBeDefined()
+    const call = fetchMock.mock.calls.find((c) => c[1]?.method === 'POST')
+    expect(call?.[1]?.body).toBeInstanceOf(FormData)
+    expect((call?.[1]?.headers as Record<string, string>)['Content-Type']).toBeUndefined()
+  })
+
+  it('lists anomalies and acknowledges one', async () => {
+    window.location.hash = '#/anomalies'
+    const analyst = { subject: 'u1', user_id: 'u1', tenant_id: 'demo', permissions: ['authenticated', 'cost:read', 'anomalies:read', 'anomalies:manage'] }
+    const fetchMock = route({
+      '/api/v1/version': () => json({ version: '0.4.0', commit: 'abc', go_version: 'go1.27.5' }),
+      '/api/v1/me': () => json(analyst),
+      '/api/v1/anomalies/rules': () => json({ rules: [], defaults: true, dimensions: [] }),
+      '/api/v1/anomalies/a1/status': () => json({}),
+      '/api/v1/anomalies': () =>
+        json({
+          anomalies: [{ anomaly_id: 'a1', source: 'rule', source_key: 'service', dimension: 'service', value: 'Amazon EC2', usage_date: '2027-03-15', currency: 'USD', metric: 'billed_cost', expected: '100', actual: '1500', impact: '1400', impact_percent: '1400', severity: 'critical', contributors: [{ dimension: 'usage_type', value: 'BoxUsage', impact: '1360' }], status: 'open', first_detected_at: '2027-03-16T00:00:00Z', last_detected_at: '2027-03-16T00:00:00Z' }],
+        }),
+    })
+    render(<App />)
+    expect(await screen.findByText(/service = Amazon EC2/)).toBeDefined()
+    expect(screen.getByText('BoxUsage +1360.00')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi nhận' }))
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/a1/status'))
+      expect(JSON.parse(String(call?.[1]?.body))).toEqual({ status: 'acknowledged', note: '' })
+    })
+  })
+
+  it('signs in with break-glass credentials', async () => {
+    window.location.hash = '#/breakglass'
+    let signedIn = false
+    const fetchMock = route({
+      '/api/v1/version': () => json({ version: '0.4.0', commit: 'abc', go_version: 'go1.27.5' }),
+      '/api/v1/me': () => (signedIn ? json(me) : json({ type: 'about:blank', title: 'Unauthorized', status: 401, code: 'unauthenticated' }, 401)),
+      '/api/v1/auth/breakglass': () => {
+        signedIn = true
+        return new Response(null, { status: 204 })
+      },
+      '/api/v1/cost/overview': () => json({ type: 'about:blank', title: 'Not Found', status: 404, code: 'no_data' }, 404),
+      '/api/v1/ingest/runs': () => json({ runs: [] }),
+    })
+    render(<App />)
+    fireEvent.change(await screen.findByLabelText('E-mail'), { target: { value: 'ops@example.com' } })
+    fireEvent.change(screen.getByLabelText('Mật khẩu'), { target: { value: 'secret' } })
+    fireEvent.change(screen.getByLabelText('Mã TOTP 6 số'), { target: { value: '123456' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }))
+    await waitFor(() => expect(window.location.hash).toBe('#/'))
+    const call = fetchMock.mock.calls.find((c) => String(c[0]) === '/api/v1/auth/breakglass')
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ email: 'ops@example.com', password: 'secret', code: '123456' })
+    expect((call?.[1]?.headers as Record<string, string>)['X-CT-Request']).toBe('1')
   })
 })

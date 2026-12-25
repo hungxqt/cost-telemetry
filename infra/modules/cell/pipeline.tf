@@ -1,12 +1,13 @@
 # ---------------------------------------------------------------- Pipeline
 #
 # Step Functions runs one ingest ECS task per step (ADR-0003). Logic lives in
-# Go; the state machine only orders steps, retries and times out. Any failure
+# Go; the state machine only orders steps, retries and times out. "analyze"
+# evaluates anomalies and budget thresholds and emits their events. Any failure
 # runs "ingest fail", which marks the run failed and releases the tenant lease.
 # EventBridge Scheduler starts a run per scheduled tenant.
 
 locals {
-  pipeline_steps = ["collect", "transform", "mart", "reconcile"]
+  pipeline_steps = ["collect", "transform", "mart", "reconcile", "analyze"]
 
   run_task = {
     Cluster        = aws_ecs_cluster.this.arn
