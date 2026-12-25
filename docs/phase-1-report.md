@@ -2,6 +2,8 @@
 
 Ngày: 2026-12-25. Phạm vi theo `docs/roadmap.md`, Giai đoạn 1.
 
+**Trạng thái: hoàn thành** theo quyết định của chủ sản phẩm ngày 2026-12-25. Hai tiêu chí cần AWS và dữ liệu thật (mục 1) không chặn Giai đoạn 2; chúng trở thành bước nghiệm thu khi dựng cell `dev` đầu tiên.
+
 ## 1. Tóm tắt
 
 Lát cắt dữ liệu đầu tiên đã chạy được từ đầu đến cuối ở local:
@@ -10,12 +12,12 @@ Lát cắt dữ liệu đầu tiên đã chạy được từ đầu đến cu�
 
 Hạ tầng AWS của cell (mạng, RDS, ECS, ALB, Step Functions, Scheduler) đã viết bằng Terraform và được kiểm bằng `terraform test` với provider giả. **Chưa dựng trên AWS** vì chưa có account (D7) và theo yêu cầu không tạo tài nguyên tốn phí.
 
-Hai tiêu chí hoàn thành của Giai đoạn 1 cần AWS và dữ liệu thật, nên **chưa đạt**:
+Hai tiêu chí của Giai đoạn 1 cần AWS và dữ liệu thật. Chúng chưa được đo và được chuyển thành nghiệm thu của cell `dev` đầu tiên:
 
 | Tiêu chí | Trạng thái |
 |---|---|
-| Một tenant thật thấy 13 tháng chi phí, lệch Cost Explorer ≤ 0,5% mỗi tháng | Code đối soát đã có và đã test với Cost Explorer giả. Cần một export thật và role của khách để đo |
-| Dedicated Cell `dev` dựng lại được từ đầu bằng pipeline | Terraform và workflow `deploy` đã có. Cần account `dev`, chứng chỉ ACM và các biến GitHub environment |
+| Một tenant thật thấy 13 tháng chi phí, lệch Cost Explorer ≤ 0,5% mỗi tháng | Code đối soát đã có và đã test với Cost Explorer giả. Đo khi có export thật và role của khách |
+| Dedicated Cell `dev` dựng lại được từ đầu bằng pipeline | Terraform và workflow `deploy` đã có. Kiểm khi có account `dev`, chứng chỉ ACM và các biến GitHub environment |
 
 ## 2. Đã làm
 
