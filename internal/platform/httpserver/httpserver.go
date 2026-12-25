@@ -10,7 +10,7 @@ import (
 	"net"
 	"net/http"
 
-	"costtelemetry/internal/platform/config"
+	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 )
 
 // Run listens on cfg.Addr and serves h until ctx is cancelled.

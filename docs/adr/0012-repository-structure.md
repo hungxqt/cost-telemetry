@@ -11,7 +11,7 @@
 ## Quyết định
 
 ```text
-go.mod, go.sum            một Go module: costtelemetry
+go.mod, go.sum            một Go module: github.com/hungxqt/cost-telemetry
 cmd/<entrypoint>/         api, worker, ingest, agent, migrate: chỉ wiring, không có nghiệp vụ
 internal/
   platform/               nền tảng dùng chung: app, buildinfo, config, logging, telemetry, httpserver, money

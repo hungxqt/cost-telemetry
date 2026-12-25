@@ -23,7 +23,7 @@ Phần lớn tải là chờ I/O (Bedrock, API AWS, PostgreSQL). Phép biến đ
 1. **Go là ngôn ngữ duy nhất cho mọi thành phần backend**: API, business logic, xác thực và phân quyền, background worker, ingestion, data processing, AI agent, migration. Không dùng Python, Rust hay TypeScript cho backend.
 2. **Frontend** dùng React + TypeScript + Vite (ADR-0007). **Hạ tầng** dùng Terraform (ADR-0010). **Database** dùng PostgreSQL.
 3. **Modular monolith:**
-   - Một Go module (`costtelemetry`), các entrypoint `cmd/api`, `cmd/worker`, `cmd/ingest`, `cmd/agent`, `cmd/migrate`.
+   - Một Go module (`github.com/hungxqt/cost-telemetry`), các entrypoint `cmd/api`, `cmd/worker`, `cmd/ingest`, `cmd/agent`, `cmd/migrate`.
    - Các entrypoint dùng chung domain model, nghiệp vụ, cấu hình, phân quyền, truy cập DB và observability trong `internal/`.
    - Một entrypoint không mặc định trở thành một ECS service riêng. Cách đóng gói và chạy do ADR-0010 quyết định.
 4. **Nguyên tắc viết code:**

@@ -17,7 +17,7 @@ Cập nhật: 2026-12-24.
 
 | Thông tin | Dùng ở đâu | Cần trước |
 |---|---|---|
-| GitHub repository | Đã có: `hungxqt/cost-telemetry` (public). Còn phải đổi Go module path (hiện là `costtelemetry`) và điền `github_repository` cho trust policy OIDC; CODEOWNERS | Giai đoạn 1 |
+| GitHub repository | Đã có: `hungxqt/cost-telemetry` (public). Go module path đã đổi thành `github.com/hungxqt/cost-telemetry`. Còn phải điền `github_repository` cho trust policy OIDC khi dựng `ci-access`; CODEOWNERS | Giai đoạn 1 |
 | AWS account ID cho `dev`, `stg`, `prod`, và việc `dev` có chung account với `stg` hay không | `infra/stacks/*/env/*.tfvars`, `allowed_account_ids`, biến của GitHub environment | Giai đoạn 1 (dựng cell `dev`) |
 | Account và repository ECR dùng làm registry build | `release.yml` (`CT_BUILD_ROLE_ARN`, `CT_ECR_REPOSITORY`) | Bản release đầu tiên |
 | Xác nhận Region (mặc định `ap-southeast-1`) | Mọi stack, chính sách AI | Giai đoạn 1 |

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"costtelemetry/internal/platform/buildinfo"
+	"github.com/hungxqt/cost-telemetry/internal/platform/buildinfo"
 )
 
 type fakePinger struct{ err error }

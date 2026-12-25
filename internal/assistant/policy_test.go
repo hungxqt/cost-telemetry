@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"costtelemetry/internal/platform/config"
+	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 )
 
 const region = "ap-southeast-1"

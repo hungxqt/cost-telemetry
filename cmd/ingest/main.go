@@ -14,9 +14,9 @@ import (
 	"log/slog"
 	"os"
 
-	"costtelemetry/internal/db"
-	"costtelemetry/internal/platform/app"
-	"costtelemetry/internal/platform/config"
+	"github.com/hungxqt/cost-telemetry/internal/db"
+	"github.com/hungxqt/cost-telemetry/internal/platform/app"
+	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 )
 
 const usage = `usage: ingest <command>

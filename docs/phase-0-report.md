@@ -7,7 +7,7 @@ Ngày: 2026-12-25. Phạm vi: các hạng mục Giai đoạn 0 không bị chặ
 | Hạng mục | Nội dung | Vị trí |
 |---|---|---|
 | Cấu trúc repo | Monorepo theo ADR-0012 | Toàn repo |
-| Go module và skeleton | Module `costtelemetry`, 5 entrypoint: `api`, `worker`, `ingest`, `agent`, `migrate`. Mỗi entrypoint có graceful shutdown theo SIGTERM | `cmd/` |
+| Go module và skeleton | Module `github.com/hungxqt/cost-telemetry` (ban đầu là `costtelemetry`), 5 entrypoint: `api`, `worker`, `ingest`, `agent`, `migrate`. Mỗi entrypoint có graceful shutdown theo SIGTERM | `cmd/` |
 | Cấu hình | Đọc biến `CT_*` qua hàm lookup tường minh; báo mọi lỗi cùng lúc; phân biệt `local/dev/stg/prod` | `internal/platform/config` |
 | Logging | `slog` JSON hoặc text, gắn `service`, `environment`, `version`, `request_id`, `trace_id`, `span_id` | `internal/platform/logging` |
 | Observability | OpenTelemetry: mặc định chỉ propagation, OTLP/HTTP khi bật; `otelhttp` cho API | `internal/platform/telemetry`, `internal/httpapi` |
@@ -66,7 +66,7 @@ Ngày: 2026-12-25. Phạm vi: các hạng mục Giai đoạn 0 không bị chặ
 | `web/node_modules` có package Go của thư viện bên thứ ba, bị `./...` quét | Chỉ ảnh hưởng máy local | `go.mod` có `ignore ./web/node_modules` |
 | Module `cell` chưa có mạng, RDS, ECS, ALB, WAF, VPC endpoint | Chưa dựng được cell chạy ứng dụng | Giai đoạn 1 |
 | Ánh xạ sqlc `numeric` → `money.Decimal` chưa được kiểm, vì chưa có cột `numeric` | Có thể cần chỉnh khoá `db_type` | Bảng tiền đầu tiên ở Giai đoạn 1 |
-| Go module path `costtelemetry` là tạm thời | Đổi import khi có GitHub organization | `go mod edit -module` + thay import |
+| Go module path `costtelemetry` là tạm thời | Đã xử lý | Đổi thành `github.com/hungxqt/cost-telemetry` ở đầu Giai đoạn 1 |
 | Chưa có xác thực người dùng: mọi route không public đều bị từ chối | Đúng thiết kế default deny | Giai đoạn 2 (SSO) |
 | `worker` chưa có hàng đợi job; `ingest` chỉ có `check`; `agent` chỉ kiểm chính sách | Đúng phạm vi skeleton | Giai đoạn 1 và 5 |
 | Docker Desktop trên máy này không chia sẻ thư mục repo, nên lệnh bind-mount trong `Makefile` (sqlc) không chạy được ở đây | Chỉ ảnh hưởng máy local | `scripts/sqlc.ps1` dùng `docker cp`; Compose không bind-mount |

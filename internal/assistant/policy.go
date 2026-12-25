@@ -14,7 +14,7 @@ import (
 	"fmt"
 	"strings"
 
-	"costtelemetry/internal/platform/config"
+	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 )
 
 // Routing describes where Bedrock may process a request for a model identifier.

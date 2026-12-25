@@ -11,7 +11,7 @@ import (
 	"runtime/debug"
 	"time"
 
-	"costtelemetry/internal/platform/logging"
+	"github.com/hungxqt/cost-telemetry/internal/platform/logging"
 )
 
 const requestIDHeader = "X-Request-Id"

@@ -24,7 +24,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     for cmd in api worker agent ingest migrate; do \
       CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
-        -ldflags="-s -w -X costtelemetry/internal/platform/buildinfo.version=${VERSION} -X costtelemetry/internal/platform/buildinfo.commit=${COMMIT}" \
+        -ldflags="-s -w -X github.com/hungxqt/cost-telemetry/internal/platform/buildinfo.version=${VERSION} -X github.com/hungxqt/cost-telemetry/internal/platform/buildinfo.commit=${COMMIT}" \
         -o /out/$cmd ./cmd/$cmd || exit 1; \
     done
 

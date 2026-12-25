@@ -7,11 +7,11 @@ import (
 	"io"
 	"os"
 
-	"costtelemetry/internal/db"
-	"costtelemetry/internal/httpapi"
-	"costtelemetry/internal/platform/app"
-	"costtelemetry/internal/platform/config"
-	"costtelemetry/internal/platform/httpserver"
+	"github.com/hungxqt/cost-telemetry/internal/db"
+	"github.com/hungxqt/cost-telemetry/internal/httpapi"
+	"github.com/hungxqt/cost-telemetry/internal/platform/app"
+	"github.com/hungxqt/cost-telemetry/internal/platform/config"
+	"github.com/hungxqt/cost-telemetry/internal/platform/httpserver"
 )
 
 func main() {
