@@ -14,6 +14,11 @@ updates:
     groups:
       web:
         patterns: ["*"]
+    ignore:
+      # typescript-eslint and openapi-typescript do not support TypeScript 6+
+      # yet. Remove this rule when both do.
+      - dependency-name: typescript
+        versions: [">=6"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

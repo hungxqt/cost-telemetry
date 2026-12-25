@@ -59,8 +59,11 @@ Ngày: 2026-12-25. Phạm vi: các hạng mục Giai đoạn 0 không bị chặ
 
 | Vấn đề | Ảnh hưởng | Hướng xử lý |
 |---|---|---|
-| Workflow GitHub mới được kiểm bằng actionlint, chưa chạy thật. Input của một số action ở major version mới (`setup-go` v7, `golangci-lint-action` v10, `trivy-action` v0.36) chưa được kiểm khi chạy | Lần chạy CI đầu tiên có thể cần chỉnh input | Kiểm ngay khi có remote repository |
-| `release.yml` và `deploy.yml` cần GitHub environment, biến, role và registry chưa tồn tại. Bước migrate và rollout ECS trong `deploy.yml` mới là chỗ giữ chỗ | Chưa deploy được | Giai đoạn 1, sau khi có thông tin D7 |
+| Lần chạy CI đầu tiên trên GitHub: `go` lỗi vì `go 1.27` khiến `setup-go` cài 1.27.4, govulncheck báo 6 lỗ hổng stdlib | Đã sửa | `go.mod` yêu cầu `go 1.27.5` |
+| Job `denylist` lỗi vì chưa có secret `CT_DENYLIST` | CI chưa xanh | Chủ repository đặt secret bằng `gh secret set CT_DENYLIST` |
+| `release.yml` và `deploy.yml` cần GitHub environment, biến, role và registry chưa tồn tại. Bước migrate và rollout ECS trong `deploy.yml` mới là chỗ giữ chỗ. `release.yml` đang bị tắt trên GitHub để không lỗi ở mỗi lần push | Chưa deploy được | Giai đoạn 1, sau khi có thông tin D7; bật lại bằng `gh workflow enable release.yml` |
+| Dependabot đề xuất TypeScript 7, nhưng typescript-eslint và openapi-typescript chưa hỗ trợ TypeScript 6 trở lên | Không nâng được TypeScript | `dependabot.yml` bỏ qua `typescript >=6`; gỡ quy tắc khi cả hai thư viện hỗ trợ |
+| `web/node_modules` có package Go của thư viện bên thứ ba, bị `./...` quét | Chỉ ảnh hưởng máy local | `go.mod` có `ignore ./web/node_modules` |
 | Module `cell` chưa có mạng, RDS, ECS, ALB, WAF, VPC endpoint | Chưa dựng được cell chạy ứng dụng | Giai đoạn 1 |
 | Ánh xạ sqlc `numeric` → `money.Decimal` chưa được kiểm, vì chưa có cột `numeric` | Có thể cần chỉnh khoá `db_type` | Bảng tiền đầu tiên ở Giai đoạn 1 |
 | Go module path `costtelemetry` là tạm thời | Đổi import khi có GitHub organization | `go mod edit -module` + thay import |
