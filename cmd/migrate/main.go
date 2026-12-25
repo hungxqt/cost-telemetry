@@ -33,6 +33,8 @@ commands:
   verify                               verify tenant isolation invariants only
   down-to -version N -confirm          roll back to version N (refused in stg and prod)
   bootstrap-tenant -id ID -name NAME   create or rename a tenant (idempotent)
+  bootstrap-roles                      create ct_owner, ct_app_rw and ct_app with the RDS master
+                                       user (CT_BOOTSTRAP_DATABASE_*); run once per cell
 `
 
 func main() {
@@ -49,7 +51,7 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 	}
 	cmd, cmdArgs := args[0], args[1:]
 	switch cmd {
-	case "up", "status", "verify", "down-to", "bootstrap-tenant":
+	case "up", "status", "verify", "down-to", "bootstrap-tenant", "bootstrap-roles":
 	default:
 		_, _ = fmt.Fprint(errOut, usage)
 		return fmt.Errorf("unknown command %q", cmd)
@@ -64,7 +66,11 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 	}
 	defer rt.Close(ctx)
 
-	dbCfg, err := config.LoadDatabase(lookup, "CT_MIGRATION_DATABASE")
+	prefix := "CT_MIGRATION_DATABASE"
+	if cmd == "bootstrap-roles" {
+		prefix = "CT_BOOTSTRAP_DATABASE"
+	}
+	dbCfg, err := config.LoadDatabase(lookup, prefix)
 	if err != nil {
 		return fmt.Errorf("load database configuration: %w", err)
 	}
@@ -87,6 +93,13 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 		return nil
 	case "down-to":
 		return downTo(ctx, rt, pool, cmdArgs, errOut)
+	case "bootstrap-roles":
+		iam, err := db.BootstrapRoles(ctx, pool)
+		if err != nil {
+			return err
+		}
+		rt.Logger.InfoContext(ctx, "database roles ready", slog.Bool("iam_authentication", iam))
+		return nil
 	default:
 		return bootstrapTenant(ctx, rt, pool, cmdArgs, errOut)
 	}

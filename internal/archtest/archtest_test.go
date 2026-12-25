@@ -18,7 +18,9 @@ import (
 
 // floatAllowed lists package directories that may use float32/float64, each
 // with the reason. Financial values must use money.Decimal (ADR-0011).
-var floatAllowed = map[string]string{}
+var floatAllowed = map[string]string{
+	"internal/devdata": "writes synthetic CUR 2.0 files, whose cost columns are IEEE doubles like the source",
+}
 
 // importRules restricts where an import path may be used. A key ending in
 // "/..." also matches every sub-package; other keys match exactly.
@@ -29,6 +31,12 @@ var importRules = map[string][]string{
 	"github.com/duckdb/duckdb-go/...": {"internal/transform"},
 	// Bedrock is called only by the assistant module, which enforces the residency policy (ADR-0006).
 	"github.com/aws/aws-sdk-go-v2/service/bedrockruntime/...": {"internal/assistant"},
+	// The pipeline links DuckDB; only the ingest and worker entrypoints use it.
+	// The API reaches runs through internal/ingestctl.
+	"github.com/hungxqt/cost-telemetry/internal/pipeline":  {"cmd/ingest", "cmd/worker"},
+	"github.com/hungxqt/cost-telemetry/internal/transform": {"cmd/ingest", "internal/pipeline"},
+	// Synthetic data is for development commands and tests, never for serving.
+	"github.com/hungxqt/cost-telemetry/internal/devdata": {"cmd/ingest"},
 	// The standard log package bypasses structured logging; use log/slog.
 	"log": {},
 }

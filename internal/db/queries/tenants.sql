@@ -12,3 +12,7 @@ ON CONFLICT (tenant_id) DO UPDATE
     SET display_name = EXCLUDED.display_name,
         updated_at   = now()
 RETURNING tenant_id, display_name, status, created_at, updated_at;
+
+-- name: ListActiveTenantIDs :many
+-- ListActiveTenantIDs is used by background workers, which serve every tenant of the cell.
+SELECT tenant_id FROM ct.tenants WHERE status = 'active' ORDER BY tenant_id;

@@ -40,3 +40,13 @@
 | Số nguyên theo đơn vị nhỏ nhất (micro-cent) | Không đủ chỗ cho 10 chữ số thập phân cộng giá trị lớn trong `int64`; khó với tỷ giá |
 | `cockroachdb/apd` | Chặt chẽ nhưng API nặng hơn; `shopspring/decimal` bọc trong một package nhỏ là đủ |
 | `govalues/decimal` | Giới hạn 19 chữ số có nghĩa |
+
+## Chuyển double của nguồn sang decimal (Giai đoạn 1)
+
+CUR 2.0 giao cột tiền dạng IEEE double. Quy tắc duy nhất, áp dụng trong SQL của transform (`ct_dec`):
+
+1. Đổi double sang **chuỗi ngắn nhất đọc lại đúng giá trị đó** (shortest round-trip, như `strconv.FormatFloat(v, 'g', -1, 64)`), ví dụ `0.1` chứ không phải `0.1000000000000000055…`.
+2. Ép chuỗi đó sang `DECIMAL(38,10)`, làm tròn half away from zero ở chữ số thập phân thứ 10. NULL thành 0.
+3. Mọi phép cộng sau đó là decimal chính xác (DuckDB, PostgreSQL `NUMERIC(38,10)`, `money.Decimal`).
+
+Golden test `internal/transform` tính lại tổng billed, effective và list bằng `money.Decimal` từ dữ liệu nguồn theo đúng quy tắc này và so bằng (không dung sai) với tổng do DuckDB ghi ra. Cost Explorer trả số dạng chuỗi decimal và được đọc thẳng bằng `money.Parse`. SPA định dạng số tiền từ chuỗi, không qua `Number`.

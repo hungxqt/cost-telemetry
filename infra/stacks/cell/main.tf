@@ -53,6 +53,35 @@ variable "allow_destroy" {
   default = false
 }
 
+variable "certificate_arn" {
+  description = "ACM certificate of the cell's HTTPS listener."
+  type        = string
+}
+
+variable "backend_image" {
+  description = "Backend image pinned by digest; set by the deploy workflow."
+  type        = string
+}
+
+variable "ingest_image" {
+  description = "Ingest image pinned by digest; set by the deploy workflow."
+  type        = string
+}
+
+variable "runtime" {
+  description = "Optional runtime settings passed to the cell module: vpc_cidr, az_count, egress, alb_internet_facing, allowed_ingress_cidrs, db_instance_class, scheduled_tenants."
+  type = object({
+    vpc_cidr              = optional(string, "10.40.0.0/16")
+    az_count              = optional(number, 2)
+    egress                = optional(string, "nat")
+    alb_internet_facing   = optional(bool, false)
+    allowed_ingress_cidrs = optional(list(string), [])
+    db_instance_class     = optional(string, "db.t4g.medium")
+    scheduled_tenants     = optional(list(string), [])
+  })
+  default = {}
+}
+
 variable "tags" {
   description = "Extra tags, for example Owner and CostCenter."
   type        = map(string)
@@ -81,14 +110,33 @@ module "cell" {
   deployment_model     = var.deployment_model
   audit_retention_days = var.audit_retention_days
   allow_destroy        = var.allow_destroy
+
+  certificate_arn       = var.certificate_arn
+  backend_image         = var.backend_image
+  ingest_image          = var.ingest_image
+  vpc_cidr              = var.runtime.vpc_cidr
+  az_count              = var.runtime.az_count
+  egress                = var.runtime.egress
+  alb_internet_facing   = var.runtime.alb_internet_facing
+  allowed_ingress_cidrs = var.runtime.allowed_ingress_cidrs
+  db_instance_class     = var.runtime.db_instance_class
+  scheduled_tenants     = var.runtime.scheduled_tenants
 }
 
 output "cell" {
   value = {
-    name               = module.cell.name
-    lake_bucket        = module.cell.lake_bucket
-    audit_bucket       = module.cell.audit_bucket
-    ecr_repository_url = module.cell.ecr_repository_url
-    log_group_name     = module.cell.log_group_name
+    name                       = module.cell.name
+    lake_bucket                = module.cell.lake_bucket
+    audit_bucket               = module.cell.audit_bucket
+    ecr_repository_url         = module.cell.ecr_repository_url
+    ingest_repository_url      = module.cell.ingest_repository_url
+    log_group_name             = module.cell.log_group_name
+    cluster_name               = module.cell.cluster_name
+    task_definition_arns       = module.cell.task_definition_arns
+    private_subnet_ids         = module.cell.private_subnet_ids
+    task_security_group_id     = module.cell.task_security_group_id
+    alb_dns_name               = module.cell.alb_dns_name
+    pipeline_state_machine_arn = module.cell.pipeline_state_machine_arn
+    ingest_task_role_arn       = module.cell.ingest_task_role_arn
   }
 }

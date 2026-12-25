@@ -36,9 +36,9 @@ Cập nhật: 2026-12-24.
 | D5 | Quy mô 12 tháng: số cell, account mỗi tenant, dung lượng CUR và Flow Logs mỗi tháng | — | Cần số liệu để định cỡ DB, task ingest và mô hình giá | Giai đoạn 1 (định cỡ) |
 | D8 | IdP | Amazon Cognito (liên kết OIDC/SAML) · OIDC/SAML trực tiếp trong Go | OIDC trực tiếp (`go-oidc`) nếu khách đầu tiên có IdP OIDC; Cognito khi cần MFA cho tài khoản cục bộ hoặc nhiều IdP | Giai đoạn 2 |
 | D10 | Phạm vi MVP | Xem §4 | Xem §4 | Giai đoạn 1 |
-| D11 | Cách chạy DuckDB | Nhúng trong `cmd/ingest` (CGO) · SQL trên PostgreSQL | **Nhúng trong `cmd/ingest`.** [Spike](spikes/duckdb-transform.md) cho kết quả giống hệt nhau, nhanh hơn 2,5–17 lần, không cần staging trong RDS. Chờ xác nhận | `internal/transform` (Giai đoạn 1) |
+| D11 | Cách chạy DuckDB | Nhúng trong `cmd/ingest` (CGO) · SQL trên PostgreSQL | **Đã áp dụng: nhúng trong `cmd/ingest`** ([spike](spikes/duckdb-transform.md), ADR-0004) | — |
 | D12 | Sinh PDF | `maroto/v2` · HTML → PDF bằng Chromium headless · bỏ PDF, chỉ Excel | Prototype ở Giai đoạn 3 | Giai đoạn 6 |
-| D13 | Sinh interface server Go từ OpenAPI (`oapi-codegen`) | Có · không (contract test như hiện tại) | Quyết định khi có endpoint nghiệp vụ đầu tiên | Giai đoạn 1 |
+| D13 | Sinh interface server Go từ OpenAPI (`oapi-codegen`) | Có · không (contract test như hiện tại) | **Tạm giữ contract test** (Giai đoạn 1 có 7 endpoint nghiệp vụ). Xem lại khi số endpoint tăng đáng kể | Không chặn |
 
 ## 4. Phân tích D10 và các NFR có dấu (*)
 

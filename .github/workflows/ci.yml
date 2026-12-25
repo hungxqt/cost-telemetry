@@ -57,9 +57,11 @@ jobs:
         run: go test -race -count=1 ./...
       - name: Build without CGO
         run: |
-          for cmd in api worker agent ingest migrate; do
+          for cmd in api worker agent migrate; do
             CGO_ENABLED=0 go build -trimpath -o "bin/$cmd" "./cmd/$cmd"
           done
+      - name: Build ingest with CGO (DuckDB)
+        run: CGO_ENABLED=1 go build -trimpath -o bin/ingest ./cmd/ingest
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
@@ -73,8 +75,21 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Integration tests
-        run: go test -race -count=1 -tags=integration ./internal/db/...
+      - name: Integration tests (PostgreSQL, DuckDB)
+        run: go test -race -count=1 -tags=integration ./...
+
+  transform-arm64:
+    name: transform (linux/arm64)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: DuckDB transformation tests on Graviton-class CPUs
+        run: CGO_ENABLED=1 go test -race -count=1 ./internal/transform/... ./internal/cost/... ./internal/devdata/...
 
   sqlc:
     name: sqlc
@@ -140,8 +155,12 @@ jobs:
           done
 
   container:
-    name: container image
+    name: container image (${{ matrix.image }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [backend, ingest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -151,7 +170,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: build/docker/backend.Dockerfile
+          file: build/docker/${{ matrix.image }}.Dockerfile
           platforms: linux/amd64,linux/arm64
           push: false
           build-args: |

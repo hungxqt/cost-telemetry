@@ -34,3 +34,12 @@
 | Mỗi instance API tải lake về và truy vấn cục bộ | RAM và đĩa tăng theo tenant × instance; khó scale; cần CGO trong API |
 | Mọi truy vấn qua Athena | Độ trễ tính bằng giây; chi phí theo lượng dữ liệu quét |
 | Kho OLAP riêng (Redshift, ClickHouse) | Thêm thành phần lớn và chi phí cố định cho mỗi cell |
+
+## Ghi chú triển khai (Giai đoạn 1)
+
+- **Khoá và cách thay mart:** mart `ct.mart_cost_daily` có `run_id` để truy vết, nhưng được thay theo **(source, billing period)** trong một transaction (xoá kỳ cũ, chèn kỳ mới, cập nhật watermark của nguồn). Người đọc luôn thấy hoặc kỳ cũ hoặc kỳ mới, không có trạng thái lẫn. Cách này cho phép lượt chạy chỉ xử lý các kỳ thay đổi, thay vì dựng lại 13 tháng mỗi lần.
+- **Chưa phân vùng:** bảng chưa phân vùng theo tháng; có index `(tenant_id, usage_date)` và `(tenant_id, source_id, billing_period)`. Phân vùng được thêm khi đo trên dữ liệu thật thấy cần (rủi ro "mart chậm" ở roadmap).
+- **Chiều tag:** chỉ các tag key cấu hình ở tenant setting `cost.allocation_tag_keys` được đưa vào cột `allocation_tags jsonb`.
+- **Semantic layer v1:** `internal/semantic` định nghĩa 3 metric (`billed_cost`, `effective_cost`, `list_cost`) và 9 chiều cột, cộng chiều `tag:<key>`. Mọi tên đều tra trong bảng cố định; giá trị lọc và tag key đi dưới dạng tham số SQL.
+- **ETag:** GET overview, catalog và dimension values có ETag mạnh và trả `304` khi khớp `If-None-Match`.
+- **COPY và RLS:** PostgreSQL không cho `COPY FROM` vào bảng có RLS, nên loader chép vào bảng tạm rồi `INSERT ... SELECT` qua policy.

@@ -9,16 +9,35 @@ sql:
         out: internal/db/dbgen
         sql_package: pgx/v5
         emit_empty_slices: true
+        emit_pointers_for_null_types: true
         overrides:
           # Financial values are exact decimals, never float64 (ADR-0011).
           - db_type: pg_catalog.numeric
             go_type:
               import: github.com/hungxqt/cost-telemetry/internal/platform/money
               type: Decimal
+          - db_type: pg_catalog.numeric
+            nullable: true
+            go_type:
+              import: github.com/hungxqt/cost-telemetry/internal/platform/money
+              type: Decimal
+              pointer: true
+          - db_type: date
+            go_type:
+              import: time
+              type: Time
+          - db_type: uuid
+            go_type: string
           - db_type: timestamptz
             go_type:
               import: time
               type: Time
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              import: time
+              type: Time
+              pointer: true
           - db_type: jsonb
             go_type:
               import: encoding/json

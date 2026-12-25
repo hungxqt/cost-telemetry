@@ -75,3 +75,13 @@
 
 - Chi phí cố định của mỗi cell tăng (WAF, KMS, endpoint, Multi-AZ). Phần này phải được tính vào mô hình giá.
 - Ngoại lệ ở `dev` phải khai báo tường minh. IaC test fail nếu `stg` hoặc `prod` có ngoại lệ.
+
+## Bổ sung ở Giai đoạn 1
+
+- **Không có mật khẩu ứng dụng cho DB:** `ct_owner` và `ct_app` dùng IAM database authentication (`CT_*_DATABASE_IAM_AUTH=true`, token mới cho mỗi kết nối). Mật khẩu master do RDS quản lý trong Secrets Manager và chỉ task `bootstrap` đọc được.
+- **TLS tới DB:** `rds.force_ssl=1` và `sslmode=require`. Kiểm chứng chỉ (`verify-full` với CA bundle của RDS trong image) để sang Giai đoạn 2.
+- **ECS:** ECS Exec tắt; root filesystem chỉ đọc; image ghim theo digest (biến Terraform có validation); mỗi service có task role riêng và quyền tối thiểu.
+- **Quyền của task ingest:** đọc/ghi `tenants/*` trong lake bucket, assume **chỉ** các role khách có prefix `ct-cost-read*`; role khách chỉ trust đúng role ingest của cell kèm ExternalId; bucket của export phải thuộc account của role khách (`ExpectedBucketOwner`).
+- **Mạng:** subnet DB không có route ra ngoài; ALB internal mặc định, chỉ HTTPS (TLS 1.3 policy); VPC Flow Logs vào log group mã hoá KMS; `egress = "none"` không có Internet gateway cho task, chỉ VPC endpoint.
+- **API:** chế độ `CT_AUTH_MODE=local` (một principal cố định để phát triển) bị cấu hình từ chối ngoài `CT_ENVIRONMENT=local`. Mặc định `none` từ chối mọi route không public.
+- **Còn thiếu (Giai đoạn 2):** WAF, access log của ALB, CloudFront cho SPA, SSO, kiểm chứng chỉ DB.

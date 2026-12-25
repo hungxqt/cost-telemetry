@@ -29,6 +29,31 @@ func (q *Queries) GetTenant(ctx context.Context, tenantID string) (CtTenant, err
 	return i, err
 }
 
+const listActiveTenantIDs = `-- name: ListActiveTenantIDs :many
+SELECT tenant_id FROM ct.tenants WHERE status = 'active' ORDER BY tenant_id
+`
+
+// ListActiveTenantIDs is used by background workers, which serve every tenant of the cell.
+func (q *Queries) ListActiveTenantIDs(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listActiveTenantIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var tenant_id string
+		if err := rows.Scan(&tenant_id); err != nil {
+			return nil, err
+		}
+		items = append(items, tenant_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertTenant = `-- name: UpsertTenant :one
 INSERT INTO ct.tenants (tenant_id, display_name)
 VALUES ($1, $2)

@@ -1,6 +1,6 @@
 # ADR-0003: Job bất đồng bộ trên PostgreSQL; điều phối pipeline bằng Step Functions
 
-- Trạng thái: Đề xuất
+- Trạng thái: Chấp nhận (2026-12-25)
 - Ngày: 2026-12-24
 
 ## Bối cảnh
@@ -46,3 +46,13 @@ Bản đề xuất trước dùng SQS cho job. Sau khi chốt D2, bản này chu
 | Background task trong process API | Chiếm tài nguyên API, mất việc khi deploy, không retry |
 | SQS + DLQ | Thêm một dịch vụ và một endpoint cho mỗi cell; enqueue không cùng transaction với nghiệp vụ. Giữ làm phương án khi lưu lượng lớn |
 | Điều phối bằng code tự viết, không dùng Step Functions | Phải tự lo retry, timeout và lịch sử chạy của từng bước ECS |
+
+## Ghi chú triển khai (Giai đoạn 1)
+
+- `internal/jobs`: `Enqueue` chạy trong transaction nghiệp vụ của caller; `Runner` nhận job **theo từng tenant** trong `db.InTenant`, vì RLS không cho đọc job khi chưa có tenant. Một cell có ít tenant nên chi phí là một câu claim mỗi tenant mỗi lần poll. Pooled Cell với nhiều tenant cần xem lại (ví dụ một bảng chỉ mục không chứa payload).
+- Lease được gia hạn mỗi một phần ba thời hạn; job hết lease được nhận lại; lần thử cuối hết lease thì chuyển `dead`. Retry backoff 10 s, 20 s, 40 s… tối đa 1 giờ. `jobs.Permanent` đánh dấu lỗi không nên thử lại.
+- `dedupe_key` giữ tối đa một job đang chờ cho mỗi (kind, key); yêu cầu "lấy dữ liệu mới" dùng key `pipeline`.
+- Job duy nhất của Giai đoạn 1 là `ingest.start`: worker gọi `StartExecution` của state machine; local thì `ingest work` chạy cả pipeline trong một process.
+- Khoá "không chạy chồng" là lease tên `pipeline` trong `ct.tenant_leases`, giữ bởi run ID.
+- State machine (`infra/modules/cell/pipeline.tf`): Collect → Transform → Mart → Reconcile, mỗi bước là một ECS task `ingest <bước>`; mọi lỗi đi vào `MarkFailed` (`ingest fail`) để đánh dấu run thất bại và trả lease.
+- Outbox và EventBridge chưa làm; thuộc Giai đoạn 3 (thông báo).

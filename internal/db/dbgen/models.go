@@ -7,7 +7,102 @@ package dbgen
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/hungxqt/cost-telemetry/internal/platform/money"
 )
+
+type CtCostReconciliation struct {
+	TenantID        string
+	SourceID        string
+	BillingPeriod   time.Time
+	Currency        string
+	Reference       string
+	ReferenceAmount money.Decimal
+	MartAmount      money.Decimal
+	Difference      money.Decimal
+	DifferenceRatio *money.Decimal
+	WithinTolerance bool
+	RunID           string
+	CheckedAt       time.Time
+}
+
+// Cost data sources (Data Exports CUR 2.0) of a tenant.
+type CtDataSource struct {
+	TenantID     string
+	SourceID     string
+	Kind         string
+	DisplayName  string
+	ExportUri    string
+	RoleArn      *string
+	ExternalID   string
+	BucketRegion *string
+	Enabled      bool
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+type CtIngestRun struct {
+	TenantID   string
+	RunID      string
+	Trigger    string
+	Status     string
+	Step       string
+	State      json.RawMessage
+	Error      *string
+	StartedAt  time.Time
+	UpdatedAt  time.Time
+	FinishedAt *time.Time
+}
+
+type CtJob struct {
+	TenantID    string
+	JobID       string
+	Kind        string
+	Payload     json.RawMessage
+	Status      string
+	Attempts    int32
+	MaxAttempts int32
+	RunAfter    time.Time
+	LeaseOwner  *string
+	LeaseUntil  *time.Time
+	DedupeKey   *string
+	LastError   *string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	FinishedAt  *time.Time
+}
+
+type CtMartCostDaily struct {
+	TenantID         string
+	SourceID         string
+	BillingPeriod    time.Time
+	UsageDate        time.Time
+	BillingAccountID string
+	SubAccountID     string
+	SubAccountName   string
+	ServiceCode      string
+	ServiceName      string
+	RegionID         string
+	ChargeCategory   string
+	UsageType        string
+	AllocationTags   json.RawMessage
+	Currency         string
+	BilledCost       money.Decimal
+	EffectiveCost    money.Decimal
+	ListCost         money.Decimal
+	LineItems        int64
+	RunID            string
+}
+
+type CtSourcePartition struct {
+	TenantID      string
+	SourceID      string
+	BillingPeriod time.Time
+	ExecutionID   string
+	RowCount      int64
+	RunID         string
+	ProcessedAt   time.Time
+}
 
 // Control plane: tenant registry. Not subject to RLS; the application role can only read it.
 type CtTenant struct {
@@ -16,6 +111,13 @@ type CtTenant struct {
 	Status      string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+}
+
+type CtTenantLease struct {
+	TenantID   string
+	Name       string
+	Holder     string
+	LeaseUntil time.Time
 }
 
 // Tenant-scoped feature and configuration values.

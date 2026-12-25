@@ -58,6 +58,10 @@ type Database struct {
 	URL      string
 	Password string // optional; overrides the password embedded in URL
 	MaxConns int32
+	// IAMAuth makes every new connection use an RDS IAM authentication token
+	// instead of a password; Region is then required.
+	IAMAuth bool
+	Region  string
 }
 
 // AI holds Amazon Bedrock settings. Validation of routing and approvals is
@@ -111,6 +115,16 @@ func LoadDatabase(lookup LookupFunc, prefix string) (Database, error) {
 		URL:      r.required(prefix + "_URL"),
 		Password: r.str(prefix+"_PASSWORD", ""),
 		MaxConns: int32(r.int64(prefix+"_MAX_CONNS", 10, 1, 200)), //nolint:gosec // bounded to [1, 200] above
+		IAMAuth:  r.boolean(prefix+"_IAM_AUTH", false),
+		Region:   r.str("CT_AWS_REGION", ""),
+	}
+	if d.IAMAuth {
+		if !ValidRegion(d.Region) {
+			r.fail("CT_AWS_REGION", "is required when %s_IAM_AUTH=true", prefix)
+		}
+		if d.Password != "" {
+			r.fail(prefix+"_PASSWORD", "must be empty when %s_IAM_AUTH=true", prefix)
+		}
 	}
 	return d, r.err()
 }
