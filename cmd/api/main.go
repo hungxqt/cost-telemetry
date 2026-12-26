@@ -15,6 +15,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/assistant"
 	"github.com/hungxqt/cost-telemetry/internal/audit"
 	"github.com/hungxqt/cost-telemetry/internal/budget"
+	"github.com/hungxqt/cost-telemetry/internal/chargeback"
 	"github.com/hungxqt/cost-telemetry/internal/cost"
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/httpapi"
@@ -27,7 +28,9 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 	"github.com/hungxqt/cost-telemetry/internal/platform/httpserver"
 	"github.com/hungxqt/cost-telemetry/internal/platform/money"
+	"github.com/hungxqt/cost-telemetry/internal/report"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
+	"github.com/hungxqt/cost-telemetry/internal/ticket"
 	webui "github.com/hungxqt/cost-telemetry/web"
 )
 
@@ -91,6 +94,8 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 	ids.RegisterKind(identity.KindBudgetVersion, budgets.ApprovalKind())
 	optimizer := &optimize.Service{Pool: pool, Identity: ids}
 	ids.RegisterKind(identity.KindOptimizationAction, optimizer.ApprovalKind())
+	charges := &chargeback.Service{Pool: pool, Identity: ids}
+	ids.RegisterKind(identity.KindPeriodVersion, charges.ApprovalKind())
 	login := httpapi.AuthConfig{CookieSecure: authCfg.CookieSecure}
 	if authCfg.DefaultTenant != "" {
 		login.DefaultTenant = tenancy.ID(authCfg.DefaultTenant)
@@ -144,6 +149,9 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 		Breakglass:   breakglass,
 		Optimization: optimizer,
 		Assistant:    &assistant.Service{Pool: pool, Policy: aiPolicy, Limits: aiLimits},
+		Chargeback:   charges,
+		Reports:      &report.Service{Pool: pool},
+		Tickets:      &ticket.Service{Pool: pool, Actions: optimizer, Logger: rt.Logger},
 		SPA:          webui.FS(),
 	})
 	if err != nil {

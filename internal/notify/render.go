@@ -42,6 +42,12 @@ var titles = map[string]text{
 	events.FindingsRefreshed:      {"New optimization findings", "Có đề xuất tối ưu mới"},
 	events.OwnerRequested:         {"Your answer is needed on an optimization finding", "Cần owner trả lời về một đề xuất tối ưu"},
 	events.ActionApproved:         {"Optimization action approved", "Hành động tối ưu đã được duyệt"},
+	events.PeriodLocked:           {"Chargeback period closed", "Kỳ chargeback đã khoá"},
+	events.PeriodRestated:         {"Chargeback period restated", "Kỳ chargeback đã được điều chỉnh lại"},
+	events.ReportReady:            {"Report ready", "Báo cáo đã sẵn sàng"},
+	events.TicketAssigned:         {"Ticket assigned", "Có ticket được giao"},
+	events.TicketSLABreached:      {"Ticket SLA breached", "Ticket quá hạn SLA"},
+	events.SavingsCheck:           {"Savings below expectation", "Tiết kiệm thấp hơn dự kiến"},
 }
 
 var labels = map[string]text{
@@ -67,6 +73,12 @@ var labels = map[string]text{
 	"savings":    {"Monthly savings", "Tiết kiệm mỗi tháng"},
 	"owner":      {"Owner", "Owner"},
 	"findings":   {"New findings", "Đề xuất mới"},
+	"period":     {"Period", "Kỳ"},
+	"report":     {"Report", "Báo cáo"},
+	"ticket":     {"Ticket", "Ticket"},
+	"priority":   {"Priority", "Ưu tiên"},
+	"due":        {"Due", "Hạn"},
+	"realized":   {"Realized per day", "Thực đạt mỗi ngày"},
 }
 
 func label(key, locale string) string { return labels[key].in(locale) }
@@ -82,6 +94,12 @@ var links = map[string]string{
 	events.FindingsRefreshed:      "/#/optimization",
 	events.OwnerRequested:         "/#/optimization",
 	events.ActionApproved:         "/#/optimization",
+	events.PeriodLocked:           "/#/chargeback",
+	events.PeriodRestated:         "/#/chargeback",
+	events.ReportReady:            "/#/reports",
+	events.TicketAssigned:         "/#/tickets",
+	events.TicketSLABreached:      "/#/tickets",
+	events.SavingsCheck:           "/#/tickets",
 }
 
 func str(v any) string {
@@ -182,6 +200,24 @@ func Render(e events.Envelope, locale, publicURL string) Message {
 		add("savings", g("monthly_savings")+" "+g("currency"))
 		add("owner", g("owner_email"))
 		add("summary", g("summary"))
+	case events.PeriodLocked, events.PeriodRestated:
+		m.Summary = fmt.Sprintf("%s v%s", g("billing_period"), g("version"))
+		add("period", g("billing_period"))
+		add("version", g("version"))
+	case events.ReportReady:
+		m.Summary = fmt.Sprintf("%s %s", g("kind"), g("billing_period"))
+		add("report", g("kind"))
+		add("period", g("billing_period"))
+	case events.TicketAssigned, events.TicketSLABreached:
+		m.Summary = fmt.Sprintf("#%s %s (%s)", g("ticket_no"), g("title"), strings.ToUpper(g("priority")))
+		add("ticket", "#"+g("ticket_no")+" "+g("title"))
+		add("priority", strings.ToUpper(g("priority")))
+		add("due", g("resolve_due_at")+g("due_at"))
+	case events.SavingsCheck:
+		m.Summary = fmt.Sprintf("%s / %s: %s%%", g("account_id"), g("resource_id"), g("realized_percent"))
+		add("resource", g("account_id")+" / "+g("resource_id"))
+		add("expected", g("expected_daily")+" "+g("currency"))
+		add("realized", g("realized_daily")+" "+g("currency"))
 	case events.NotificationTest:
 		m.Summary = text{"This channel is configured correctly.", "Kênh này đã được cấu hình đúng."}.in(locale)
 		add("channel", g("channel_id"))

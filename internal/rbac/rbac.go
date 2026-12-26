@@ -40,6 +40,17 @@ const (
 	// Phase 5: the AI assistant. Its tools still check the permissions above.
 	AssistantUse   Permission = "assistant:use"
 	AssistantUsage Permission = "assistant:usage"
+	// Phase 6: chargeback and period close, reports, tickets.
+	ChargebackRead    Permission = "chargeback:read"
+	ChargebackManage  Permission = "chargeback:manage"
+	ChargebackApprove Permission = "chargeback:approve"
+	ReportsRead       Permission = "reports:read"
+	ReportsCreate     Permission = "reports:create"
+	ReportsSchedule   Permission = "reports:schedule"
+	TicketsRead       Permission = "tickets:read"
+	TicketsManage     Permission = "tickets:manage"
+	TicketsRespond    Permission = "tickets:respond"
+	TicketsConfigure  Permission = "tickets:configure"
 )
 
 // Role is a role of a tenant user.
@@ -59,16 +70,20 @@ const (
 // who import them or by tenant administrators (segregation of duties).
 // Optimization actions follow the same split: analysts propose, approvers
 // approve, operations record what the customer's change process did, and
-// owners answer for their own resources.
+// owners answer for their own resources. Period close and restatements are
+// requested by analysts and approved by approvers; tickets are handled by
+// analysts and operations, and owners work on the tickets assigned to them.
 var matrix = map[Role][]Permission{
-	Viewer: {CostRead, BudgetsRead, AnomaliesRead, FindingsRead},
+	Viewer: {CostRead, BudgetsRead, AnomaliesRead, FindingsRead, ChargebackRead, ReportsRead, TicketsRead},
 	FinOpsAnalyst: {CostRead, IngestRead, IngestRun, BudgetsRead, BudgetsImport, AnomaliesRead, AnomaliesManage,
-		FindingsRead, FindingsManage, FindingsRespond, ActionsPropose},
-	AppOwner:   {CostRead, BudgetsRead, AnomaliesRead, FindingsRead, FindingsRespond},
-	Approver:   {CostRead, ApprovalsRead, ApprovalsDecide, BudgetsRead, BudgetsApprove, AnomaliesRead, FindingsRead, ActionsApprove},
-	Operations: {CostRead, IngestRead, AnomaliesRead, FindingsRead, ActionsImplement},
+		FindingsRead, FindingsManage, FindingsRespond, ActionsPropose, ChargebackRead, ChargebackManage, ReportsRead,
+		ReportsCreate, TicketsRead, TicketsManage, TicketsRespond},
+	AppOwner: {CostRead, BudgetsRead, AnomaliesRead, FindingsRead, FindingsRespond, ReportsRead, TicketsRead, TicketsRespond},
+	Approver: {CostRead, ApprovalsRead, ApprovalsDecide, BudgetsRead, BudgetsApprove, AnomaliesRead, FindingsRead, ActionsApprove,
+		ChargebackRead, ChargebackApprove, ReportsRead, ReportsCreate, TicketsRead},
+	Operations: {CostRead, IngestRead, AnomaliesRead, FindingsRead, ActionsImplement, ReportsRead, TicketsRead, TicketsManage, TicketsRespond},
 	TenantAdmin: {CostRead, IngestRead, IngestRun, UsersRead, UsersManage, ApprovalsRead, ApprovalsDecide, AuditRead,
-		BudgetsRead, AnomaliesRead, NotificationsManage, FindingsRead},
+		BudgetsRead, AnomaliesRead, NotificationsManage, FindingsRead, ChargebackRead, ReportsRead, ReportsSchedule, TicketsRead, TicketsConfigure},
 }
 
 // Privileged reports whether granting or revoking r needs a second person

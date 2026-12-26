@@ -63,6 +63,10 @@ type Deps struct {
 	Optimization OptimizationService
 	// Phase 5: the AI assistant; nil or disabled hides it.
 	Assistant AssistantService
+	// Phase 6: chargeback and period close, reports, tickets.
+	Chargeback ChargebackService
+	Reports    ReportService
+	Tickets    TicketService
 	// SPA, when set, is served for GET requests outside /api/ (ADR-0007).
 	SPA fs.FS
 }
@@ -81,7 +85,8 @@ func Routes(d Deps) []Route {
 		breakglass: d.Breakglass, auth: d.Login}
 	o := optimizationHandlers{logger: d.Logger, svc: d.Optimization}
 	ai := assistantHandlers{logger: d.Logger, svc: d.Assistant}
-	return []Route{
+	p6 := phase6Handlers{logger: d.Logger, chargeback: d.Chargeback, reports: d.Reports, tickets: d.Tickets}
+	routes := []Route{
 		{Method: http.MethodGet, Path: "/healthz", Permission: PermissionPublic, Handler: healthz},
 		{Method: http.MethodGet, Path: "/readyz", Permission: PermissionPublic, Handler: readyz(d.Logger, d.DB)},
 		{Method: http.MethodGet, Path: "/api/v1/version", Permission: PermissionPublic, Handler: version(d.Build)},
@@ -139,6 +144,7 @@ func Routes(d Deps) []Route {
 		{Method: http.MethodGet, Path: "/api/v1/assistant/conversations/{conversation_id}", Permission: PermissionAssistantUse, Handler: ai.conversation},
 		{Method: http.MethodGet, Path: "/api/v1/admin/assistant/usage", Permission: PermissionAssistantUsage, Handler: ai.usage},
 	}
+	return append(routes, phase6Routes(p6)...)
 }
 
 func newHandler(d Deps, routes []Route) (http.Handler, error) {

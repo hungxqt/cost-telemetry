@@ -51,6 +51,23 @@ export type AssistantMessage = Schemas['AssistantMessage']
 export type Conversation = Schemas['Conversation']
 export type ConversationList = Schemas['ConversationList']
 export type AssistantUsage = Schemas['AssistantUsage']
+export type CostCenter = Schemas['CostCenter']
+export type ChargebackMapping = Schemas['ChargebackMapping']
+export type ChargebackPeriodSummary = Schemas['ChargebackPeriodSummary']
+export type ChargebackPeriod = Schemas['ChargebackPeriod']
+export type PeriodVersion = Schemas['PeriodVersion']
+export type PeriodVersionDetail = Schemas['PeriodVersionDetail']
+export type VersionRequested = Schemas['VersionRequested']
+export type Adjustment = Schemas['Adjustment']
+export type AdjustmentInput = Schemas['AdjustmentInput']
+export type InvoiceInput = Schemas['InvoiceInput']
+export type Report = Schemas['Report']
+export type ReportRequest = Schemas['ReportRequest']
+export type ReportSchedule = Schemas['ReportSchedule']
+export type Ticket = Schemas['Ticket']
+export type TicketInput = Schemas['TicketInput']
+export type TicketUpdate = Schemas['TicketUpdate']
+export type SlaTargets = Schemas['SlaTargets']
 
 // ApiError carries the RFC 9457 problem returned by the API.
 export class ApiError extends Error {
@@ -328,4 +345,118 @@ export function getConversation(id: string, signal?: AbortSignal): Promise<Conve
 
 export function getAssistantUsage(signal?: AbortSignal): Promise<AssistantUsage> {
   return request('GET', '/api/v1/admin/assistant/usage', undefined, signal)
+}
+// ---- chargeback ----
+
+const period = (p: string) => `/api/v1/chargeback/periods/${encodeURIComponent(p)}`
+
+export function listCostCenters(signal?: AbortSignal): Promise<{ cost_centers: CostCenter[] }> {
+  return request('GET', '/api/v1/chargeback/cost-centers', undefined, signal)
+}
+
+export function saveCostCenter(c: CostCenter): Promise<CostCenter> {
+  return request('PUT', `/api/v1/chargeback/cost-centers/${encodeURIComponent(c.cost_center_id)}`, {
+    name: c.name,
+    gl_account: c.gl_account,
+    active: c.active,
+  })
+}
+
+export function getChargebackMapping(signal?: AbortSignal): Promise<ChargebackMapping> {
+  return request('GET', '/api/v1/chargeback/mapping', undefined, signal)
+}
+
+export function setChargebackMapping(m: ChargebackMapping): Promise<void> {
+  return request('PUT', '/api/v1/chargeback/mapping', m)
+}
+
+export function listChargebackPeriods(signal?: AbortSignal): Promise<{ periods: ChargebackPeriodSummary[] }> {
+  return request('GET', '/api/v1/chargeback/periods', undefined, signal)
+}
+
+export function getChargebackPeriod(p: string, signal?: AbortSignal): Promise<ChargebackPeriod> {
+  return request('GET', period(p), undefined, signal)
+}
+
+export function requestPeriodVersion(p: string, kind: 'close' | 'restatement', reason: string, overrideReason: string): Promise<VersionRequested> {
+  return request('POST', `${period(p)}/versions`, { kind, reason, override_reason: overrideReason })
+}
+
+export function getPeriodVersion(p: string, version: number, signal?: AbortSignal): Promise<PeriodVersionDetail> {
+  return request('GET', `${period(p)}/versions/${version}`, undefined, signal)
+}
+
+export function journalURL(p: string, version: number, delta = false): string {
+  return `${period(p)}/versions/${version}/journal${delta ? '?delta=true' : ''}`
+}
+
+export function addAdjustment(p: string, a: AdjustmentInput): Promise<Adjustment> {
+  return request('POST', `${period(p)}/adjustments`, a)
+}
+
+export function deleteAdjustment(id: string): Promise<void> {
+  return request('DELETE', `/api/v1/chargeback/adjustments/${encodeURIComponent(id)}`)
+}
+
+export function saveInvoice(p: string, inv: InvoiceInput): Promise<void> {
+  return request('PUT', `${period(p)}/invoices`, inv)
+}
+
+// ---- reports ----
+
+export function listReports(signal?: AbortSignal): Promise<{ reports: Report[] }> {
+  return request('GET', '/api/v1/reports', undefined, signal)
+}
+
+export function requestReport(r: ReportRequest): Promise<Report> {
+  return request('POST', '/api/v1/reports', r)
+}
+
+export function getReport(id: string, signal?: AbortSignal): Promise<Report> {
+  return request('GET', `/api/v1/reports/${encodeURIComponent(id)}`, undefined, signal)
+}
+
+export function reportFileURL(id: string, name: string): string {
+  return `/api/v1/reports/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}`
+}
+
+export function getReportSchedule(signal?: AbortSignal): Promise<ReportSchedule> {
+  return request('GET', '/api/v1/admin/reports/schedule', undefined, signal)
+}
+
+export function setReportSchedule(s: ReportSchedule): Promise<ReportSchedule> {
+  return request('PUT', '/api/v1/admin/reports/schedule', s)
+}
+
+// ---- tickets ----
+
+export function listTickets(params: { status?: string; mine?: boolean }, signal?: AbortSignal): Promise<{ tickets: Ticket[] }> {
+  const q = new URLSearchParams()
+  if (params.status) q.set('status', params.status)
+  if (params.mine) q.set('mine', 'true')
+  return request('GET', `/api/v1/tickets?${q.toString()}`, undefined, signal)
+}
+
+export function createTicket(input: TicketInput): Promise<Ticket> {
+  return request('POST', '/api/v1/tickets', input)
+}
+
+export function getTicket(id: string, signal?: AbortSignal): Promise<Ticket> {
+  return request('GET', `/api/v1/tickets/${encodeURIComponent(id)}`, undefined, signal)
+}
+
+export function updateTicket(id: string, u: TicketUpdate): Promise<Ticket> {
+  return request('PATCH', `/api/v1/tickets/${encodeURIComponent(id)}`, u)
+}
+
+export function setChecklistItem(id: string, no: number, done: boolean): Promise<Ticket> {
+  return request('PUT', `/api/v1/tickets/${encodeURIComponent(id)}/checklist/${no}`, { done })
+}
+
+export function rollbackTicket(id: string, reason: string): Promise<Ticket> {
+  return request('POST', `/api/v1/tickets/${encodeURIComponent(id)}/rollback`, { reason })
+}
+
+export function getTicketSla(signal?: AbortSignal): Promise<SlaTargets> {
+  return request('GET', '/api/v1/tickets/sla', undefined, signal)
 }

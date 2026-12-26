@@ -6,11 +6,14 @@ import { AdminPage } from './pages/AdminPage'
 import { AnomaliesPage } from './pages/AnomaliesPage'
 import { AssistantPage } from './pages/AssistantPage'
 import { BudgetsPage } from './pages/BudgetsPage'
+import { ChargebackPage } from './pages/ChargebackPage'
 import { ExplorerPage } from './pages/ExplorerPage'
 import { OptimizationPage } from './pages/OptimizationPage'
 import { OverviewPage } from './pages/OverviewPage'
+import { ReportsPage } from './pages/ReportsPage'
+import { TicketsPage } from './pages/TicketsPage'
 
-type Page = 'overview' | 'explorer' | 'budgets' | 'anomalies' | 'optimization' | 'assistant' | 'admin' | 'breakglass'
+type Page = 'overview' | 'explorer' | 'budgets' | 'anomalies' | 'optimization' | 'chargeback' | 'reports' | 'tickets' | 'assistant' | 'admin' | 'breakglass'
 
 type Session = { kind: 'loading' } | { kind: 'signed-in'; me: Me } | { kind: 'anonymous' } | { kind: 'error' }
 
@@ -26,6 +29,12 @@ function pageFromHash(): Page {
       return 'anomalies'
     case '#/optimization':
       return 'optimization'
+    case '#/chargeback':
+      return 'chargeback'
+    case '#/reports':
+      return 'reports'
+    case '#/tickets':
+      return 'tickets'
     case '#/assistant':
       return 'assistant'
     case '#/breakglass':
@@ -107,6 +116,21 @@ export function App() {
                 {t('navOptimization')}
               </a>
             )}
+            {permissions.includes('chargeback:read') && (
+              <a href="#/chargeback" aria-current={page === 'chargeback' ? 'page' : undefined}>
+                {t('navChargeback')}
+              </a>
+            )}
+            {permissions.includes('reports:read') && (
+              <a href="#/reports" aria-current={page === 'reports' ? 'page' : undefined}>
+                {t('navReports')}
+              </a>
+            )}
+            {permissions.includes('tickets:read') && (
+              <a href="#/tickets" aria-current={page === 'tickets' ? 'page' : undefined}>
+                {t('navTickets')}
+              </a>
+            )}
             {permissions.includes('assistant:use') && (
               <a href="#/assistant" aria-current={page === 'assistant' ? 'page' : undefined}>
                 {t('navAssistant')}
@@ -167,6 +191,11 @@ export function App() {
         {session.kind === 'signed-in' && page === 'anomalies' && <AnomaliesPage locale={locale} t={t} permissions={permissions} />}
         {session.kind === 'signed-in' && page === 'optimization' && (
           <OptimizationPage locale={locale} t={t} permissions={permissions} userID={session.me.user_id} />
+        )}
+        {session.kind === 'signed-in' && page === 'chargeback' && <ChargebackPage locale={locale} t={t} permissions={permissions} />}
+        {session.kind === 'signed-in' && page === 'reports' && <ReportsPage locale={locale} t={t} permissions={permissions} />}
+        {session.kind === 'signed-in' && page === 'tickets' && (
+          <TicketsPage locale={locale} t={t} permissions={permissions} userID={session.me.user_id} />
         )}
         {session.kind === 'signed-in' && page === 'assistant' && <AssistantPage t={t} />}
         {session.kind === 'signed-in' && page === 'admin' && canAdmin && <AdminPage t={t} permissions={permissions} userID={session.me.user_id} />}

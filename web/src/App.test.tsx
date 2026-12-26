@@ -312,4 +312,60 @@ describe('App', () => {
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({ email: 'ops@example.com', password: 'secret', code: '123456' })
     expect((call?.[1]?.headers as Record<string, string>)['X-CT-Request']).toBe('1')
   })
+  it('shows a period with its versions and requests a restatement', async () => {
+    window.location.hash = '#/chargeback'
+    const user = { subject: 'u1', user_id: 'u1', tenant_id: 'demo', permissions: ['authenticated', 'cost:read', 'chargeback:read', 'chargeback:manage'] }
+    const total = { currency: 'USD', usage: '850.004', adjustments: '0', total: '850.004', billed_cost: '1000', unallocated: '250' }
+    const fetchMock = route({
+      '/api/v1/version': () => json({ version: '0.7.0', commit: 'abc', go_version: 'go1.27.5' }),
+      '/api/v1/me': () => json(user),
+      '/api/v1/chargeback/cost-centers': () => json({ cost_centers: [{ cost_center_id: 'ENG', name: 'Engineering', gl_account: '6100', active: true }] }),
+      '/api/v1/chargeback/mapping': () => json({ dimension: 'sub_account_id', values: [{ value: '111111111111', cost_center_id: 'ENG' }] }),
+      '/api/v1/chargeback/periods/': (init) =>
+        init?.method === 'POST'
+          ? json({ version: {}, approval: {} }, 201)
+          : json({
+              billing_period: '2027-03', status: 'locked', current_version: 1, ended: true, dimension: 'sub_account_id',
+              versions: [{ version: 1, kind: 'close', status: 'approved', reason: '', dimension: 'sub_account_id', basis: 'effective_cost',
+                content_hash: 'a'.repeat(64), line_count: 3, totals: [total], reconciliation: [], source_runs: {}, requested_by: 'u2', requested_at: '2027-04-10T00:00:00Z' }],
+              reconciliation: [{ source_id: 'payer', currency: 'USD', mart_billed_cost: '1000.004', ok: true }],
+              preview: [{ cost_center_id: '', name: '', currency: 'USD', usage: '260', adjustments: '0', total: '260' },
+                { cost_center_id: 'ENG', name: 'Engineering', currency: 'USD', usage: '600.004', adjustments: '0', total: '600.004' }],
+              preview_totals: [total], drift: [{ currency: 'USD', locked: '850.004', current: '860.004', difference: '10' }], adjustments: [], invoices: [],
+            }),
+    })
+    render(<App />)
+    expect(await screen.findByText('Chưa phân bổ')).toBeDefined()
+    expect(screen.getByRole('link', { name: 'Journal' }).getAttribute('href')).toBe('/api/v1/chargeback/periods/2027-03/versions/1/journal')
+    expect(screen.getByRole('status').textContent).toContain('restatement')
+    fireEvent.change(screen.getByLabelText('Lý do', { selector: 'input:not([required])' }), { target: { value: 'late RDS usage' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi duyệt restatement' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]).endsWith('/versions') && c[1]?.method === 'POST')).toBe(true))
+    const call = fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/versions'))
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ kind: 'restatement', reason: 'late RDS usage', override_reason: '' })
+  })
+
+  it('works a ticket through its checklist', async () => {
+    window.location.hash = '#/tickets'
+    const user = { subject: 'u1', user_id: 'u1', tenant_id: 'demo', permissions: ['authenticated', 'tickets:read', 'tickets:respond'] }
+    const ticket = { ticket_id: 't1', ticket_no: 7, title: 'Stop i-0abc', description: '', kind: 'action', priority: 'p2', status: 'resolved',
+      assignee_id: 'u1', assignee_email: 'ops@example.com', created_by: 'u2', created_at: '2027-03-15T00:00:00Z', updated_at: '2027-03-15T00:00:00Z',
+      response_due_at: '2027-03-15T04:00:00Z', resolve_due_at: '2027-03-16T00:00:00Z', response_breached: false, resolve_breached: true,
+      checklist: [{ item_no: 1, text: 'Rollback plan confirmed' }], events: [], followups: [{ day: 7, due_at: '2027-03-22T00:00:00Z', status: 'pending', observed: {} }] }
+    const fetchMock = route({
+      '/api/v1/version': () => json({ version: '0.7.0', commit: 'abc', go_version: 'go1.27.5' }),
+      '/api/v1/me': () => json(user),
+      '/api/v1/tickets/t1/checklist/1': () => json({ ...ticket, checklist: [{ item_no: 1, text: 'Rollback plan confirmed', done_by: 'u1', done_at: '2027-03-16T00:00:00Z' }] }),
+      '/api/v1/tickets/t1': () => json(ticket),
+      '/api/v1/tickets': () => json({ tickets: [ticket] }),
+    })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop i-0abc' }))
+    expect(await screen.findByText('D+7: pending')).toBeDefined()
+    expect(screen.getByText(/quá hạn SLA/)).toBeDefined()
+    // Owners (tickets:respond) cannot close: only "In progress" is offered.
+    expect(screen.queryByRole('button', { name: 'Đã đóng' })).toBeNull()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Rollback plan confirmed' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]) === '/api/v1/tickets/t1/checklist/1' && c[1]?.method === 'PUT')).toBe(true))
+  })
 })

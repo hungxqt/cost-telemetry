@@ -29,6 +29,18 @@ type CtAction struct {
 	OutcomeAt         *time.Time
 }
 
+type CtAdjustment struct {
+	TenantID      string
+	AdjustmentID  string
+	BillingPeriod time.Time
+	CostCenterID  string
+	Currency      string
+	Amount        money.Decimal
+	Reason        string
+	CreatedBy     string
+	CreatedAt     time.Time
+}
+
 type CtAnomaly struct {
 	TenantID        string
 	AnomalyID       string
@@ -202,6 +214,21 @@ type CtBudgetVersion struct {
 	ApprovedAt        *time.Time
 }
 
+type CtCostCenter struct {
+	TenantID     string
+	CostCenterID string
+	Name         string
+	GlAccount    string
+	Active       bool
+	UpdatedAt    time.Time
+}
+
+type CtCostCenterMapping struct {
+	TenantID     string
+	Value        string
+	CostCenterID string
+}
+
 type CtCostReconciliation struct {
 	TenantID        string
 	SourceID        string
@@ -289,6 +316,17 @@ type CtIngestRun struct {
 	StartedAt  time.Time
 	UpdatedAt  time.Time
 	FinishedAt *time.Time
+}
+
+type CtInvoice struct {
+	TenantID      string
+	SourceID      string
+	BillingPeriod time.Time
+	InvoiceRef    string
+	Currency      string
+	Amount        money.Decimal
+	EnteredBy     string
+	EnteredAt     time.Time
 }
 
 type CtJob struct {
@@ -387,6 +425,77 @@ type CtOwnerMapping struct {
 	UpdatedAt time.Time
 }
 
+type CtPeriod struct {
+	TenantID       string
+	BillingPeriod  time.Time
+	Status         string
+	CurrentVersion *int32
+	UpdatedAt      time.Time
+}
+
+type CtPeriodVersion struct {
+	TenantID          string
+	BillingPeriod     time.Time
+	Version           int32
+	Kind              string
+	Status            string
+	Reason            string
+	OverrideReason    string
+	Dimension         string
+	Basis             string
+	SourceRuns        json.RawMessage
+	Reconciliation    json.RawMessage
+	Totals            json.RawMessage
+	CostCenters       json.RawMessage
+	LineCount         int32
+	ContentHash       string
+	RequestedBy       string
+	RequestedAt       time.Time
+	ApprovalRequestID *string
+	DecidedBy         *string
+	DecidedAt         *time.Time
+}
+
+type CtPeriodVersionLine struct {
+	TenantID      string
+	BillingPeriod time.Time
+	Version       int32
+	LineNo        int32
+	Kind          string
+	CostCenterID  string
+	SubAccountID  string
+	ServiceCode   string
+	AdjustmentID  *string
+	Description   string
+	Currency      string
+	BilledCost    money.Decimal
+	Amount        money.Decimal
+}
+
+type CtReport struct {
+	TenantID      string
+	ReportID      string
+	Kind          string
+	BillingPeriod time.Time
+	Version       *int32
+	Locale        string
+	Status        string
+	Error         string
+	RequestedBy   *string
+	CreatedAt     time.Time
+	ReadyAt       *time.Time
+}
+
+type CtReportFile struct {
+	TenantID    string
+	ReportID    string
+	Name        string
+	ContentType string
+	Sha256      string
+	SizeBytes   int32
+	Content     []byte
+}
+
 type CtSession struct {
 	TenantID    string
 	TokenHash   []byte
@@ -442,6 +551,60 @@ type CtTenantSso struct {
 	RolesClaim          *string
 	RoleMapping         json.RawMessage
 	UpdatedAt           time.Time
+}
+
+type CtTicket struct {
+	TenantID         string
+	TicketID         string
+	TicketNo         *int64
+	Title            string
+	Description      string
+	Kind             string
+	Priority         string
+	Status           string
+	AssigneeID       *string
+	ActionID         *string
+	AnomalyID        *string
+	CreatedBy        string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	ResponseDueAt    time.Time
+	ResolveDueAt     time.Time
+	FirstResponseAt  *time.Time
+	ResolvedAt       *time.Time
+	ClosedAt         *time.Time
+	ResponseBreached bool
+	ResolveBreached  bool
+}
+
+type CtTicketChecklist struct {
+	TenantID string
+	TicketID string
+	ItemNo   int32
+	Text     string
+	DoneBy   *string
+	DoneAt   *time.Time
+}
+
+type CtTicketEvent struct {
+	TenantID  string
+	EventID   string
+	TicketID  string
+	Kind      string
+	ActorID   *string
+	Body      string
+	Data      json.RawMessage
+	CreatedAt time.Time
+}
+
+type CtTicketFollowup struct {
+	TenantID  string
+	TicketID  string
+	Day       int32
+	DueAt     time.Time
+	Status    string
+	Observed  json.RawMessage
+	CheckedAt *time.Time
 }
 
 type CtUser struct {

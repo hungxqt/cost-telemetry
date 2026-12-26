@@ -37,6 +37,12 @@ const (
 	FindingsRefreshed      = "optimization.findings_refreshed"
 	OwnerRequested         = "optimization.owner_requested"
 	ActionApproved         = "optimization.action_approved"
+	PeriodLocked           = "chargeback.period_locked"
+	PeriodRestated         = "chargeback.period_restated"
+	ReportReady            = "report.ready"
+	TicketAssigned         = "ticket.assigned"
+	TicketSLABreached      = "ticket.sla_breached"
+	SavingsCheck           = "ticket.savings_check"
 )
 
 // Severities, in increasing order.

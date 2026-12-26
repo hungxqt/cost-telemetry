@@ -408,6 +408,8 @@ const (
 	KindBudgetVersion = "budget_version"
 	// KindOptimizationAction is an action on a finding (internal/optimize).
 	KindOptimizationAction = "optimization_action"
+	// KindPeriodVersion closes or restates a chargeback period (internal/chargeback).
+	KindPeriodVersion = "period_version"
 )
 
 // ApprovalKind decides requests of one kind.

@@ -48,6 +48,8 @@ var EventTypes = []string{
 	events.AnomalyDetected, events.BudgetThresholdCrossed, events.BudgetVersionApproved,
 	events.ApprovalRequested, events.ApprovalDecided, events.IngestRunFailed,
 	events.FindingsRefreshed, events.OwnerRequested, events.ActionApproved,
+	events.PeriodLocked, events.PeriodRestated, events.ReportReady,
+	events.TicketAssigned, events.TicketSLABreached, events.SavingsCheck,
 }
 
 // Errors returned to the API.

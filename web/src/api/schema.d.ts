@@ -844,6 +844,385 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/chargeback/cost-centers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cost centers of the tenant. */
+        get: operations["listCostCenters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chargeback/cost-centers/{cost_center_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Create or update a cost center. */
+        put: operations["saveCostCenter"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chargeback/mapping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The chargeback dimension and its mapping to cost centers. */
+        get: operations["getChargebackMapping"];
+        /** Replace the dimension and mapping; locked versions keep theirs. */
+        put: operations["setChargebackMapping"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chargeback/periods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Periods that were closed or wait for approval. */
+        get: operations["listChargebackPeriods"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chargeback/periods/{period}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A period with its versions, reconciliation, a preview of current data and drift. */
+        get: operations["getChargebackPeriod"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chargeback/periods/{period}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close an open period or restate a locked one; the new version waits for approval. */
+        post: operations["requestPeriodVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chargeback/periods/{period}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A version with its lines and the result of the content hash check. */
+        get: operations["getPeriodVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chargeback/periods/{period}/versions/{version}/journal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Journal CSV of a version; with delta=true the change from the previous approved version. */
+        get: operations["getPeriodJournal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chargeback/periods/{period}/adjustments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record an adjustment; versions requested afterwards include it. */
+        post: operations["addAdjustment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chargeback/adjustments/{adjustment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an adjustment of the caller that no version uses. */
+        delete: operations["deleteAdjustment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chargeback/periods/{period}/invoices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Record or replace an invoice total of a source. */
+        put: operations["saveInvoice"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chargeback/periods/{period}/invoices/{source_id}/{invoice_ref}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove an invoice total. */
+        delete: operations["deleteInvoice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recent reports. */
+        get: operations["listReports"];
+        put?: never;
+        /** Queue a monthly report or the chargeback statement of an approved version. */
+        post: operations["requestReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A report and its files with their SHA-256. */
+        get: operations["getReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/{report_id}/files/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download a file of a report (report.xlsx, report.pdf, evidence.zip). */
+        get: operations["getReportFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reports/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The monthly report schedule. */
+        get: operations["getReportSchedule"];
+        /** Change the monthly report schedule. */
+        put: operations["setReportSchedule"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tickets, optionally by status or assigned to the caller. */
+        get: operations["listTickets"];
+        put?: never;
+        /** Open a ticket, optionally for an approved action or an anomaly. */
+        post: operations["createTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tickets/sla": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** SLA targets by priority. */
+        get: operations["getTicketSla"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/tickets/sla": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change SLA targets for new tickets. */
+        put: operations["setTicketSla"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tickets/{ticket_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A ticket with its checklist, timeline and follow-ups. */
+        get: operations["getTicket"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change status or assignee, or comment. The assignee may work on own tickets. */
+        patch: operations["updateTicket"];
+        trace?: never;
+    };
+    "/api/v1/tickets/{ticket_id}/checklist/{item_no}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Mark a checklist item done or not done. */
+        put: operations["setTicketChecklistItem"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tickets/{ticket_id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that the change of an action ticket was reverted. */
+        post: operations["rollbackTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1477,6 +1856,326 @@ export interface components {
                 cost: components["schemas"]["Decimal"];
             }[];
         };
+        CostCenter: {
+            cost_center_id: string;
+            name: string;
+            gl_account: string;
+            active: boolean;
+        };
+        CostCenterInput: {
+            name: string;
+            gl_account?: string;
+            active?: boolean;
+        };
+        CostCenterList: {
+            cost_centers: components["schemas"]["CostCenter"][];
+        };
+        ChargebackMapping: {
+            /** @description sub_account_id, or tag:<key>. */
+            dimension: string;
+            values: {
+                value: string;
+                cost_center_id: string;
+            }[];
+        };
+        ChargebackPeriodSummary: {
+            billing_period: string;
+            /** @enum {string} */
+            status: "open" | "locked";
+            current_version?: number;
+            pending: boolean;
+        };
+        ChargebackPeriodList: {
+            periods: components["schemas"]["ChargebackPeriodSummary"][];
+        };
+        ChargebackTotal: {
+            currency: string;
+            usage: components["schemas"]["Decimal"];
+            adjustments: components["schemas"]["Decimal"];
+            total: components["schemas"]["Decimal"];
+            billed_cost: components["schemas"]["Decimal"];
+            unallocated: components["schemas"]["Decimal"];
+        };
+        CenterTotal: {
+            /** @description Empty for unallocated cost. */
+            cost_center_id: string;
+            name: string;
+            currency: string;
+            usage: components["schemas"]["Decimal"];
+            adjustments: components["schemas"]["Decimal"];
+            total: components["schemas"]["Decimal"];
+        };
+        ReconciliationReference: {
+            amount: components["schemas"]["Decimal"];
+            difference: components["schemas"]["Decimal"];
+            within_tolerance: boolean;
+            refs?: string;
+        };
+        PeriodReconciliation: {
+            source_id: string;
+            currency: string;
+            mart_billed_cost: components["schemas"]["Decimal"];
+            cost_explorer?: components["schemas"]["ReconciliationReference"];
+            invoice?: components["schemas"]["ReconciliationReference"];
+            ok: boolean;
+        };
+        PeriodVersion: {
+            version: number;
+            /** @enum {string} */
+            kind: "close" | "restatement";
+            /** @enum {string} */
+            status: "pending" | "approved" | "rejected";
+            reason: string;
+            override_reason?: string;
+            dimension: string;
+            basis: string;
+            content_hash: string;
+            line_count: number;
+            totals: components["schemas"]["ChargebackTotal"][];
+            reconciliation: components["schemas"]["PeriodReconciliation"][];
+            source_runs: {
+                [key: string]: string;
+            };
+            requested_by: string;
+            requested_by_email?: string;
+            /** Format: date-time */
+            requested_at: string;
+            approval_request_id?: string;
+            decided_by?: string;
+            /** Format: date-time */
+            decided_at?: string;
+        };
+        ChargebackLine: {
+            line_no: number;
+            /** @enum {string} */
+            kind: "usage" | "adjustment";
+            cost_center_id: string;
+            sub_account_id?: string;
+            service_code?: string;
+            adjustment_id?: string;
+            description?: string;
+            currency: string;
+            billed_cost: components["schemas"]["Decimal"];
+            amount: components["schemas"]["Decimal"];
+        };
+        PeriodVersionDetail: components["schemas"]["PeriodVersion"] & {
+            lines: components["schemas"]["ChargebackLine"][];
+            cost_centers: components["schemas"]["CenterTotal"][];
+            /** @description The stored lines still produce the stored content hash. */
+            verified: boolean;
+        };
+        Drift: {
+            currency: string;
+            locked: components["schemas"]["Decimal"];
+            current: components["schemas"]["Decimal"];
+            difference: components["schemas"]["Decimal"];
+        };
+        Adjustment: {
+            adjustment_id: string;
+            billing_period: string;
+            cost_center_id: string;
+            currency: string;
+            amount: components["schemas"]["Decimal"];
+            reason: string;
+            created_by: string;
+            created_by_email?: string;
+            /** Format: date-time */
+            created_at: string;
+            used: boolean;
+        };
+        AdjustmentInput: {
+            cost_center_id: string;
+            currency: string;
+            amount: components["schemas"]["Decimal"];
+            reason: string;
+        };
+        Invoice: {
+            source_id: string;
+            billing_period: string;
+            invoice_ref: string;
+            currency: string;
+            amount: components["schemas"]["Decimal"];
+            /** Format: date-time */
+            entered_at: string;
+        };
+        InvoiceInput: {
+            source_id: string;
+            invoice_ref: string;
+            currency: string;
+            amount: components["schemas"]["Decimal"];
+        };
+        ChargebackPeriod: {
+            billing_period: string;
+            /** @enum {string} */
+            status: "open" | "locked";
+            current_version?: number;
+            ended: boolean;
+            dimension: string;
+            versions: components["schemas"]["PeriodVersion"][];
+            reconciliation: components["schemas"]["PeriodReconciliation"][];
+            preview: components["schemas"]["CenterTotal"][];
+            preview_totals: components["schemas"]["ChargebackTotal"][];
+            drift: components["schemas"]["Drift"][];
+            adjustments: components["schemas"]["Adjustment"][];
+            invoices: components["schemas"]["Invoice"][];
+        };
+        VersionRequest: {
+            /** @enum {string} */
+            kind: "close" | "restatement";
+            reason?: string;
+            /** @description Required (10+ characters) when the period does not reconcile. */
+            override_reason?: string;
+        };
+        VersionRequested: {
+            version: components["schemas"]["PeriodVersion"];
+            approval: components["schemas"]["Approval"];
+        };
+        ReportFile: {
+            name: string;
+            content_type: string;
+            sha256: string;
+            size_bytes: number;
+        };
+        Report: {
+            report_id: string;
+            /** @enum {string} */
+            kind: "monthly" | "chargeback";
+            billing_period: string;
+            version?: number;
+            /** @enum {string} */
+            locale: "vi" | "en";
+            /** @enum {string} */
+            status: "pending" | "ready" | "failed";
+            error?: string;
+            requested_by?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            ready_at?: string;
+            files?: components["schemas"]["ReportFile"][];
+        };
+        ReportList: {
+            reports: components["schemas"]["Report"][];
+        };
+        ReportRequest: {
+            /** @enum {string} */
+            kind: "monthly" | "chargeback";
+            billing_period: string;
+            version?: number;
+            /** @enum {string} */
+            locale?: "vi" | "en";
+        };
+        ReportSchedule: {
+            enabled: boolean;
+            day: number;
+            /** @enum {string} */
+            locale: "vi" | "en";
+        };
+        TicketItem: {
+            item_no: number;
+            text: string;
+            done_by?: string;
+            /** Format: date-time */
+            done_at?: string;
+        };
+        TicketEvent: {
+            /** @enum {string} */
+            kind: "created" | "status" | "assigned" | "comment" | "checklist" | "follow_up" | "sla_breached";
+            actor_id?: string;
+            actor_email?: string;
+            body?: string;
+            data: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            created_at: string;
+        };
+        TicketFollowup: {
+            /** @enum {integer} */
+            day: 1 | 7 | 30;
+            /** Format: date-time */
+            due_at: string;
+            /** @enum {string} */
+            status: "pending" | "done" | "cancelled";
+            observed: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            checked_at?: string;
+        };
+        Ticket: {
+            ticket_id: string;
+            ticket_no: number;
+            title: string;
+            description: string;
+            /** @enum {string} */
+            kind: "general" | "action" | "anomaly";
+            /** @enum {string} */
+            priority: "p1" | "p2" | "p3" | "p4";
+            /** @enum {string} */
+            status: "open" | "in_progress" | "resolved" | "closed" | "cancelled" | "rolled_back";
+            assignee_id?: string;
+            assignee_email?: string;
+            action_id?: string;
+            anomaly_id?: string;
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            response_due_at: string;
+            /** Format: date-time */
+            resolve_due_at: string;
+            /** Format: date-time */
+            first_response_at?: string;
+            /** Format: date-time */
+            resolved_at?: string;
+            /** Format: date-time */
+            closed_at?: string;
+            response_breached: boolean;
+            resolve_breached: boolean;
+            checklist?: components["schemas"]["TicketItem"][];
+            events?: components["schemas"]["TicketEvent"][];
+            followups?: components["schemas"]["TicketFollowup"][];
+        };
+        TicketList: {
+            tickets: components["schemas"]["Ticket"][];
+        };
+        TicketInput: {
+            title: string;
+            description?: string;
+            /** @enum {string} */
+            priority: "p1" | "p2" | "p3" | "p4";
+            assignee_id?: string;
+            action_id?: string;
+            anomaly_id?: string;
+            checklist?: string[];
+            /** @enum {string} */
+            locale?: "vi" | "en";
+        };
+        TicketUpdate: {
+            /** @enum {string} */
+            status?: "open" | "in_progress" | "resolved" | "closed" | "cancelled";
+            /** @description Empty to unassign. */
+            assignee_id?: string;
+            comment?: string;
+        };
+        ChecklistUpdate: {
+            done: boolean;
+        };
+        RollbackRequest: {
+            reason: string;
+        };
+        SlaTarget: {
+            response_hours: number;
+            resolve_hours: number;
+        };
+        SlaTargets: {
+            targets: {
+                [key: string]: components["schemas"]["SlaTarget"];
+            };
+        };
     };
     responses: {
         /** @description Not found. */
@@ -1517,6 +2216,11 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Billing period, YYYY-MM. */
+        Period: string;
+        Version: number;
+        ReportID: string;
+        TicketID: string;
         FindingID: string;
         ActionID: string;
         CSRF: "1";
@@ -3091,6 +3795,746 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listCostCenters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cost centers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostCenterList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    saveCostCenter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cost_center_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CostCenterInput"];
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostCenter"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getChargebackMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Mapping. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChargebackMapping"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setChargebackMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChargebackMapping"];
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listChargebackPeriods: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Periods. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChargebackPeriodList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getChargebackPeriod: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Billing period, YYYY-MM. */
+                period: components["parameters"]["Period"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The period. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChargebackPeriod"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    requestPeriodVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Billing period, YYYY-MM. */
+                period: components["parameters"]["Period"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Version stored and sent for approval. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionRequested"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Not reconciled without an override reason, a version already pending, or a wrong state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getPeriodVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Billing period, YYYY-MM. */
+                period: components["parameters"]["Period"];
+                version: components["parameters"]["Version"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeriodVersionDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getPeriodJournal: {
+        parameters: {
+            query?: {
+                delta?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Billing period, YYYY-MM. */
+                period: components["parameters"]["Period"];
+                version: components["parameters"]["Version"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addAdjustment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Billing period, YYYY-MM. */
+                period: components["parameters"]["Period"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdjustmentInput"];
+            };
+        };
+        responses: {
+            /** @description Recorded. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Adjustment"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    deleteAdjustment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                adjustment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Used by a version, or created by someone else. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    saveInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Billing period, YYYY-MM. */
+                period: components["parameters"]["Period"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvoiceInput"];
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    deleteInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Billing period, YYYY-MM. */
+                period: components["parameters"]["Period"];
+                source_id: string;
+                invoice_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listReports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reports. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    requestReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportRequest"];
+            };
+        };
+        responses: {
+            /** @description Queued. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: components["parameters"]["ReportID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getReportFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: components["parameters"]["ReportID"];
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file; X-CT-SHA256 carries its hash. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getReportSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Schedule. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportSchedule"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setReportSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportSchedule"];
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportSchedule"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listTickets: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated statuses. */
+                status?: string;
+                mine?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tickets. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TicketInput"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ticket"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getTicketSla: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Targets. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlaTargets"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setTicketSla: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlaTargets"];
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlaTargets"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: components["parameters"]["TicketID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The ticket. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ticket"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: components["parameters"]["TicketID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TicketUpdate"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ticket"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Transition not allowed, open checklist items, or the action is not implemented. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setTicketChecklistItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: components["parameters"]["TicketID"];
+                item_no: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChecklistUpdate"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ticket"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    rollbackTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ticket_id: components["parameters"]["TicketID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RollbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Rolled back. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ticket"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Not an action ticket in a state that can be rolled back. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
 }

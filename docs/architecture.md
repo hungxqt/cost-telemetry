@@ -116,7 +116,7 @@ web/            SPA
 infra/          module và stack Terraform
 ```
 
-Module nghiệp vụ được thêm khi có nghiệp vụ thật. Giai đoạn 3 thêm `internal/events` (outbox, dispatch, EventBridge), `internal/notify` (kênh, gửi e-mail/webhook/Teams), `internal/budget` (template Excel, version, duyệt, ngưỡng) và `internal/anomaly` (quy tắc, AWS Cost Anomaly Detection). Giai đoạn 4 thêm `internal/optimize` (đề xuất từ Cost Optimization Hub, bằng chứng CloudWatch, workflow owner, hành động và duyệt). Giai đoạn 5 hoàn thiện `internal/assistant` (luồng ở mục 6.4).
+Module nghiệp vụ được thêm khi có nghiệp vụ thật. Giai đoạn 3 thêm `internal/events` (outbox, dispatch, EventBridge), `internal/notify` (kênh, gửi e-mail/webhook/Teams), `internal/budget` (template Excel, version, duyệt, ngưỡng) và `internal/anomaly` (quy tắc, AWS Cost Anomaly Detection). Giai đoạn 4 thêm `internal/optimize` (đề xuất từ Cost Optimization Hub, bằng chứng CloudWatch, workflow owner, hành động và duyệt). Giai đoạn 5 hoàn thiện `internal/assistant` (luồng ở mục 6.4). Giai đoạn 6 thêm `internal/chargeback` (cost center, đối soát hoá đơn, khoá kỳ thành version bất biến, restatement, journal), `internal/report` (báo cáo Excel, PDF và gói bằng chứng, lịch tháng) và `internal/ticket` (SLA, checklist, theo dõi D+1/D+7/D+30, rollback); xem ADR-0013.
 
 ## 6. Luồng chính
 
@@ -151,7 +151,7 @@ SPA gọi `/api/*` qua ALB tới `cmd/api`. API làm các bước:
 4. Model và Region theo chính sách của deployment. Không có fallback sang Region khác (ADR-0006).
 
 ### 6.5 Workflow và thông báo
-Lệnh ghi (duyệt, trả lời, khoá kỳ) chạy trong một transaction gồm cập nhật trạng thái, ghi audit và ghi outbox. Worker đọc outbox, tạo một lần gửi cho mỗi kênh của tenant khớp loại sự kiện và mức độ, gửi bằng job có retry, và phát sự kiện lên EventBridge bus của cell nếu bật. Notifier chạy trong worker thay vì Lambda (ADR-0003, ghi chú Giai đoạn 3).
+Lệnh ghi (duyệt, trả lời, khoá kỳ) chạy trong một transaction gồm cập nhật trạng thái, ghi audit và ghi outbox. Khoá kỳ và restatement lưu các dòng của version trong một bảng mà role ứng dụng chỉ được đọc và thêm, kèm mã băm nội dung, nên số của mọi version tái tạo được (ADR-0013). Worker đọc outbox, tạo một lần gửi cho mỗi kênh của tenant khớp loại sự kiện và mức độ, gửi bằng job có retry, và phát sự kiện lên EventBridge bus của cell nếu bật. Notifier chạy trong worker thay vì Lambda (ADR-0003, ghi chú Giai đoạn 3).
 
 ### 6.6 Upload file
 API cấp presigned URL vào `tenants/<tenant_id>/uploads/`. GuardDuty Malware Protection quét file, worker kiểm tra theo template, rồi file được chấp nhận kích hoạt một lượt ingest nhẹ.

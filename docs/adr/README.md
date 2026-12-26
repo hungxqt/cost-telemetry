@@ -24,3 +24,4 @@ Một số ADR ở trạng thái Đề xuất đã có phần được chốt qu
 | [0010](0010-iac-and-delivery.md) | Terraform theo module cell; GitHub Actions với OIDC; promote cùng digest | Đề xuất (nền tảng đã chốt, D7) |
 | [0011](0011-financial-numbers.md) | Số tài chính dùng decimal chính xác và PostgreSQL NUMERIC | Đề xuất |
 | [0012](0012-repository-structure.md) | Cấu trúc monorepo và công cụ phát triển | Đề xuất |
+| [0013](0013-reports-chargeback-tickets.md) | Báo cáo, khoá kỳ chargeback và ticket | Chấp nhận (D12, Giai đoạn 6) |

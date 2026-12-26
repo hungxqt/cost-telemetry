@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cost Telemetry API
-  version: 0.6.0
+  version: 0.7.0
   description: |
     HTTP contract between the SPA and the Go API. Every operation declares
     x-ct-permission; the Go route table must match this file (contract test).
@@ -1362,8 +1362,659 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /api/v1/chargeback/cost-centers:
+    get:
+      operationId: listCostCenters
+      summary: Cost centers of the tenant.
+      x-ct-permission: "chargeback:read"
+      responses:
+        "200":
+          description: Cost centers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CostCenterList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/chargeback/cost-centers/{cost_center_id}:
+    put:
+      operationId: saveCostCenter
+      summary: Create or update a cost center.
+      x-ct-permission: "chargeback:manage"
+      parameters:
+        - name: cost_center_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CostCenterInput"
+      responses:
+        "200":
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CostCenter"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/chargeback/mapping:
+    get:
+      operationId: getChargebackMapping
+      summary: The chargeback dimension and its mapping to cost centers.
+      x-ct-permission: "chargeback:read"
+      responses:
+        "200":
+          description: Mapping.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChargebackMapping"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: setChargebackMapping
+      summary: Replace the dimension and mapping; locked versions keep theirs.
+      x-ct-permission: "chargeback:manage"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChargebackMapping"
+      responses:
+        "204":
+          description: Saved.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/chargeback/periods:
+    get:
+      operationId: listChargebackPeriods
+      summary: Periods that were closed or wait for approval.
+      x-ct-permission: "chargeback:read"
+      responses:
+        "200":
+          description: Periods.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChargebackPeriodList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/chargeback/periods/{period}:
+    get:
+      operationId: getChargebackPeriod
+      summary: A period with its versions, reconciliation, a preview of current data and drift.
+      x-ct-permission: "chargeback:read"
+      parameters:
+        - $ref: "#/components/parameters/Period"
+      responses:
+        "200":
+          description: The period.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChargebackPeriod"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/chargeback/periods/{period}/versions:
+    post:
+      operationId: requestPeriodVersion
+      summary: Close an open period or restate a locked one; the new version waits for approval.
+      x-ct-permission: "chargeback:manage"
+      parameters:
+        - $ref: "#/components/parameters/Period"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VersionRequest"
+      responses:
+        "201":
+          description: Version stored and sent for approval.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VersionRequested"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Not reconciled without an override reason, a version already pending, or a wrong state.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/chargeback/periods/{period}/versions/{version}:
+    get:
+      operationId: getPeriodVersion
+      summary: A version with its lines and the result of the content hash check.
+      x-ct-permission: "chargeback:read"
+      parameters:
+        - $ref: "#/components/parameters/Period"
+        - $ref: "#/components/parameters/Version"
+      responses:
+        "200":
+          description: The version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PeriodVersionDetail"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/chargeback/periods/{period}/versions/{version}/journal:
+    get:
+      operationId: getPeriodJournal
+      summary: Journal CSV of a version; with delta=true the change from the previous approved version.
+      x-ct-permission: "chargeback:read"
+      parameters:
+        - $ref: "#/components/parameters/Period"
+        - $ref: "#/components/parameters/Version"
+        - name: delta
+          in: query
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: CSV file.
+          content:
+            text/csv:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/chargeback/periods/{period}/adjustments:
+    post:
+      operationId: addAdjustment
+      summary: Record an adjustment; versions requested afterwards include it.
+      x-ct-permission: "chargeback:manage"
+      parameters:
+        - $ref: "#/components/parameters/Period"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdjustmentInput"
+      responses:
+        "201":
+          description: Recorded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Adjustment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/chargeback/adjustments/{adjustment_id}:
+    delete:
+      operationId: deleteAdjustment
+      summary: Delete an adjustment of the caller that no version uses.
+      x-ct-permission: "chargeback:manage"
+      parameters:
+        - name: adjustment_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Used by a version, or created by someone else.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/chargeback/periods/{period}/invoices:
+    put:
+      operationId: saveInvoice
+      summary: Record or replace an invoice total of a source.
+      x-ct-permission: "chargeback:manage"
+      parameters:
+        - $ref: "#/components/parameters/Period"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvoiceInput"
+      responses:
+        "204":
+          description: Saved.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/chargeback/periods/{period}/invoices/{source_id}/{invoice_ref}:
+    delete:
+      operationId: deleteInvoice
+      summary: Remove an invoice total.
+      x-ct-permission: "chargeback:manage"
+      parameters:
+        - $ref: "#/components/parameters/Period"
+        - name: source_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: invoice_ref
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/reports:
+    get:
+      operationId: listReports
+      summary: Recent reports.
+      x-ct-permission: "reports:read"
+      responses:
+        "200":
+          description: Reports.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: requestReport
+      summary: Queue a monthly report or the chargeback statement of an approved version.
+      x-ct-permission: "reports:create"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportRequest"
+      responses:
+        "202":
+          description: Queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Report"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/reports/{report_id}:
+    get:
+      operationId: getReport
+      summary: A report and its files with their SHA-256.
+      x-ct-permission: "reports:read"
+      parameters:
+        - $ref: "#/components/parameters/ReportID"
+      responses:
+        "200":
+          description: The report.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Report"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/reports/{report_id}/files/{name}:
+    get:
+      operationId: getReportFile
+      summary: Download a file of a report (report.xlsx, report.pdf, evidence.zip).
+      x-ct-permission: "reports:read"
+      parameters:
+        - $ref: "#/components/parameters/ReportID"
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The file; X-CT-SHA256 carries its hash.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/admin/reports/schedule:
+    get:
+      operationId: getReportSchedule
+      summary: The monthly report schedule.
+      x-ct-permission: "reports:schedule"
+      responses:
+        "200":
+          description: Schedule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportSchedule"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: setReportSchedule
+      summary: Change the monthly report schedule.
+      x-ct-permission: "reports:schedule"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportSchedule"
+      responses:
+        "200":
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportSchedule"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/tickets:
+    get:
+      operationId: listTickets
+      summary: Tickets, optionally by status or assigned to the caller.
+      x-ct-permission: "tickets:read"
+      parameters:
+        - name: status
+          in: query
+          description: Comma-separated statuses.
+          schema:
+            type: string
+        - name: mine
+          in: query
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Tickets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createTicket
+      summary: Open a ticket, optionally for an approved action or an anomaly.
+      x-ct-permission: "tickets:manage"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TicketInput"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ticket"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/tickets/sla:
+    get:
+      operationId: getTicketSla
+      summary: SLA targets by priority.
+      x-ct-permission: "tickets:read"
+      responses:
+        "200":
+          description: Targets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlaTargets"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/tickets/sla:
+    put:
+      operationId: setTicketSla
+      summary: Change SLA targets for new tickets.
+      x-ct-permission: "tickets:configure"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SlaTargets"
+      responses:
+        "200":
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlaTargets"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/tickets/{ticket_id}:
+    get:
+      operationId: getTicket
+      summary: A ticket with its checklist, timeline and follow-ups.
+      x-ct-permission: "tickets:read"
+      parameters:
+        - $ref: "#/components/parameters/TicketID"
+      responses:
+        "200":
+          description: The ticket.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ticket"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updateTicket
+      summary: Change status or assignee, or comment. The assignee may work on own tickets.
+      x-ct-permission: "tickets:respond"
+      parameters:
+        - $ref: "#/components/parameters/TicketID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TicketUpdate"
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ticket"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Transition not allowed, open checklist items, or the action is not implemented.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/tickets/{ticket_id}/checklist/{item_no}:
+    put:
+      operationId: setTicketChecklistItem
+      summary: Mark a checklist item done or not done.
+      x-ct-permission: "tickets:respond"
+      parameters:
+        - $ref: "#/components/parameters/TicketID"
+        - name: item_no
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChecklistUpdate"
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ticket"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/tickets/{ticket_id}/rollback:
+    post:
+      operationId: rollbackTicket
+      summary: Record that the change of an action ticket was reverted.
+      x-ct-permission: "tickets:manage"
+      parameters:
+        - $ref: "#/components/parameters/TicketID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RollbackRequest"
+      responses:
+        "200":
+          description: Rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ticket"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Not an action ticket in a state that can be rolled back.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
 components:
   parameters:
+    Period:
+      name: period
+      in: path
+      required: true
+      description: Billing period, YYYY-MM.
+      schema:
+        type: string
+        pattern: "^[0-9]{4}-(0[1-9]|1[0-2])$"
+    Version:
+      name: version
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    ReportID:
+      name: report_id
+      in: path
+      required: true
+      schema:
+        type: string
+    TicketID:
+      name: ticket_id
+      in: path
+      required: true
+      schema:
+        type: string
     FindingID:
       name: finding_id
       in: path
@@ -2726,3 +3377,401 @@ components:
                 type: integer
               cost:
                 $ref: "#/components/schemas/Decimal"
+    CostCenter:
+      type: object
+      required: [cost_center_id, name, gl_account, active]
+      properties:
+        cost_center_id: { type: string }
+        name: { type: string }
+        gl_account: { type: string }
+        active: { type: boolean }
+    CostCenterInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        gl_account: { type: string }
+        active: { type: boolean }
+    CostCenterList:
+      type: object
+      required: [cost_centers]
+      properties:
+        cost_centers:
+          type: array
+          items: { $ref: "#/components/schemas/CostCenter" }
+    ChargebackMapping:
+      type: object
+      required: [dimension, values]
+      properties:
+        dimension:
+          type: string
+          description: sub_account_id, or tag:<key>.
+        values:
+          type: array
+          items:
+            type: object
+            required: [value, cost_center_id]
+            properties:
+              value: { type: string }
+              cost_center_id: { type: string }
+    ChargebackPeriodSummary:
+      type: object
+      required: [billing_period, status, pending]
+      properties:
+        billing_period: { type: string }
+        status: { type: string, enum: [open, locked] }
+        current_version: { type: integer }
+        pending: { type: boolean }
+    ChargebackPeriodList:
+      type: object
+      required: [periods]
+      properties:
+        periods:
+          type: array
+          items: { $ref: "#/components/schemas/ChargebackPeriodSummary" }
+    ChargebackTotal:
+      type: object
+      required: [currency, usage, adjustments, total, billed_cost, unallocated]
+      properties:
+        currency: { type: string }
+        usage: { $ref: "#/components/schemas/Decimal" }
+        adjustments: { $ref: "#/components/schemas/Decimal" }
+        total: { $ref: "#/components/schemas/Decimal" }
+        billed_cost: { $ref: "#/components/schemas/Decimal" }
+        unallocated: { $ref: "#/components/schemas/Decimal" }
+    CenterTotal:
+      type: object
+      required: [cost_center_id, name, currency, usage, adjustments, total]
+      properties:
+        cost_center_id: { type: string, description: Empty for unallocated cost. }
+        name: { type: string }
+        currency: { type: string }
+        usage: { $ref: "#/components/schemas/Decimal" }
+        adjustments: { $ref: "#/components/schemas/Decimal" }
+        total: { $ref: "#/components/schemas/Decimal" }
+    ReconciliationReference:
+      type: object
+      required: [amount, difference, within_tolerance]
+      properties:
+        amount: { $ref: "#/components/schemas/Decimal" }
+        difference: { $ref: "#/components/schemas/Decimal" }
+        within_tolerance: { type: boolean }
+        refs: { type: string }
+    PeriodReconciliation:
+      type: object
+      required: [source_id, currency, mart_billed_cost, ok]
+      properties:
+        source_id: { type: string }
+        currency: { type: string }
+        mart_billed_cost: { $ref: "#/components/schemas/Decimal" }
+        cost_explorer: { $ref: "#/components/schemas/ReconciliationReference" }
+        invoice: { $ref: "#/components/schemas/ReconciliationReference" }
+        ok: { type: boolean }
+    PeriodVersion:
+      type: object
+      required: [version, kind, status, reason, dimension, basis, content_hash, line_count, totals, reconciliation, source_runs, requested_by, requested_at]
+      properties:
+        version: { type: integer }
+        kind: { type: string, enum: [close, restatement] }
+        status: { type: string, enum: [pending, approved, rejected] }
+        reason: { type: string }
+        override_reason: { type: string }
+        dimension: { type: string }
+        basis: { type: string }
+        content_hash: { type: string }
+        line_count: { type: integer }
+        totals:
+          type: array
+          items: { $ref: "#/components/schemas/ChargebackTotal" }
+        reconciliation:
+          type: array
+          items: { $ref: "#/components/schemas/PeriodReconciliation" }
+        source_runs:
+          type: object
+          additionalProperties: { type: string }
+        requested_by: { type: string }
+        requested_by_email: { type: string }
+        requested_at: { type: string, format: date-time }
+        approval_request_id: { type: string }
+        decided_by: { type: string }
+        decided_at: { type: string, format: date-time }
+    ChargebackLine:
+      type: object
+      required: [line_no, kind, cost_center_id, currency, billed_cost, amount]
+      properties:
+        line_no: { type: integer }
+        kind: { type: string, enum: [usage, adjustment] }
+        cost_center_id: { type: string }
+        sub_account_id: { type: string }
+        service_code: { type: string }
+        adjustment_id: { type: string }
+        description: { type: string }
+        currency: { type: string }
+        billed_cost: { $ref: "#/components/schemas/Decimal" }
+        amount: { $ref: "#/components/schemas/Decimal" }
+    PeriodVersionDetail:
+      allOf:
+        - $ref: "#/components/schemas/PeriodVersion"
+        - type: object
+          required: [lines, cost_centers, verified]
+          properties:
+            lines:
+              type: array
+              items: { $ref: "#/components/schemas/ChargebackLine" }
+            cost_centers:
+              type: array
+              items: { $ref: "#/components/schemas/CenterTotal" }
+            verified:
+              type: boolean
+              description: The stored lines still produce the stored content hash.
+    Drift:
+      type: object
+      required: [currency, locked, current, difference]
+      properties:
+        currency: { type: string }
+        locked: { $ref: "#/components/schemas/Decimal" }
+        current: { $ref: "#/components/schemas/Decimal" }
+        difference: { $ref: "#/components/schemas/Decimal" }
+    Adjustment:
+      type: object
+      required: [adjustment_id, billing_period, cost_center_id, currency, amount, reason, created_by, created_at, used]
+      properties:
+        adjustment_id: { type: string }
+        billing_period: { type: string }
+        cost_center_id: { type: string }
+        currency: { type: string }
+        amount: { $ref: "#/components/schemas/Decimal" }
+        reason: { type: string }
+        created_by: { type: string }
+        created_by_email: { type: string }
+        created_at: { type: string, format: date-time }
+        used: { type: boolean }
+    AdjustmentInput:
+      type: object
+      required: [cost_center_id, currency, amount, reason]
+      properties:
+        cost_center_id: { type: string }
+        currency: { type: string }
+        amount: { $ref: "#/components/schemas/Decimal" }
+        reason: { type: string }
+    Invoice:
+      type: object
+      required: [source_id, billing_period, invoice_ref, currency, amount, entered_at]
+      properties:
+        source_id: { type: string }
+        billing_period: { type: string }
+        invoice_ref: { type: string }
+        currency: { type: string }
+        amount: { $ref: "#/components/schemas/Decimal" }
+        entered_at: { type: string, format: date-time }
+    InvoiceInput:
+      type: object
+      required: [source_id, invoice_ref, currency, amount]
+      properties:
+        source_id: { type: string }
+        invoice_ref: { type: string }
+        currency: { type: string }
+        amount: { $ref: "#/components/schemas/Decimal" }
+    ChargebackPeriod:
+      type: object
+      required: [billing_period, status, ended, dimension, versions, reconciliation, preview, preview_totals, drift, adjustments, invoices]
+      properties:
+        billing_period: { type: string }
+        status: { type: string, enum: [open, locked] }
+        current_version: { type: integer }
+        ended: { type: boolean }
+        dimension: { type: string }
+        versions:
+          type: array
+          items: { $ref: "#/components/schemas/PeriodVersion" }
+        reconciliation:
+          type: array
+          items: { $ref: "#/components/schemas/PeriodReconciliation" }
+        preview:
+          type: array
+          items: { $ref: "#/components/schemas/CenterTotal" }
+        preview_totals:
+          type: array
+          items: { $ref: "#/components/schemas/ChargebackTotal" }
+        drift:
+          type: array
+          items: { $ref: "#/components/schemas/Drift" }
+        adjustments:
+          type: array
+          items: { $ref: "#/components/schemas/Adjustment" }
+        invoices:
+          type: array
+          items: { $ref: "#/components/schemas/Invoice" }
+    VersionRequest:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [close, restatement] }
+        reason: { type: string }
+        override_reason:
+          type: string
+          description: Required (10+ characters) when the period does not reconcile.
+    VersionRequested:
+      type: object
+      required: [version, approval]
+      properties:
+        version: { $ref: "#/components/schemas/PeriodVersion" }
+        approval: { $ref: "#/components/schemas/Approval" }
+    ReportFile:
+      type: object
+      required: [name, content_type, sha256, size_bytes]
+      properties:
+        name: { type: string }
+        content_type: { type: string }
+        sha256: { type: string }
+        size_bytes: { type: integer }
+    Report:
+      type: object
+      required: [report_id, kind, billing_period, locale, status, created_at]
+      properties:
+        report_id: { type: string }
+        kind: { type: string, enum: [monthly, chargeback] }
+        billing_period: { type: string }
+        version: { type: integer }
+        locale: { type: string, enum: [vi, en] }
+        status: { type: string, enum: [pending, ready, failed] }
+        error: { type: string }
+        requested_by: { type: string }
+        created_at: { type: string, format: date-time }
+        ready_at: { type: string, format: date-time }
+        files:
+          type: array
+          items: { $ref: "#/components/schemas/ReportFile" }
+    ReportList:
+      type: object
+      required: [reports]
+      properties:
+        reports:
+          type: array
+          items: { $ref: "#/components/schemas/Report" }
+    ReportRequest:
+      type: object
+      required: [kind, billing_period]
+      properties:
+        kind: { type: string, enum: [monthly, chargeback] }
+        billing_period: { type: string }
+        version: { type: integer }
+        locale: { type: string, enum: [vi, en] }
+    ReportSchedule:
+      type: object
+      required: [enabled, day, locale]
+      properties:
+        enabled: { type: boolean }
+        day: { type: integer, minimum: 1, maximum: 28 }
+        locale: { type: string, enum: [vi, en] }
+    TicketItem:
+      type: object
+      required: [item_no, text]
+      properties:
+        item_no: { type: integer }
+        text: { type: string }
+        done_by: { type: string }
+        done_at: { type: string, format: date-time }
+    TicketEvent:
+      type: object
+      required: [kind, data, created_at]
+      properties:
+        kind: { type: string, enum: [created, status, assigned, comment, checklist, follow_up, sla_breached] }
+        actor_id: { type: string }
+        actor_email: { type: string }
+        body: { type: string }
+        data: { type: object, additionalProperties: true }
+        created_at: { type: string, format: date-time }
+    TicketFollowup:
+      type: object
+      required: [day, due_at, status, observed]
+      properties:
+        day: { type: integer, enum: [1, 7, 30] }
+        due_at: { type: string, format: date-time }
+        status: { type: string, enum: [pending, done, cancelled] }
+        observed: { type: object, additionalProperties: true }
+        checked_at: { type: string, format: date-time }
+    Ticket:
+      type: object
+      required: [ticket_id, ticket_no, title, description, kind, priority, status, created_by, created_at, updated_at, response_due_at, resolve_due_at, response_breached, resolve_breached]
+      properties:
+        ticket_id: { type: string }
+        ticket_no: { type: integer }
+        title: { type: string }
+        description: { type: string }
+        kind: { type: string, enum: [general, action, anomaly] }
+        priority: { type: string, enum: [p1, p2, p3, p4] }
+        status: { type: string, enum: [open, in_progress, resolved, closed, cancelled, rolled_back] }
+        assignee_id: { type: string }
+        assignee_email: { type: string }
+        action_id: { type: string }
+        anomaly_id: { type: string }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        response_due_at: { type: string, format: date-time }
+        resolve_due_at: { type: string, format: date-time }
+        first_response_at: { type: string, format: date-time }
+        resolved_at: { type: string, format: date-time }
+        closed_at: { type: string, format: date-time }
+        response_breached: { type: boolean }
+        resolve_breached: { type: boolean }
+        checklist:
+          type: array
+          items: { $ref: "#/components/schemas/TicketItem" }
+        events:
+          type: array
+          items: { $ref: "#/components/schemas/TicketEvent" }
+        followups:
+          type: array
+          items: { $ref: "#/components/schemas/TicketFollowup" }
+    TicketList:
+      type: object
+      required: [tickets]
+      properties:
+        tickets:
+          type: array
+          items: { $ref: "#/components/schemas/Ticket" }
+    TicketInput:
+      type: object
+      required: [title, priority]
+      properties:
+        title: { type: string }
+        description: { type: string }
+        priority: { type: string, enum: [p1, p2, p3, p4] }
+        assignee_id: { type: string }
+        action_id: { type: string }
+        anomaly_id: { type: string }
+        checklist:
+          type: array
+          items: { type: string }
+        locale: { type: string, enum: [vi, en] }
+    TicketUpdate:
+      type: object
+      properties:
+        status: { type: string, enum: [open, in_progress, resolved, closed, cancelled] }
+        assignee_id: { type: string, description: Empty to unassign. }
+        comment: { type: string }
+    ChecklistUpdate:
+      type: object
+      required: [done]
+      properties:
+        done: { type: boolean }
+    RollbackRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string }
+    SlaTarget:
+      type: object
+      required: [response_hours, resolve_hours]
+      properties:
+        response_hours: { type: integer, minimum: 1 }
+        resolve_hours: { type: integer, minimum: 1 }
+    SlaTargets:
+      type: object
+      required: [targets]
+      properties:
+        targets:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/SlaTarget" }

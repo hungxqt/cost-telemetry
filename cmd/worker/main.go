@@ -7,6 +7,10 @@
 //	events.dispatch      routes outbox events to notification channels and the event bus
 //	notify.deliver       sends one notification (e-mail, webhook, Teams)
 //	maintenance.cleanup  removes expired sessions, login requests and old outbox events
+//	report.generate      builds a report (Excel, PDF, evidence pack)
+//	report.schedule      creates the monthly report on the tenant's day
+//	ticket.sla           marks tickets past their SLA
+//	ticket.followup      checks the result of action tickets after D+1, D+7 and D+30
 //
 // Locally there is no Step Functions; "ingest work" handles ingest.start instead.
 package main
@@ -29,19 +33,25 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hungxqt/cost-telemetry/internal/anomaly"
 	"github.com/hungxqt/cost-telemetry/internal/audit"
 	"github.com/hungxqt/cost-telemetry/internal/blob"
+	"github.com/hungxqt/cost-telemetry/internal/budget"
+	"github.com/hungxqt/cost-telemetry/internal/chargeback"
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/events"
 	"github.com/hungxqt/cost-telemetry/internal/identity"
 	"github.com/hungxqt/cost-telemetry/internal/jobs"
 	"github.com/hungxqt/cost-telemetry/internal/notify"
+	"github.com/hungxqt/cost-telemetry/internal/optimize"
 	"github.com/hungxqt/cost-telemetry/internal/pipeline"
 	"github.com/hungxqt/cost-telemetry/internal/platform/app"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
+	"github.com/hungxqt/cost-telemetry/internal/report"
 	"github.com/hungxqt/cost-telemetry/internal/secretref"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
+	"github.com/hungxqt/cost-telemetry/internal/ticket"
 )
 
 const (
@@ -171,6 +181,17 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 		}
 		return nil
 	}
+	reports := &report.Generator{Pool: pool, Logger: rt.Logger, Sources: report.Sources{Budgets: &budget.Service{Pool: pool, Logger: rt.Logger},
+		Anomalies: &anomaly.Service{Pool: pool}, Findings: &optimize.Service{Pool: pool}, Chargeback: &chargeback.Service{Pool: pool}}}
+	handlers[report.GenerateKind] = reports.Handle
+	handlers[report.ScheduleKind] = reports.HandleSchedule
+	tickets := &ticket.Worker{Pool: pool, Logger: rt.Logger}
+	handlers[ticket.SLAKind] = tickets.HandleSLA
+	handlers[ticket.FollowupKind] = tickets.HandleFollowups
+	go schedule(ctx, rt.Logger, pool, report.ScheduleKind, "report-schedule", time.Hour)
+	go schedule(ctx, rt.Logger, pool, ticket.SLAKind, "ticket-sla", 5*time.Minute)
+	go schedule(ctx, rt.Logger, pool, ticket.FollowupKind, "ticket-followup", time.Hour)
+
 	// Events enqueue their dispatch job when they are emitted; the sweep
 	// catches events emitted while a dispatch job was already running.
 	go schedule(ctx, rt.Logger, pool, events.DispatchKind, "dispatch", ncfg.DispatchInterval)

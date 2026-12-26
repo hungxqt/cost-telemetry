@@ -36,7 +36,7 @@ Cập nhật: 2026-12-24.
 | D8 | IdP | Amazon Cognito (liên kết OIDC/SAML) · OIDC/SAML trực tiếp trong Go | **Đã áp dụng: OIDC trực tiếp (`go-oidc`)**, 2026-12-25. SAML thêm khi khách yêu cầu; Cognito chỉ khi cần tài khoản cục bộ có MFA | — |
 | D10 | Phạm vi MVP | Xem §4 | Xem §4 | Giai đoạn 1 |
 | D11 | Cách chạy DuckDB | Nhúng trong `cmd/ingest` (CGO) · SQL trên PostgreSQL | **Đã áp dụng: nhúng trong `cmd/ingest`** ([spike](spikes/duckdb-transform.md), ADR-0004) | — |
-| D12 | Sinh PDF | `maroto/v2` · HTML → PDF bằng Chromium headless · bỏ PDF, chỉ Excel | Prototype ở Giai đoạn 3 | Giai đoạn 6 |
+| D12 | Sinh PDF | `maroto/v2` · HTML → PDF bằng Chromium headless · bỏ PDF, chỉ Excel | **Đã áp dụng: `maroto/v2`** với font Noto Sans nhúng sẵn, 2026-12-26 ([ADR-0013](adr/0013-reports-chargeback-tickets.md)) | — |
 | D13 | Sinh interface server Go từ OpenAPI (`oapi-codegen`) | Có · không (contract test như hiện tại) | **Tạm giữ contract test** (Giai đoạn 1 có 7 endpoint nghiệp vụ). Xem lại khi số endpoint tăng đáng kể | Không chặn |
 
 ## 4. Phân tích D10 và các NFR có dấu (*)

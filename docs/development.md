@@ -63,6 +63,8 @@ docker compose run --rm migrate /usr/local/bin/migrate breakglass-issue -tenant 
 
 Ở `local`, lệnh in mật khẩu và `totp_uri`; thêm URI vào ứng dụng TOTP rồi đăng nhập ở `http://localhost:8080/#/breakglass`. Người thứ nhất import ngân sách và gửi duyệt; người thứ hai duyệt. Worker ghi e-mail vào log (`CT_NOTIFY_EMAIL_TRANSPORT=log`); để thử webhook, đặt `CT_NOTIFY_WEBHOOK_HOSTS` là host của server nhận. Anomaly theo quy tắc chạy ở bước `analyze` của mỗi lượt `ingest run`.
 
+Thử chargeback, báo cáo và ticket ở local (Giai đoạn 6), cũng với hai người dùng break-glass ở trên: người thứ nhất (`finops_analyst`) tạo cost center và gửi khoá kỳ ở `#/chargeback`; người thứ hai (`approver`) duyệt ở `#/admin`. Báo cáo ở `#/reports` được worker sinh trong vài giây. Ticket ở `#/tickets`; SLA và theo dõi kết quả do worker kiểm (`docs/runbooks/tickets.md`). Không có biến cấu hình mới: lịch báo cáo, chiều phân bổ và SLA là setting của tenant.
+
 Đọc export thật của khách từ máy local: thay `file://` bằng `s3://<bucket>/<prefix>/<export-name>`, thêm `-role-arn` và `-region`, và cấp credential AWS cho container `ingest-worker` (ví dụ biến `AWS_PROFILE` và mount `~/.aws` chỉ đọc). Lake vẫn là thư mục local.
 
 Image PostgreSQL local nhúng sẵn script init, không bind-mount thư mục repo. Nhờ vậy Compose vẫn chạy khi Docker Desktop không chia sẻ thư mục chứa repo.
