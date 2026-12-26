@@ -211,6 +211,43 @@ describe('App', () => {
     })
   })
 
+  it('shows deduplicated savings with evidence and lets the owner accept', async () => {
+    window.location.hash = '#/optimization'
+    const owner = { subject: 'u7', user_id: 'u7', tenant_id: 'demo', permissions: ['authenticated', 'cost:read', 'findings:read', 'findings:respond'] }
+    const finding = {
+      finding_id: 'f1', recommendation_id: 'r-stop', category: 'resource', account_id: '222233334444', region: 'ap-southeast-1',
+      resource_id: 'i-0abc', resource_type: 'Ec2Instance', action_type: 'Stop', current_summary: 'm5.large', recommended_summary: 'stop',
+      currency: 'USD', monthly_cost: '70', monthly_savings: '55.50', implementation_effort: 'Low', restart_needed: false, rollback_possible: true,
+      origin: 'ComputeOptimizer', counted: true, owner: 'billing', owner_user_id: 'u7', owner_email: 'owner@example.com',
+      classification: 'idle', verification: 'confirmed', status: 'awaiting_owner', tags: {}, first_seen_at: '2027-03-01T00:00:00Z',
+      evidence: { metrics: [{ metric: 'CPUUtilization', stat: 'Maximum', points: 14, avg: '2.5', max: '3.1' }] },
+    }
+    const fetchMock = route({
+      '/api/v1/version': () => json({ version: '0.5.0', commit: 'abc', go_version: 'go1.27.5' }),
+      '/api/v1/me': () => json(owner),
+      '/api/v1/optimization/summary': () =>
+        json({ lines: [
+          { category: 'resource', status: 'awaiting_owner', currency: 'USD', findings: 1, monthly_savings: '55.5' },
+          { category: 'resource', status: 'open', currency: 'USD', findings: 1, monthly_savings: '8' },
+          { category: 'resource', status: 'rejected', currency: 'USD', findings: 1, monthly_savings: '1000' },
+          { category: 'commitment', status: 'open', currency: 'USD', findings: 1, monthly_savings: '100' },
+        ] }),
+      '/api/v1/optimization/findings/f1/response': () => new Response(null, { status: 204 }),
+      '/api/v1/optimization/findings': () => json({ findings: [finding] }),
+      '/api/v1/optimization/actions': () => json({ actions: [] }),
+    })
+    render(<App />)
+    // 55.5 + 8; rejected findings and commitments are not added.
+    await waitFor(() => expect(screen.getByTestId('savings-total').textContent).toContain('63,50'))
+    expect(await screen.findByText(/CPUUtilization Maximum: avg 2.5, max 3.1 \(14d\)/)).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Đồng ý' }))
+    await waitFor(() => {
+      const call = fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/f1/response'))
+      expect(JSON.parse(String(call?.[1]?.body))).toEqual({ decision: 'accept', note: '' })
+    })
+    expect(screen.queryByRole('button', { name: 'Đề xuất hành động' })).toBeNull()
+  })
+
   it('signs in with break-glass credentials', async () => {
     window.location.hash = '#/breakglass'
     let signedIn = false

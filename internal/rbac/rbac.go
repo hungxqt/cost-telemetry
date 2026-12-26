@@ -30,6 +30,13 @@ const (
 	AnomaliesRead       Permission = "anomalies:read"
 	AnomaliesManage     Permission = "anomalies:manage"
 	NotificationsManage Permission = "notifications:manage"
+	// Phase 4: optimization findings, the owner workflow and actions.
+	FindingsRead     Permission = "findings:read"
+	FindingsManage   Permission = "findings:manage"
+	FindingsRespond  Permission = "findings:respond"
+	ActionsPropose   Permission = "actions:propose"
+	ActionsApprove   Permission = "actions:approve"
+	ActionsImplement Permission = "actions:implement"
 )
 
 // Role is a role of a tenant user.
@@ -47,14 +54,18 @@ const (
 
 // Budgets are approved by approvers only (Finance), never by the analysts
 // who import them or by tenant administrators (segregation of duties).
+// Optimization actions follow the same split: analysts propose, approvers
+// approve, operations record what the customer's change process did, and
+// owners answer for their own resources.
 var matrix = map[Role][]Permission{
-	Viewer:        {CostRead, BudgetsRead, AnomaliesRead},
-	FinOpsAnalyst: {CostRead, IngestRead, IngestRun, BudgetsRead, BudgetsImport, AnomaliesRead, AnomaliesManage},
-	AppOwner:      {CostRead, BudgetsRead, AnomaliesRead},
-	Approver:      {CostRead, ApprovalsRead, ApprovalsDecide, BudgetsRead, BudgetsApprove, AnomaliesRead},
-	Operations:    {CostRead, IngestRead, AnomaliesRead},
+	Viewer: {CostRead, BudgetsRead, AnomaliesRead, FindingsRead},
+	FinOpsAnalyst: {CostRead, IngestRead, IngestRun, BudgetsRead, BudgetsImport, AnomaliesRead, AnomaliesManage,
+		FindingsRead, FindingsManage, FindingsRespond, ActionsPropose},
+	AppOwner:   {CostRead, BudgetsRead, AnomaliesRead, FindingsRead, FindingsRespond},
+	Approver:   {CostRead, ApprovalsRead, ApprovalsDecide, BudgetsRead, BudgetsApprove, AnomaliesRead, FindingsRead, ActionsApprove},
+	Operations: {CostRead, IngestRead, AnomaliesRead, FindingsRead, ActionsImplement},
 	TenantAdmin: {CostRead, IngestRead, IngestRun, UsersRead, UsersManage, ApprovalsRead, ApprovalsDecide, AuditRead,
-		BudgetsRead, AnomaliesRead, NotificationsManage},
+		BudgetsRead, AnomaliesRead, NotificationsManage, FindingsRead},
 }
 
 // Privileged reports whether granting or revoking r needs a second person

@@ -11,7 +11,9 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
+	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	ce "github.com/aws/aws-sdk-go-v2/service/costexplorer"
+	coh "github.com/aws/aws-sdk-go-v2/service/costoptimizationhub"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 
@@ -120,4 +122,46 @@ func (a AWSSources) CostExplorer(_ context.Context, tenant tenancy.ID, src dbgen
 		return nil, err
 	}
 	return ce.NewFromConfig(cfg), nil
+}
+
+// CostOptimizationHub returns the Cost Optimization Hub client of the payer
+// (or delegated administrator) account through the customer role, or nil for
+// file:// sources. The hub's endpoint is in the Cost Explorer Region.
+func (a AWSSources) CostOptimizationHub(_ context.Context, tenant tenancy.ID, src dbgen.CtDataSource) (*coh.Client, error) {
+	if strings.HasPrefix(src.ExportUri, "file://") {
+		return nil, nil
+	}
+	region := a.CostExplorerRegion
+	if region == "" {
+		region = "us-east-1"
+	}
+	cfg, err := a.assumed(tenant, src, region)
+	if err != nil {
+		return nil, err
+	}
+	return coh.NewFromConfig(cfg), nil
+}
+
+// CloudWatch returns a CloudWatch client of one workload account through the
+// source's telemetry role (same ExternalId), or nil when the source has none.
+func (a AWSSources) CloudWatch(_ context.Context, tenant tenancy.ID, src dbgen.CtDataSource, account, region string) (*cloudwatch.Client, error) {
+	if src.TelemetryRoleName == nil || *src.TelemetryRoleName == "" || strings.HasPrefix(src.ExportUri, "file://") {
+		return nil, nil
+	}
+	partition := "aws"
+	if src.RoleArn != nil {
+		if parts := strings.Split(*src.RoleArn, ":"); len(parts) > 1 {
+			partition = parts[1]
+		}
+	}
+	roleARN := "arn:" + partition + ":iam::" + account + ":role/" + *src.TelemetryRoleName
+	cfg := a.Config.Copy()
+	cfg.Region = region
+	provider := stscreds.NewAssumeRoleProvider(sts.NewFromConfig(a.Config), roleARN, func(o *stscreds.AssumeRoleOptions) {
+		o.ExternalID = aws.String(src.ExternalID)
+		o.RoleSessionName = "ct-telemetry-" + tenant.String()
+		o.Duration = time.Hour
+	})
+	cfg.Credentials = aws.NewCredentialsCache(provider)
+	return cloudwatch.NewFromConfig(cfg), nil
 }

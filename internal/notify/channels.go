@@ -47,6 +47,7 @@ const DeliverKind = "notify.deliver"
 var EventTypes = []string{
 	events.AnomalyDetected, events.BudgetThresholdCrossed, events.BudgetVersionApproved,
 	events.ApprovalRequested, events.ApprovalDecided, events.IngestRunFailed,
+	events.FindingsRefreshed, events.OwnerRequested, events.ActionApproved,
 }
 
 // Errors returned to the API.

@@ -1,0 +1,56 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Cost Telemetry read-only CloudWatch access in one workload account. Deploy it
+  to every workload account with a service-managed StackSet. The cell reads a
+  few utilization metrics of the resources that have optimization
+  recommendations, as evidence; it never changes anything.
+
+Parameters:
+  RoleName:
+    Type: String
+    Default: ct-cost-read-telemetry
+    AllowedPattern: "^ct-cost-read[A-Za-z0-9+=,.@_-]{0,52}$"
+    Description: Must start with the cell's customer role prefix (ct-cost-read) and match the source's telemetry role name.
+  CellIngestRoleArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:role/.+$"
+    Description: The cell's ingest task role (Terraform output ingest_task_role_arn).
+  ExternalId:
+    Type: String
+    MinLength: 16
+    MaxLength: 1224
+    AllowedPattern: "^[A-Za-z0-9+=,.@:/-]+$"
+    NoEcho: true
+    Description: The ExternalId of the data source (shown by "ingest source add").
+
+Resources:
+  TelemetryReadRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Ref RoleName
+      Description: Cost Telemetry read-only CloudWatch metrics for optimization evidence
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref CellIngestRoleArn
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: read-utilization-metrics
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # GetMetricData does not support resource-level permissions.
+              - Sid: ReadMetrics
+                Effect: Allow
+                Action: cloudwatch:GetMetricData
+                Resource: "*"
+
+Outputs:
+  RoleArn:
+    Value: !GetAtt TelemetryReadRole.Arn

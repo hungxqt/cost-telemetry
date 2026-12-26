@@ -34,6 +34,9 @@ const (
 	ApprovalDecided        = "approval.decided"
 	IngestRunFailed        = "ingest.run_failed"
 	NotificationTest       = "notification.test"
+	FindingsRefreshed      = "optimization.findings_refreshed"
+	OwnerRequested         = "optimization.owner_requested"
+	ActionApproved         = "optimization.action_approved"
 )
 
 // Severities, in increasing order.

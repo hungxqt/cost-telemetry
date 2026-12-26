@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cost Telemetry API
-  version: 0.4.0
+  version: 0.5.0
   description: |
     HTTP contract between the SPA and the Go API. Every operation declares
     x-ct-permission; the Go route table must match this file (contract test).
@@ -940,8 +940,324 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /api/v1/optimization/summary:
+    get:
+      operationId: getOptimizationSummary
+      summary: Counted monthly savings by category and status; each resource counts once.
+      x-ct-permission: "findings:read"
+      responses:
+        "200":
+          description: Summary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OptimizationSummary"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/optimization/findings:
+    get:
+      operationId: listFindings
+      summary: Active findings, largest savings first; only counted ones unless alternatives=true.
+      x-ct-permission: "findings:read"
+      parameters:
+        - name: status
+          in: query
+          description: Comma-separated statuses.
+          schema:
+            type: string
+        - name: mine
+          in: query
+          description: true for findings owned by the caller.
+          schema:
+            type: boolean
+        - name: account
+          in: query
+          schema:
+            type: string
+        - name: alternatives
+          in: query
+          schema:
+            type: boolean
+        - name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Findings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FindingList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/optimization/findings/{finding_id}:
+    get:
+      operationId: getFinding
+      summary: A finding with its evidence and every recommendation for the same resource.
+      x-ct-permission: "findings:read"
+      parameters:
+        - $ref: "#/components/parameters/FindingID"
+      responses:
+        "200":
+          description: The finding.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FindingDetail"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/optimization/findings/{finding_id}/owner-request:
+    post:
+      operationId: requestFindingOwner
+      summary: Ask the resource owner to answer an open finding.
+      x-ct-permission: "findings:manage"
+      parameters:
+        - $ref: "#/components/parameters/FindingID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Note"
+      responses:
+        "204":
+          description: Asked.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Not allowed in the current state.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/optimization/findings/{finding_id}/response:
+    post:
+      operationId: respondToFinding
+      summary: Accept, reject or except (until a date) a finding; the owner or an analyst.
+      x-ct-permission: "findings:respond"
+      parameters:
+        - $ref: "#/components/parameters/FindingID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FindingResponse"
+      responses:
+        "204":
+          description: Recorded.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Not allowed in the current state.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/optimization/findings/{finding_id}/actions:
+    post:
+      operationId: proposeAction
+      summary: Propose an action for an accepted finding.
+      x-ct-permission: "actions:propose"
+      parameters:
+        - $ref: "#/components/parameters/FindingID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProposeAction"
+      responses:
+        "201":
+          description: The action.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Action"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Not allowed in the current state.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/optimization/actions:
+    get:
+      operationId: listActions
+      summary: Actions, newest first.
+      x-ct-permission: "findings:read"
+      parameters:
+        - name: status
+          in: query
+          description: Comma-separated statuses.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Actions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActionList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/optimization/actions/export:
+    get:
+      operationId: exportApprovedActions
+      summary: Approved actions as CSV, the hand-off to the customer's change process.
+      x-ct-permission: "findings:read"
+      responses:
+        "200":
+          description: CSV file.
+          content:
+            text/csv:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/optimization/actions/{action_id}/submit:
+    post:
+      operationId: submitAction
+      summary: Ask for approval of a proposed action; only its proposer.
+      x-ct-permission: "actions:propose"
+      parameters:
+        - $ref: "#/components/parameters/ActionID"
+      responses:
+        "202":
+          description: The approval request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Approval"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Not allowed in the current state.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/optimization/actions/{action_id}/outcome:
+    post:
+      operationId: recordActionOutcome
+      summary: Record what the change process did, implemented (with the change ticket), rolled back or cancelled.
+      x-ct-permission: "actions:implement"
+      parameters:
+        - $ref: "#/components/parameters/ActionID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActionOutcome"
+      responses:
+        "204":
+          description: Recorded.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Not allowed in the current state.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/optimization/owners:
+    get:
+      operationId: getOwners
+      summary: The owner tag key and tag value to user mappings.
+      x-ct-permission: "findings:read"
+      responses:
+        "200":
+          description: Owners.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Owners"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: setOwners
+      summary: Replace the owner configuration and re-resolve the owners of every finding.
+      x-ct-permission: "findings:manage"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Owners"
+      responses:
+        "200":
+          description: Owners.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Owners"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 components:
   parameters:
+    FindingID:
+      name: finding_id
+      in: path
+      required: true
+      schema:
+        type: string
+    ActionID:
+      name: action_id
+      in: path
+      required: true
+      schema:
+        type: string
     CSRF:
       name: X-CT-Request
       in: header
@@ -1914,3 +2230,260 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Delivery"
+    OptimizationSummary:
+      type: object
+      required: [lines]
+      properties:
+        lines:
+          type: array
+          items:
+            type: object
+            required: [category, status, currency, findings, monthly_savings]
+            properties:
+              category:
+                type: string
+                enum: [resource, commitment]
+              status:
+                type: string
+              currency:
+                type: string
+              findings:
+                type: integer
+              monthly_savings:
+                $ref: "#/components/schemas/Decimal"
+    Finding:
+      type: object
+      required: [finding_id, recommendation_id, category, account_id, region, resource_id, resource_type, action_type, current_summary, recommended_summary, currency, monthly_cost, monthly_savings, implementation_effort, restart_needed, rollback_possible, origin, counted, owner, classification, verification, evidence, status, tags, first_seen_at]
+      properties:
+        finding_id:
+          type: string
+        recommendation_id:
+          type: string
+        category:
+          type: string
+          enum: [resource, commitment]
+        account_id:
+          type: string
+        region:
+          type: string
+        resource_id:
+          type: string
+        resource_arn:
+          type: string
+        resource_type:
+          type: string
+        action_type:
+          type: string
+        current_summary:
+          type: string
+        recommended_summary:
+          type: string
+        currency:
+          type: string
+        monthly_cost:
+          $ref: "#/components/schemas/Decimal"
+        monthly_savings:
+          $ref: "#/components/schemas/Decimal"
+        savings_percent:
+          $ref: "#/components/schemas/Decimal"
+        implementation_effort:
+          type: string
+        restart_needed:
+          type: boolean
+        rollback_possible:
+          type: boolean
+        origin:
+          type: string
+          description: The engine behind the recommendation, for example ComputeOptimizer.
+        source_refreshed_at:
+          type: string
+          format: date-time
+        counted:
+          type: boolean
+          description: True for the largest saving of the resource; only these add to totals.
+        owner:
+          type: string
+        owner_user_id:
+          type: string
+        owner_email:
+          type: string
+        classification:
+          type: string
+          enum: [idle, underutilized, active, unknown]
+        verification:
+          type: string
+          enum: [confirmed, contradicted, unverified]
+        evidence:
+          type: object
+          description: CloudWatch queries (namespace, metric, statistic, dimensions, period) and their statistics.
+        status:
+          type: string
+          enum: [open, awaiting_owner, accepted, rejected, excepted, actioned, resolved]
+        status_note:
+          type: string
+        exception_until:
+          type: string
+          format: date
+        tags:
+          type: object
+        first_seen_at:
+          type: string
+          format: date-time
+    FindingList:
+      type: object
+      required: [findings]
+      properties:
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/Finding"
+    FindingDetail:
+      type: object
+      required: [finding, alternatives]
+      properties:
+        finding:
+          $ref: "#/components/schemas/Finding"
+        alternatives:
+          type: array
+          items:
+            type: object
+            required: [finding_id, recommendation_id, action_type, monthly_savings, counted, recommended_summary]
+            properties:
+              finding_id:
+                type: string
+              recommendation_id:
+                type: string
+              action_type:
+                type: string
+              monthly_savings:
+                $ref: "#/components/schemas/Decimal"
+              counted:
+                type: boolean
+              recommended_summary:
+                type: string
+    Note:
+      type: object
+      additionalProperties: false
+      properties:
+        note:
+          type: string
+          maxLength: 1000
+    FindingResponse:
+      type: object
+      required: [decision]
+      additionalProperties: false
+      properties:
+        decision:
+          type: string
+          enum: [accept, reject, exception, reopen]
+        note:
+          type: string
+          maxLength: 1000
+        until:
+          type: string
+          format: date
+    ProposeAction:
+      type: object
+      required: [summary]
+      additionalProperties: false
+      properties:
+        summary:
+          type: string
+          maxLength: 1000
+        planned_date:
+          type: string
+          format: date
+    Action:
+      type: object
+      required: [action_id, finding_id, summary, risk, reversible, status, proposed_by, proposed_at, account_id, region, resource_id, resource_type, action_type, recommended_summary, monthly_savings, currency]
+      properties:
+        action_id:
+          type: string
+        finding_id:
+          type: string
+        summary:
+          type: string
+        risk:
+          type: string
+          enum: [low, medium, high]
+        reversible:
+          type: boolean
+        planned_date:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [proposed, pending_approval, approved, rejected, implemented, rolled_back, cancelled]
+        proposed_by:
+          type: string
+        proposed_by_email:
+          type: string
+        proposed_at:
+          type: string
+          format: date-time
+        approval_request_id:
+          type: string
+        change_ref:
+          type: string
+        outcome_note:
+          type: string
+        outcome_at:
+          type: string
+          format: date-time
+        account_id:
+          type: string
+        region:
+          type: string
+        resource_id:
+          type: string
+        resource_type:
+          type: string
+        action_type:
+          type: string
+        recommended_summary:
+          type: string
+        monthly_savings:
+          $ref: "#/components/schemas/Decimal"
+        currency:
+          type: string
+    ActionList:
+      type: object
+      required: [actions]
+      properties:
+        actions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Action"
+    ActionOutcome:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [implemented, rolled_back, cancelled]
+        change_ref:
+          type: string
+          maxLength: 200
+          description: The customer's change ticket; required for implemented.
+        note:
+          type: string
+          maxLength: 1000
+    Owners:
+      type: object
+      required: [tag_key, mappings]
+      additionalProperties: false
+      properties:
+        tag_key:
+          type: string
+          description: Resource tag whose value names the owner, for example owner or app.
+        mappings:
+          type: array
+          items:
+            type: object
+            required: [tag_value, email]
+            properties:
+              tag_value:
+                type: string
+              email:
+                type: string

@@ -17,6 +17,7 @@
 //	ingest work                                  run ingest.start jobs (local)
 //	ingest source add  -tenant T -id ID -name N -export URI [-role-arn ARN] [-region R] [-tag-keys a,b]
 //	ingest source list -tenant T
+//	ingest source telemetry -tenant T -id ID -role-name NAME   (empty NAME removes it)
 //	ingest sample -out DIR -uri URI [-months 13] [-accounts 5] [-resources 40]
 package main
 
@@ -44,6 +45,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/devdata"
 	"github.com/hungxqt/cost-telemetry/internal/jobs"
+	"github.com/hungxqt/cost-telemetry/internal/optimize"
 	"github.com/hungxqt/cost-telemetry/internal/pipeline"
 	"github.com/hungxqt/cost-telemetry/internal/platform/app"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
@@ -214,10 +216,25 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 			}
 			return c, nil
 		}}
+	optimizer := &optimize.Collector{Pool: pool, Logger: rt.Logger,
+		COH: func(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource) (optimize.COHAPI, error) {
+			c, err := sources.CostOptimizationHub(ctx, tenant, src)
+			if c == nil || err != nil {
+				return nil, err
+			}
+			return c, nil
+		},
+		CloudWatch: func(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource, account, region string) (optimize.CloudWatchAPI, error) {
+			c, err := sources.CloudWatch(ctx, tenant, src, account, region)
+			if c == nil || err != nil {
+				return nil, err
+			}
+			return c, nil
+		}}
 	p := &pipeline.Pipeline{
 		Pool: pool, Lake: lakeStore, WorkDir: filepath.Join(workDir, "runs"), Logger: rt.Logger,
 		LookbackMonths: cfg.LookbackMonths, Sources: sources,
-		Analyzers: []pipeline.Analyzer{detector, &budget.Evaluator{Pool: pool, Logger: rt.Logger}},
+		Analyzers: []pipeline.Analyzer{detector, &budget.Evaluator{Pool: pool, Logger: rt.Logger}, optimizer},
 	}
 	closeFn := func() {}
 	engine, err := transform.Open(transform.Options{
@@ -264,8 +281,8 @@ func work(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, p *pipeline.
 }
 
 func source(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, args []string, out io.Writer) error {
-	if len(args) == 0 || (args[0] != "add" && args[0] != "list") {
-		return errors.New("usage: ingest source add|list -tenant <tenant> [flags]")
+	if len(args) == 0 || (args[0] != "add" && args[0] != "list" && args[0] != "telemetry") {
+		return errors.New("usage: ingest source add|list|telemetry -tenant <tenant> [flags]")
 	}
 	fs := flag.NewFlagSet("source "+args[0], flag.ContinueOnError)
 	tenantFlag := fs.String("tenant", "", "tenant ID")
@@ -275,12 +292,30 @@ func source(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, args []str
 	roleARN := fs.String("role-arn", "", "read-only role in the customer account")
 	region := fs.String("region", "", "Region of the export bucket")
 	tagKeys := fs.String("tag-keys", "", "comma-separated resource tag keys for the mart, for example user_project,user_team")
+	telemetryRole := fs.String("role-name", "", "telemetry: name of the read-only CloudWatch role in every workload account (StackSet)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
 	tenant, err := tenancy.ParseID(*tenantFlag)
 	if err != nil {
 		return err
+	}
+	if args[0] == "telemetry" {
+		var name *string
+		if *telemetryRole != "" {
+			name = telemetryRole
+		}
+		return db.InTenant(ctx, pool, tenant, func(q *dbgen.Queries) error {
+			n, err := q.SetDataSourceTelemetryRole(ctx, dbgen.SetDataSourceTelemetryRoleParams{SourceID: *id, TelemetryRoleName: name})
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				return fmt.Errorf("source %s not found", *id)
+			}
+			_, err = fmt.Fprintf(out, "telemetry role of source %s set to %q\n", *id, *telemetryRole)
+			return err
+		})
 	}
 	if args[0] == "list" {
 		return db.InTenant(ctx, pool, tenant, func(q *dbgen.Queries) error {

@@ -38,9 +38,16 @@ Parameters:
     AllowedValues: ["true", "false"]
     Description: Allow ce:GetCostAndUsage for monthly reconciliation and ce:GetAnomalies for AWS Cost Anomaly Detection (Cost Explorer API requests, about USD 0.01 each, a few per pipeline run).
 
+  AllowCostOptimizationHub:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Allow reading AWS Cost Optimization Hub recommendations (which include Compute Optimizer). Deploy in the management or delegated administrator account of the hub to cover every member account. No charge.
+
 Conditions:
   HasKmsKey: !Not [!Equals [!Ref ExportKmsKeyArn, ""]]
   WithCostExplorer: !Equals [!Ref AllowCostExplorer, "true"]
+  WithCostOptimizationHub: !Equals [!Ref AllowCostOptimizationHub, "true"]
 
 Resources:
   CostReadRole:
@@ -93,6 +100,15 @@ Resources:
                   Action:
                     - ce:GetCostAndUsage
                     - ce:GetAnomalies
+                  Resource: "*"
+                - !Ref AWS::NoValue
+              - !If
+                - WithCostOptimizationHub
+                - Sid: ReadOptimizationRecommendations
+                  Effect: Allow
+                  Action:
+                    - cost-optimization-hub:ListRecommendations
+                    - cost-optimization-hub:GetRecommendation
                   Resource: "*"
                 - !Ref AWS::NoValue
 

@@ -36,6 +36,15 @@ export type ChannelInput = Schemas['ChannelInput']
 export type ChannelPatch = Schemas['ChannelPatch']
 export type ChannelCreated = Schemas['ChannelCreated']
 export type DeliveryList = Schemas['DeliveryList']
+export type OptimizationSummary = Schemas['OptimizationSummary']
+export type Finding = Schemas['Finding']
+export type FindingList = Schemas['FindingList']
+export type FindingDetail = Schemas['FindingDetail']
+export type FindingResponse = Schemas['FindingResponse']
+export type Action = Schemas['Action']
+export type ActionList = Schemas['ActionList']
+export type ActionOutcome = Schemas['ActionOutcome']
+export type Owners = Schemas['Owners']
 
 // ApiError carries the RFC 9457 problem returned by the API.
 export class ApiError extends Error {
@@ -242,4 +251,54 @@ export function listDeliveries(signal?: AbortSignal): Promise<DeliveryList> {
 
 export function breakglassLogin(email: string, password: string, code: string): Promise<void> {
   return request('POST', '/api/v1/auth/breakglass', { email, password, code })
+}
+// ---- optimization ----
+
+export const approvedActionsCSV = '/api/v1/optimization/actions/export'
+
+export function getOptimizationSummary(signal?: AbortSignal): Promise<OptimizationSummary> {
+  return request('GET', '/api/v1/optimization/summary', undefined, signal)
+}
+
+export function listFindings(params: { status?: string; mine?: boolean }, signal?: AbortSignal): Promise<FindingList> {
+  const q = new URLSearchParams()
+  if (params.status) q.set('status', params.status)
+  if (params.mine) q.set('mine', 'true')
+  return request('GET', `/api/v1/optimization/findings?${q.toString()}`, undefined, signal)
+}
+
+export function getFinding(id: string, signal?: AbortSignal): Promise<FindingDetail> {
+  return request('GET', `/api/v1/optimization/findings/${encodeURIComponent(id)}`, undefined, signal)
+}
+
+export function requestOwner(id: string, note: string): Promise<void> {
+  return request('POST', `/api/v1/optimization/findings/${encodeURIComponent(id)}/owner-request`, { note })
+}
+
+export function respondToFinding(id: string, response: FindingResponse): Promise<void> {
+  return request('POST', `/api/v1/optimization/findings/${encodeURIComponent(id)}/response`, response)
+}
+
+export function proposeAction(findingID: string, summary: string): Promise<Action> {
+  return request('POST', `/api/v1/optimization/findings/${encodeURIComponent(findingID)}/actions`, { summary })
+}
+
+export function listActions(signal?: AbortSignal): Promise<ActionList> {
+  return request('GET', '/api/v1/optimization/actions', undefined, signal)
+}
+
+export function submitAction(id: string): Promise<Approval> {
+  return request('POST', `/api/v1/optimization/actions/${encodeURIComponent(id)}/submit`)
+}
+
+export function recordOutcome(id: string, outcome: ActionOutcome): Promise<void> {
+  return request('POST', `/api/v1/optimization/actions/${encodeURIComponent(id)}/outcome`, outcome)
+}
+
+export function getOwners(signal?: AbortSignal): Promise<Owners> {
+  return request('GET', '/api/v1/optimization/owners', undefined, signal)
+}
+
+export function setOwners(owners: Owners): Promise<Owners> {
+  return request('PUT', '/api/v1/optimization/owners', owners)
 }

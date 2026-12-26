@@ -116,7 +116,7 @@ web/            SPA
 infra/          module và stack Terraform
 ```
 
-Module nghiệp vụ được thêm khi có nghiệp vụ thật. Giai đoạn 3 thêm `internal/events` (outbox, dispatch, EventBridge), `internal/notify` (kênh, gửi e-mail/webhook/Teams), `internal/budget` (template Excel, version, duyệt, ngưỡng) và `internal/anomaly` (quy tắc, AWS Cost Anomaly Detection).
+Module nghiệp vụ được thêm khi có nghiệp vụ thật. Giai đoạn 3 thêm `internal/events` (outbox, dispatch, EventBridge), `internal/notify` (kênh, gửi e-mail/webhook/Teams), `internal/budget` (template Excel, version, duyệt, ngưỡng) và `internal/anomaly` (quy tắc, AWS Cost Anomaly Detection). Giai đoạn 4 thêm `internal/optimize` (đề xuất từ Cost Optimization Hub, bằng chứng CloudWatch, workflow owner, hành động và duyệt).
 
 ## 6. Luồng chính
 

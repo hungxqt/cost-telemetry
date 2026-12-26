@@ -39,10 +39,23 @@ Chọn một trong hai:
 Role chỉ có:
 - `s3:ListBucket` và `s3:GetObject` trong prefix của export;
 - `kms:Decrypt` qua S3 nếu bucket dùng KMS key riêng;
-- `ce:GetCostAndUsage` để đối soát (tắt được, khi đó trang Tổng quan không có kết quả đối soát).
+- `ce:GetCostAndUsage` để đối soát và `ce:GetAnomalies` để đọc AWS Cost Anomaly Detection (tắt được bằng `AllowCostExplorer`);
+- `cost-optimization-hub:ListRecommendations` và `GetRecommendation` để đọc đề xuất tối ưu, gồm cả Compute Optimizer (tắt được bằng `AllowCostOptimizationHub`). Cost Optimization Hub phải được bật ở cấp organization, và role nên nằm ở management account hoặc account delegated administrator của hub, để thấy đề xuất của mọi account.
 
 Trust policy chỉ cho phép đúng role ingest của cell, kèm `sts:ExternalId`. Tên role phải bắt đầu bằng `ct-cost-read`, vì role ingest của cell chỉ được assume các role có prefix này.
 
 ## 4. Kiểm tra
 
 Chạy một lượt pipeline (nút **Lấy dữ liệu mới** hoặc `ingest run -tenant <tenant-id>`). Trang Tổng quan hiển thị độ mới dữ liệu và kết quả đối soát với Cost Explorer theo từng tháng (ngưỡng 0,5%).
+
+## 5. Bằng chứng sử dụng cho đề xuất tối ưu (tuỳ chọn)
+
+Để mỗi đề xuất (dừng, đổi cỡ, xoá) có bằng chứng từ CloudWatch, khách triển khai `telemetry-read-role.cfn.yaml` vào **mọi workload account** bằng một StackSet service-managed, với cùng `CellIngestRoleArn` và `ExternalId` của nguồn. Role chỉ có `cloudwatch:GetMetricData`; tên mặc định `ct-cost-read-telemetry`.
+
+Người vận hành khai báo tên role cho nguồn:
+
+```bash
+ingest source telemetry -tenant <tenant-id> -id <source-id> -role-name ct-cost-read-telemetry
+```
+
+Mỗi lượt pipeline đọc tối đa 200 tài nguyên có tiết kiệm lớn nhất, mỗi tài nguyên một lần mỗi ngày, 2 metric theo ngày trong 14 ngày (khoảng vài nghìn metric mỗi tháng; xem giá `GetMetricData`). Thiếu role ở một account thì các đề xuất của account đó ở trạng thái `unverified` và lượt chạy có cảnh báo.

@@ -30,6 +30,12 @@ const (
 	PermissionAnomaliesRead       = rbac.AnomaliesRead
 	PermissionAnomaliesManage     = rbac.AnomaliesManage
 	PermissionNotificationsManage = rbac.NotificationsManage
+
+	PermissionFindingsRead     = rbac.FindingsRead
+	PermissionFindingsManage   = rbac.FindingsManage
+	PermissionFindingsRespond  = rbac.FindingsRespond
+	PermissionActionsPropose   = rbac.ActionsPropose
+	PermissionActionsImplement = rbac.ActionsImplement
 )
 
 // SessionCookie is the name of the session cookie.

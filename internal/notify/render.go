@@ -39,6 +39,9 @@ var titles = map[string]text{
 	events.ApprovalDecided:        {"Approval decided", "Yêu cầu đã được quyết định"},
 	events.IngestRunFailed:        {"Cost data refresh failed", "Cập nhật dữ liệu chi phí thất bại"},
 	events.NotificationTest:       {"Test notification", "Thông báo thử"},
+	events.FindingsRefreshed:      {"New optimization findings", "Có đề xuất tối ưu mới"},
+	events.OwnerRequested:         {"Your answer is needed on an optimization finding", "Cần owner trả lời về một đề xuất tối ưu"},
+	events.ActionApproved:         {"Optimization action approved", "Hành động tối ưu đã được duyệt"},
 }
 
 var labels = map[string]text{
@@ -60,6 +63,10 @@ var labels = map[string]text{
 	"channel":    {"Channel", "Kênh"},
 	"source":     {"Source", "Nguồn"},
 	"total_name": {"whole tenant", "toàn tenant"},
+	"resource":   {"Resource", "Tài nguyên"},
+	"savings":    {"Monthly savings", "Tiết kiệm mỗi tháng"},
+	"owner":      {"Owner", "Owner"},
+	"findings":   {"New findings", "Đề xuất mới"},
 }
 
 func label(key, locale string) string { return labels[key].in(locale) }
@@ -72,6 +79,9 @@ var links = map[string]string{
 	events.ApprovalRequested:      "/#/admin",
 	events.ApprovalDecided:        "/#/admin",
 	events.IngestRunFailed:        "/",
+	events.FindingsRefreshed:      "/#/optimization",
+	events.OwnerRequested:         "/#/optimization",
+	events.ActionApproved:         "/#/optimization",
 }
 
 func str(v any) string {
@@ -162,6 +172,16 @@ func Render(e events.Envelope, locale, publicURL string) Message {
 		m.Summary = g("error")
 		add("run", g("run_id"))
 		add("error", g("error"))
+	case events.FindingsRefreshed:
+		m.Summary = fmt.Sprintf("%s: +%s %s", g("source_id"), g("new_findings"), label("findings", locale))
+		add("findings", g("new_findings"))
+		add("savings", g("monthly_savings")+" "+g("currency"))
+	case events.OwnerRequested, events.ActionApproved:
+		m.Summary = fmt.Sprintf("%s %s: %s (%s %s)", g("resource_type"), g("resource_id"), g("action_type"), g("monthly_savings"), g("currency"))
+		add("resource", g("account_id")+" / "+g("region")+" / "+g("resource_id"))
+		add("savings", g("monthly_savings")+" "+g("currency"))
+		add("owner", g("owner_email"))
+		add("summary", g("summary"))
 	case events.NotificationTest:
 		m.Summary = text{"This channel is configured correctly.", "Kênh này đã được cấu hình đúng."}.in(locale)
 		add("channel", g("channel_id"))

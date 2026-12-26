@@ -137,7 +137,7 @@ const createDataSource = `-- name: CreateDataSource :one
 INSERT INTO ct.data_sources (source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region)
 VALUES ($1, $2, $3, $4,
         $5, $6, $7)
-RETURNING tenant_id, source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region, enabled, created_at, updated_at
+RETURNING tenant_id, source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region, enabled, created_at, updated_at, telemetry_role_name
 `
 
 type CreateDataSourceParams struct {
@@ -174,6 +174,7 @@ func (q *Queries) CreateDataSource(ctx context.Context, arg CreateDataSourcePara
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TelemetryRoleName,
 	)
 	return i, err
 }
@@ -333,7 +334,7 @@ func (q *Queries) FinishIngestRun(ctx context.Context, arg FinishIngestRunParams
 }
 
 const getDataSource = `-- name: GetDataSource :one
-SELECT tenant_id, source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region, enabled, created_at, updated_at FROM ct.data_sources WHERE source_id = $1
+SELECT tenant_id, source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region, enabled, created_at, updated_at, telemetry_role_name FROM ct.data_sources WHERE source_id = $1
 `
 
 func (q *Queries) GetDataSource(ctx context.Context, sourceID string) (CtDataSource, error) {
@@ -351,6 +352,7 @@ func (q *Queries) GetDataSource(ctx context.Context, sourceID string) (CtDataSou
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TelemetryRoleName,
 	)
 	return i, err
 }
@@ -442,7 +444,7 @@ func (q *Queries) LatestSucceededIngestRun(ctx context.Context) (CtIngestRun, er
 }
 
 const listDataSources = `-- name: ListDataSources :many
-SELECT tenant_id, source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region, enabled, created_at, updated_at FROM ct.data_sources ORDER BY source_id
+SELECT tenant_id, source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region, enabled, created_at, updated_at, telemetry_role_name FROM ct.data_sources ORDER BY source_id
 `
 
 func (q *Queries) ListDataSources(ctx context.Context) ([]CtDataSource, error) {
@@ -466,6 +468,7 @@ func (q *Queries) ListDataSources(ctx context.Context) ([]CtDataSource, error) {
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TelemetryRoleName,
 		); err != nil {
 			return nil, err
 		}
@@ -478,7 +481,7 @@ func (q *Queries) ListDataSources(ctx context.Context) ([]CtDataSource, error) {
 }
 
 const listEnabledDataSources = `-- name: ListEnabledDataSources :many
-SELECT tenant_id, source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region, enabled, created_at, updated_at FROM ct.data_sources WHERE enabled ORDER BY source_id
+SELECT tenant_id, source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region, enabled, created_at, updated_at, telemetry_role_name FROM ct.data_sources WHERE enabled ORDER BY source_id
 `
 
 func (q *Queries) ListEnabledDataSources(ctx context.Context) ([]CtDataSource, error) {
@@ -502,6 +505,7 @@ func (q *Queries) ListEnabledDataSources(ctx context.Context) ([]CtDataSource, e
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TelemetryRoleName,
 		); err != nil {
 			return nil, err
 		}

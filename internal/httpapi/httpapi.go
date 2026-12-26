@@ -59,6 +59,8 @@ type Deps struct {
 	Anomalies     AnomalyService
 	Notifications NotificationService
 	Breakglass    BreakglassService // nil disables break-glass sign-in
+	// Phase 4: optimization findings, owner workflow and actions.
+	Optimization OptimizationService
 	// SPA, when set, is served for GET requests outside /api/ (ADR-0007).
 	SPA fs.FS
 }
@@ -75,6 +77,7 @@ func Routes(d Deps) []Route {
 	a := adminHandlers{logger: d.Logger, identity: d.Identity, audit: d.Audit, auth: d.Login}
 	p := phase3Handlers{logger: d.Logger, budgets: d.Budgets, anomalies: d.Anomalies, channels: d.Notifications,
 		breakglass: d.Breakglass, auth: d.Login}
+	o := optimizationHandlers{logger: d.Logger, svc: d.Optimization}
 	return []Route{
 		{Method: http.MethodGet, Path: "/healthz", Permission: PermissionPublic, Handler: healthz},
 		{Method: http.MethodGet, Path: "/readyz", Permission: PermissionPublic, Handler: readyz(d.Logger, d.DB)},
@@ -115,6 +118,18 @@ func Routes(d Deps) []Route {
 		{Method: http.MethodDelete, Path: "/api/v1/admin/notification-channels/{channel_id}", Permission: PermissionNotificationsManage, Handler: p.deleteChannel},
 		{Method: http.MethodPost, Path: "/api/v1/admin/notification-channels/{channel_id}/test", Permission: PermissionNotificationsManage, Handler: p.testChannel},
 		{Method: http.MethodGet, Path: "/api/v1/admin/notification-deliveries", Permission: PermissionNotificationsManage, Handler: p.listDeliveries},
+		{Method: http.MethodGet, Path: "/api/v1/optimization/summary", Permission: PermissionFindingsRead, Handler: o.summary},
+		{Method: http.MethodGet, Path: "/api/v1/optimization/findings", Permission: PermissionFindingsRead, Handler: o.listFindings},
+		{Method: http.MethodGet, Path: "/api/v1/optimization/findings/{finding_id}", Permission: PermissionFindingsRead, Handler: o.getFinding},
+		{Method: http.MethodPost, Path: "/api/v1/optimization/findings/{finding_id}/owner-request", Permission: PermissionFindingsManage, Handler: o.requestOwner},
+		{Method: http.MethodPost, Path: "/api/v1/optimization/findings/{finding_id}/response", Permission: PermissionFindingsRespond, Handler: o.respond},
+		{Method: http.MethodPost, Path: "/api/v1/optimization/findings/{finding_id}/actions", Permission: PermissionActionsPropose, Handler: o.propose},
+		{Method: http.MethodGet, Path: "/api/v1/optimization/actions", Permission: PermissionFindingsRead, Handler: o.listActions},
+		{Method: http.MethodGet, Path: "/api/v1/optimization/actions/export", Permission: PermissionFindingsRead, Handler: o.exportActions},
+		{Method: http.MethodPost, Path: "/api/v1/optimization/actions/{action_id}/submit", Permission: PermissionActionsPropose, Handler: o.submitAction},
+		{Method: http.MethodPost, Path: "/api/v1/optimization/actions/{action_id}/outcome", Permission: PermissionActionsImplement, Handler: o.recordOutcome},
+		{Method: http.MethodGet, Path: "/api/v1/optimization/owners", Permission: PermissionFindingsRead, Handler: o.getOwners},
+		{Method: http.MethodPut, Path: "/api/v1/optimization/owners", Permission: PermissionFindingsManage, Handler: o.setOwners},
 	}
 }
 

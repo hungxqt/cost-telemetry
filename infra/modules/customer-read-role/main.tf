@@ -64,6 +64,12 @@ variable "export_kms_key_arn" {
   default     = ""
 }
 
+variable "allow_cost_optimization_hub" {
+  description = "Allow reading Cost Optimization Hub recommendations (management or delegated administrator account)."
+  type        = bool
+  default     = true
+}
+
 variable "allow_cost_explorer" {
   description = "Allow ce:GetCostAndUsage for reconciliation and ce:GetAnomalies for Cost Anomaly Detection."
   type        = bool
@@ -122,6 +128,15 @@ data "aws_iam_policy_document" "read" {
     content {
       sid       = "ReconcileWithCostExplorer"
       actions   = ["ce:GetCostAndUsage", "ce:GetAnomalies"]
+      resources = ["*"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.allow_cost_optimization_hub ? [1] : []
+    content {
+      sid       = "ReadOptimizationRecommendations"
+      actions   = ["cost-optimization-hub:ListRecommendations", "cost-optimization-hub:GetRecommendation"]
       resources = ["*"]
     }
   }

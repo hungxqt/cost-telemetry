@@ -571,6 +571,194 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/optimization/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Counted monthly savings by category and status; each resource counts once. */
+        get: operations["getOptimizationSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active findings, largest savings first; only counted ones unless alternatives=true. */
+        get: operations["listFindings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/findings/{finding_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A finding with its evidence and every recommendation for the same resource. */
+        get: operations["getFinding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/findings/{finding_id}/owner-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the resource owner to answer an open finding. */
+        post: operations["requestFindingOwner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/findings/{finding_id}/response": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept, reject or except (until a date) a finding; the owner or an analyst. */
+        post: operations["respondToFinding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/findings/{finding_id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose an action for an accepted finding. */
+        post: operations["proposeAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Actions, newest first. */
+        get: operations["listActions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/actions/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Approved actions as CSV, the hand-off to the customer's change process. */
+        get: operations["exportApprovedActions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/actions/{action_id}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask for approval of a proposed action; only its proposer. */
+        post: operations["submitAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/actions/{action_id}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record what the change process did, implemented (with the change ticket), rolled back or cancelled. */
+        post: operations["recordActionOutcome"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/owners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The owner tag key and tag value to user mappings. */
+        get: operations["getOwners"];
+        /** Replace the owner configuration and re-resolve the owners of every finding. */
+        put: operations["setOwners"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1014,6 +1202,136 @@ export interface components {
         DeliveryList: {
             deliveries: components["schemas"]["Delivery"][];
         };
+        OptimizationSummary: {
+            lines: {
+                /** @enum {string} */
+                category: "resource" | "commitment";
+                status: string;
+                currency: string;
+                findings: number;
+                monthly_savings: components["schemas"]["Decimal"];
+            }[];
+        };
+        Finding: {
+            finding_id: string;
+            recommendation_id: string;
+            /** @enum {string} */
+            category: "resource" | "commitment";
+            account_id: string;
+            region: string;
+            resource_id: string;
+            resource_arn?: string;
+            resource_type: string;
+            action_type: string;
+            current_summary: string;
+            recommended_summary: string;
+            currency: string;
+            monthly_cost: components["schemas"]["Decimal"];
+            monthly_savings: components["schemas"]["Decimal"];
+            savings_percent?: components["schemas"]["Decimal"];
+            implementation_effort: string;
+            restart_needed: boolean;
+            rollback_possible: boolean;
+            /** @description The engine behind the recommendation, for example ComputeOptimizer. */
+            origin: string;
+            /** Format: date-time */
+            source_refreshed_at?: string;
+            /** @description True for the largest saving of the resource; only these add to totals. */
+            counted: boolean;
+            owner: string;
+            owner_user_id?: string;
+            owner_email?: string;
+            /** @enum {string} */
+            classification: "idle" | "underutilized" | "active" | "unknown";
+            /** @enum {string} */
+            verification: "confirmed" | "contradicted" | "unverified";
+            /** @description CloudWatch queries (namespace, metric, statistic, dimensions, period) and their statistics. */
+            evidence: Record<string, never>;
+            /** @enum {string} */
+            status: "open" | "awaiting_owner" | "accepted" | "rejected" | "excepted" | "actioned" | "resolved";
+            status_note?: string;
+            /** Format: date */
+            exception_until?: string;
+            tags: Record<string, never>;
+            /** Format: date-time */
+            first_seen_at: string;
+        };
+        FindingList: {
+            findings: components["schemas"]["Finding"][];
+        };
+        FindingDetail: {
+            finding: components["schemas"]["Finding"];
+            alternatives: {
+                finding_id: string;
+                recommendation_id: string;
+                action_type: string;
+                monthly_savings: components["schemas"]["Decimal"];
+                counted: boolean;
+                recommended_summary: string;
+            }[];
+        };
+        Note: {
+            note?: string;
+        };
+        FindingResponse: {
+            /** @enum {string} */
+            decision: "accept" | "reject" | "exception" | "reopen";
+            note?: string;
+            /** Format: date */
+            until?: string;
+        };
+        ProposeAction: {
+            summary: string;
+            /** Format: date */
+            planned_date?: string;
+        };
+        Action: {
+            action_id: string;
+            finding_id: string;
+            summary: string;
+            /** @enum {string} */
+            risk: "low" | "medium" | "high";
+            reversible: boolean;
+            /** Format: date */
+            planned_date?: string;
+            /** @enum {string} */
+            status: "proposed" | "pending_approval" | "approved" | "rejected" | "implemented" | "rolled_back" | "cancelled";
+            proposed_by: string;
+            proposed_by_email?: string;
+            /** Format: date-time */
+            proposed_at: string;
+            approval_request_id?: string;
+            change_ref?: string;
+            outcome_note?: string;
+            /** Format: date-time */
+            outcome_at?: string;
+            account_id: string;
+            region: string;
+            resource_id: string;
+            resource_type: string;
+            action_type: string;
+            recommended_summary: string;
+            monthly_savings: components["schemas"]["Decimal"];
+            currency: string;
+        };
+        ActionList: {
+            actions: components["schemas"]["Action"][];
+        };
+        ActionOutcome: {
+            /** @enum {string} */
+            status: "implemented" | "rolled_back" | "cancelled";
+            /** @description The customer's change ticket; required for implemented. */
+            change_ref?: string;
+            note?: string;
+        };
+        Owners: {
+            /** @description Resource tag whose value names the owner, for example owner or app. */
+            tag_key: string;
+            mappings: {
+                tag_value: string;
+                email: string;
+            }[];
+        };
     };
     responses: {
         /** @description Not found. */
@@ -1054,6 +1372,8 @@ export interface components {
         };
     };
     parameters: {
+        FindingID: string;
+        ActionID: string;
         CSRF: "1";
         VersionID: string;
         ChannelID: string;
@@ -2122,6 +2442,364 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeliveryList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getOptimizationSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OptimizationSummary"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listFindings: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated statuses. */
+                status?: string;
+                /** @description true for findings owned by the caller. */
+                mine?: boolean;
+                account?: string;
+                alternatives?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Findings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getFinding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                finding_id: components["parameters"]["FindingID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The finding. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingDetail"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    requestFindingOwner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                finding_id: components["parameters"]["FindingID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Note"];
+            };
+        };
+        responses: {
+            /** @description Asked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Not allowed in the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    respondToFinding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                finding_id: components["parameters"]["FindingID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindingResponse"];
+            };
+        };
+        responses: {
+            /** @description Recorded. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Not allowed in the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    proposeAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                finding_id: components["parameters"]["FindingID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeAction"];
+            };
+        };
+        responses: {
+            /** @description The action. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Action"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Not allowed in the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listActions: {
+        parameters: {
+            query?: {
+                /** @description Comma-separated statuses. */
+                status?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Actions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    exportApprovedActions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CSV file. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    submitAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                action_id: components["parameters"]["ActionID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The approval request. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Approval"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Not allowed in the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    recordActionOutcome: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                action_id: components["parameters"]["ActionID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActionOutcome"];
+            };
+        };
+        responses: {
+            /** @description Recorded. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Not allowed in the current state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getOwners: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owners. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Owners"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setOwners: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Owners"];
+            };
+        };
+        responses: {
+            /** @description Owners. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Owners"];
                 };
             };
             400: components["responses"]["BadRequest"];

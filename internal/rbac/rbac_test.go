@@ -29,6 +29,16 @@ func TestMatrix(t *testing.T) {
 			t.Errorf("%s may approve budgets", r)
 		}
 	}
+	// Optimization actions: whoever proposes cannot approve.
+	for _, r := range Roles() {
+		p := PermissionsOf([]Role{r})
+		if p[ActionsPropose] && p[ActionsApprove] {
+			t.Errorf("%s may both propose and approve actions", r)
+		}
+	}
+	if !PermissionsOf([]Role{AppOwner})[FindingsRespond] || PermissionsOf([]Role{AppOwner})[ActionsPropose] {
+		t.Error("owners answer findings but do not propose actions")
+	}
 	if !PermissionsOf([]Role{FinOpsAnalyst})[BudgetsImport] || !admin[NotificationsManage] {
 		t.Error("analysts import budgets and admins manage notifications")
 	}

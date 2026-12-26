@@ -11,6 +11,24 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/platform/money"
 )
 
+type CtAction struct {
+	TenantID          string
+	ActionID          string
+	FindingID         string
+	Summary           string
+	Risk              string
+	Reversible        bool
+	PlannedDate       *time.Time
+	Status            string
+	ProposedBy        string
+	ProposedAt        time.Time
+	ApprovalRequestID *string
+	ChangeRef         *string
+	OutcomeNote       *string
+	OutcomeBy         *string
+	OutcomeAt         *time.Time
+}
+
 type CtAnomaly struct {
 	TenantID        string
 	AnomalyID       string
@@ -160,17 +178,63 @@ type CtCostReconciliation struct {
 
 // Cost data sources (Data Exports CUR 2.0) of a tenant.
 type CtDataSource struct {
-	TenantID     string
-	SourceID     string
-	Kind         string
-	DisplayName  string
-	ExportUri    string
-	RoleArn      *string
-	ExternalID   string
-	BucketRegion *string
-	Enabled      bool
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	TenantID          string
+	SourceID          string
+	Kind              string
+	DisplayName       string
+	ExportUri         string
+	RoleArn           *string
+	ExternalID        string
+	BucketRegion      *string
+	Enabled           bool
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	TelemetryRoleName *string
+}
+
+type CtFinding struct {
+	TenantID                string
+	FindingID               string
+	Source                  string
+	SourceID                string
+	RecommendationID        string
+	ResourceKey             string
+	Category                string
+	AccountID               string
+	Region                  string
+	ResourceID              string
+	ResourceArn             string
+	ResourceType            string
+	ActionType              string
+	CurrentSummary          string
+	RecommendedSummary      string
+	RecommendedResourceType string
+	Currency                string
+	MonthlyCost             money.Decimal
+	MonthlySavings          money.Decimal
+	SavingsPercent          *money.Decimal
+	ImplementationEffort    string
+	RestartNeeded           bool
+	RollbackPossible        bool
+	LookbackDays            *int32
+	Tags                    json.RawMessage
+	Origin                  string
+	SourceRefreshedAt       *time.Time
+	Counted                 bool
+	Active                  bool
+	OwnerValue              string
+	OwnerUserID             *string
+	Classification          string
+	Verification            string
+	Evidence                json.RawMessage
+	EvidenceAt              *time.Time
+	Status                  string
+	StatusNote              *string
+	StatusBy                *string
+	StatusAt                *time.Time
+	ExceptionUntil          *time.Time
+	FirstSeenAt             time.Time
+	LastSeenAt              time.Time
 }
 
 type CtIngestRun struct {
@@ -273,6 +337,13 @@ type CtOutboxEvent struct {
 	Payload      json.RawMessage
 	OccurredAt   time.Time
 	DispatchedAt *time.Time
+}
+
+type CtOwnerMapping struct {
+	TenantID  string
+	TagValue  string
+	UserID    string
+	UpdatedAt time.Time
 }
 
 type CtSession struct {

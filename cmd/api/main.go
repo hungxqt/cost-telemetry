@@ -21,6 +21,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/ingestctl"
 	"github.com/hungxqt/cost-telemetry/internal/notify"
 	"github.com/hungxqt/cost-telemetry/internal/oidcauth"
+	"github.com/hungxqt/cost-telemetry/internal/optimize"
 	"github.com/hungxqt/cost-telemetry/internal/platform/app"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 	"github.com/hungxqt/cost-telemetry/internal/platform/httpserver"
@@ -70,6 +71,8 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 	ids := &identity.Service{Pool: pool, IdleTimeout: authCfg.SessionIdle, MaxAge: authCfg.SessionMaxAge}
 	budgets := &budget.Service{Pool: pool, Identity: ids, Logger: rt.Logger}
 	ids.RegisterKind(identity.KindBudgetVersion, budgets.ApprovalKind())
+	optimizer := &optimize.Service{Pool: pool, Identity: ids}
+	ids.RegisterKind(identity.KindOptimizationAction, optimizer.ApprovalKind())
 	login := httpapi.AuthConfig{CookieSecure: authCfg.CookieSecure}
 	if authCfg.DefaultTenant != "" {
 		login.DefaultTenant = tenancy.ID(authCfg.DefaultTenant)
@@ -120,8 +123,9 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 			WebhookHosts: notifyCfg.WebhookHosts, AllowHTTP: rt.Base.Environment == config.EnvLocal,
 			EmailEnabled: notifyCfg.EmailTransport != "none",
 		}},
-		Breakglass: breakglass,
-		SPA:        webui.FS(),
+		Breakglass:   breakglass,
+		Optimization: optimizer,
+		SPA:          webui.FS(),
 	})
 	if err != nil {
 		return err

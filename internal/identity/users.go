@@ -406,6 +406,8 @@ func (s *Service) Decide(ctx context.Context, tenant tenancy.ID, actor Actor, pe
 const (
 	KindRoleChange    = "role_change"
 	KindBudgetVersion = "budget_version"
+	// KindOptimizationAction is an action on a finding (internal/optimize).
+	KindOptimizationAction = "optimization_action"
 )
 
 // ApprovalKind decides requests of one kind.
