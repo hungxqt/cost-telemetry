@@ -1,6 +1,6 @@
 # ADR-0006: AI agent viết bằng Go trên Bedrock Converse, chính sách Region theo deployment
 
-- Trạng thái: Đề xuất (phần ngôn ngữ và nguyên tắc data residency đã chốt qua D1 và D2)
+- Trạng thái: Chấp nhận (ngôn ngữ và residency qua D1, D2; model qua D3; cài đặt ở Giai đoạn 5, 2026-12-25)
 - Ngày: 2026-12-24
 
 ## Bối cảnh
@@ -56,6 +56,34 @@
 ## Đã có ở Giai đoạn 0
 
 `internal/assistant/policy.go` phân loại model identifier (in-Region, cross-Region, không xác định) và áp dụng quy tắc 8 tới 12. `cmd/agent` từ chối khởi động khi chính sách không hợp lệ.
+
+## Ghi chú triển khai (Giai đoạn 5)
+
+- **Model (D3):** Claude Sonnet 5 gọi in-Region ở `ap-southeast-1`. Model ID không nằm trong code; operator đặt `CT_AI_MODEL_ID` theo model đã bật trong account. Terraform chỉ cho task role của `agent` quyền `bedrock:InvokeModel` trên đúng ARN của model đó.
+- **Luồng:** API kiểm câu hỏi, ghi tin nhắn `pending` cùng quyền RBAC của người hỏi, rồi xếp job `assistant.answer` (`MaxAttempts` 2 vì mỗi lần chạy tốn token). `cmd/agent` nhận job, chạy vòng lặp và ghi câu trả lời. SPA hỏi lại hội thoại cho tới khi tin nhắn hết `pending`.
+- **Vòng lặp** (`internal/assistant/agent.go`):
+  - `Converse` với `ToolChoice` = Any, nên model luôn phải gọi tool.
+  - Câu trả lời cuối là tool `submit_answer` có JSON schema; Go kiểm schema.
+  - `Temperature` 0, tối đa 1.500 token ra mỗi lượt, timeout 90 giây cho cả câu hỏi.
+  - Tối đa `CT_AI_MAX_TOOL_ROUNDS` vòng tool (mặc định 6).
+  - SDK retry lỗi throttling và 5xx tối đa 3 lần.
+- **Tool** (`internal/assistant/tools.go`): `cost_query`, `cost_compare`, `dimension_values`, `list_anomalies`, `budget_status`, `list_findings`. Tool đọc qua semantic layer và service sẵn có, trong transaction của tenant lấy từ job. Mỗi tool kiểm quyền đã lưu trên tin nhắn. Tool bị từ chối trả lỗi cho model, không dừng câu hỏi.
+- **Kiểm số (quy tắc 16):** mọi con số trong câu trả lời phải trùng một số trong kết quả tool. Bộ đọc số hiểu cả cách viết tiếng Anh (`1,234.57`) và tiếng Việt (`1.234,57`). Ngày, năm 2000–2100 và số nguyên 0–10 được bỏ qua. Lệch thì gửi lại model, tối đa 2 lần; sau đó câu trả lời bị từ chối theo quy tắc.
+- **Lớp kiểm tất định (quy tắc 13)** chạy trước mọi lời gọi model. Các lý do chặn: `prompt_injection`, `raw_sql`, `secrets`, `other_tenant`, `empty`, `too_long` (> 2.000 byte). Câu bị chặn được trả lời ngay và ghi audit `assistant.question_blocked`.
+- **Guardrail (quy tắc 14):** Terraform tạo một Bedrock guardrail cho mỗi cell, mã hoá bằng key của cell:
+  - lọc nội dung mức HIGH;
+  - `PROMPT_ATTACK` trên input;
+  - ẩn e-mail, số điện thoại, tên;
+  - chặn access key, secret key, mật khẩu, số thẻ.
+  Contextual grounding chưa bật, vì phần kiểm số ở trên đã đối chiếu với kết quả tool.
+- **Giới hạn:** `CT_AI_USER_DAILY_QUESTIONS` câu mỗi người mỗi ngày UTC (mặc định 50). `CT_AI_TENANT_MONTHLY_BUDGET` là trần chi phí ước tính mỗi tenant mỗi tháng, cần giá token. Chạm giới hạn thì API trả 429.
+- **Đo:** mỗi câu hỏi ghi một dòng `assistant_usage`: model, prompt version, token vào và ra, chi phí ước tính (decimal), độ trễ, số vòng và kết quả. Tool đã gọi được lưu trên câu trả lời làm trích dẫn. Audit ghi `assistant.<kết quả>`.
+- **Lịch sử:** gửi 10 tin nhắn gần nhất của hội thoại, chưa cắt theo token.
+- **Đánh giá (quy tắc 17):** `internal/assistant/testdata/eval.yaml` có 14 câu, được nhúng vào binary. CI chạy bộ này với model giả. `agent eval -tenant <tenant-id>` chạy với model thật; mặc định cần đạt 90%.
+- **Chưa làm:**
+  - Embedding và hybrid search (ADR-0005), chờ spike với câu hỏi thật.
+  - Span OpenTelemetry riêng cho từng lời gọi model và tool.
+  - Trả lời dạng stream.
 
 ## Hệ quả
 

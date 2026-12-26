@@ -78,6 +78,15 @@ type AI struct {
 	GuardrailVersion       string
 	AllowCrossRegion       bool
 	CrossRegionApprovalRef string
+	// Prices per million tokens as decimal strings, for cost estimates and
+	// the tenant budget; empty means unknown (no estimate, no budget check).
+	PriceInputPerMTok  string
+	PriceOutputPerMTok string
+	// UserDailyQuestions caps questions per user per UTC day.
+	UserDailyQuestions int
+	// TenantMonthlyBudget caps the estimated cost per tenant per month; empty: none.
+	TenantMonthlyBudget string
+	MaxToolRounds       int
 }
 
 // LoadBase reads CT_ENVIRONMENT, CT_LOG_LEVEL, CT_LOG_FORMAT and CT_TRACES_EXPORTER.
@@ -148,9 +157,25 @@ func LoadAI(lookup LookupFunc) (AI, error) {
 		GuardrailVersion:       r.str("CT_AI_GUARDRAIL_VERSION", ""),
 		AllowCrossRegion:       r.boolean("CT_AI_ALLOW_CROSS_REGION", false),
 		CrossRegionApprovalRef: r.str("CT_AI_CROSS_REGION_APPROVAL_REF", ""),
+		PriceInputPerMTok:      r.str("CT_AI_PRICE_INPUT_PER_MTOK", ""),
+		PriceOutputPerMTok:     r.str("CT_AI_PRICE_OUTPUT_PER_MTOK", ""),
+		UserDailyQuestions:     int(r.int64("CT_AI_USER_DAILY_QUESTIONS", 50, 1, 10000)),
+		TenantMonthlyBudget:    r.str("CT_AI_TENANT_MONTHLY_BUDGET", ""),
+		MaxToolRounds:          int(r.int64("CT_AI_MAX_TOOL_ROUNDS", 6, 1, 20)),
+	}
+	for key, v := range map[string]string{"CT_AI_PRICE_INPUT_PER_MTOK": a.PriceInputPerMTok,
+		"CT_AI_PRICE_OUTPUT_PER_MTOK": a.PriceOutputPerMTok, "CT_AI_TENANT_MONTHLY_BUDGET": a.TenantMonthlyBudget} {
+		if v != "" && !decimalPattern.MatchString(v) {
+			r.fail(key, "must be a non-negative decimal such as 3.00, got %q", v)
+		}
+	}
+	if a.TenantMonthlyBudget != "" && (a.PriceInputPerMTok == "" || a.PriceOutputPerMTok == "") {
+		r.fail("CT_AI_TENANT_MONTHLY_BUDGET", "needs CT_AI_PRICE_INPUT_PER_MTOK and CT_AI_PRICE_OUTPUT_PER_MTOK")
 	}
 	return a, r.err()
 }
+
+var decimalPattern = regexp.MustCompile(`^[0-9]{1,12}(\.[0-9]{1,10})?$`)
 
 var regionPattern = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]$`)
 

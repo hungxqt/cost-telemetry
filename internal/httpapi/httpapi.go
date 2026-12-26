@@ -61,6 +61,8 @@ type Deps struct {
 	Breakglass    BreakglassService // nil disables break-glass sign-in
 	// Phase 4: optimization findings, owner workflow and actions.
 	Optimization OptimizationService
+	// Phase 5: the AI assistant; nil or disabled hides it.
+	Assistant AssistantService
 	// SPA, when set, is served for GET requests outside /api/ (ADR-0007).
 	SPA fs.FS
 }
@@ -78,6 +80,7 @@ func Routes(d Deps) []Route {
 	p := phase3Handlers{logger: d.Logger, budgets: d.Budgets, anomalies: d.Anomalies, channels: d.Notifications,
 		breakglass: d.Breakglass, auth: d.Login}
 	o := optimizationHandlers{logger: d.Logger, svc: d.Optimization}
+	ai := assistantHandlers{logger: d.Logger, svc: d.Assistant}
 	return []Route{
 		{Method: http.MethodGet, Path: "/healthz", Permission: PermissionPublic, Handler: healthz},
 		{Method: http.MethodGet, Path: "/readyz", Permission: PermissionPublic, Handler: readyz(d.Logger, d.DB)},
@@ -130,6 +133,11 @@ func Routes(d Deps) []Route {
 		{Method: http.MethodPost, Path: "/api/v1/optimization/actions/{action_id}/outcome", Permission: PermissionActionsImplement, Handler: o.recordOutcome},
 		{Method: http.MethodGet, Path: "/api/v1/optimization/owners", Permission: PermissionFindingsRead, Handler: o.getOwners},
 		{Method: http.MethodPut, Path: "/api/v1/optimization/owners", Permission: PermissionFindingsManage, Handler: o.setOwners},
+		{Method: http.MethodGet, Path: "/api/v1/assistant/status", Permission: PermissionAssistantUse, Handler: ai.status},
+		{Method: http.MethodPost, Path: "/api/v1/assistant/questions", Permission: PermissionAssistantUse, Handler: ai.ask},
+		{Method: http.MethodGet, Path: "/api/v1/assistant/conversations", Permission: PermissionAssistantUse, Handler: ai.conversations},
+		{Method: http.MethodGet, Path: "/api/v1/assistant/conversations/{conversation_id}", Permission: PermissionAssistantUse, Handler: ai.conversation},
+		{Method: http.MethodGet, Path: "/api/v1/admin/assistant/usage", Permission: PermissionAssistantUsage, Handler: ai.usage},
 	}
 }
 

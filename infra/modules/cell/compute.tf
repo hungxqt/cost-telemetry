@@ -239,7 +239,7 @@ resource "aws_iam_role_policy" "bootstrap_execution" {
 }
 
 locals {
-  task_policies = {
+  task_policies = merge({
     api = [
       { sid = "ConnectAsApp", actions = ["rds-db:connect"], resources = ["${local.db_user_arn}/ct_app"] },
       # OIDC client secrets referenced as aws-sm:<arn> by configure-sso.
@@ -268,7 +268,7 @@ locals {
       # trust only this task role, with the source's ExternalId.
       { sid = "AssumeCustomerReadRoles", actions = ["sts:AssumeRole"], resources = ["arn:${local.partition}:iam::*:role/${var.customer_role_name_prefix}*"] },
     ]
-  }
+  }, local.ai_task_policies)
 }
 
 data "aws_iam_policy_document" "task" {
@@ -312,7 +312,7 @@ locals {
     { name = "CT_DATABASE_TLS_CA", value = "rds" },
   ]
 
-  containers = {
+  containers = merge({
     api = {
       image   = var.backend_image
       command = ["/usr/local/bin/api"]
@@ -322,7 +322,7 @@ locals {
         { name = "CT_AUTH_REDIRECT_URL", value = "https://${var.domain_name}/api/v1/auth/callback" },
         { name = "CT_AUTH_DEFAULT_TENANT", value = var.default_tenant },
         { name = "CT_AUTH_BREAKGLASS", value = tostring(var.breakglass_enabled) },
-      ], local.notify_env)
+      ], local.notify_env, local.ai_env)
     }
     worker = {
       image   = var.backend_image
@@ -365,9 +365,9 @@ locals {
         { name = "CT_COST_EXPLORER_REGION", value = var.cost_explorer_region },
       ])
     }
-  }
+  }, local.ai_containers)
 
-  task_sizes = merge(var.task_sizes, { bootstrap = var.task_sizes.migrate })
+  task_sizes = merge(var.task_sizes, { bootstrap = var.task_sizes.migrate, agent = var.task_sizes.worker })
 }
 
 resource "aws_ecs_task_definition" "this" {

@@ -248,6 +248,47 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: 'Đề xuất hành động' })).toBeNull()
   })
 
+  it('asks the assistant and shows the answer with its sources', async () => {
+    window.location.hash = '#/assistant'
+    const user = { subject: 'u1', user_id: 'u1', tenant_id: 'demo', permissions: ['authenticated', 'cost:read', 'assistant:use'] }
+    let asked = false
+    const answer = { message_id: 'm2', role: 'assistant', content: 'Chi phí tháng 3 là 1.234,57 USD.', status: 'done',
+      citations: [{ tool: 'cost_query', input: {} }], created_at: '2027-03-20T00:00:01Z' }
+    const fetchMock = route({
+      '/api/v1/version': () => json({ version: '0.6.0', commit: 'abc', go_version: 'go1.27.5' }),
+      '/api/v1/me': () => json(user),
+      '/api/v1/assistant/status': () => json({ enabled: true, model_id: 'provider.model-v1', region: 'ap-southeast-1', routing: 'in-region', guardrail: true }),
+      '/api/v1/assistant/questions': () => {
+        asked = true
+        return json({ conversation_id: 'c1', question: { ...answer, message_id: 'm1', role: 'user', content: 'q' }, answer: { ...answer, status: 'pending', content: '' } }, 202)
+      },
+      '/api/v1/assistant/conversations/c1': () =>
+        json({ conversation_id: 'c1', title: 'q', updated_at: '2027-03-20T00:00:00Z',
+          messages: [{ ...answer, message_id: 'm1', role: 'user', content: 'Chi phí tháng 3?', citations: [] }, answer] }),
+      '/api/v1/assistant/conversations': () => json({ conversations: asked ? [{ conversation_id: 'c1', title: 'Chi phí tháng 3?', updated_at: '2027-03-20T00:00:00Z' }] : [] }),
+    })
+    render(<App />)
+    expect(await screen.findByText(/provider.model-v1 · ap-southeast-1 · in-region/)).toBeDefined()
+    fireEvent.change(screen.getByLabelText('Hỏi về chi phí, ngân sách, bất thường hoặc tiết kiệm'), { target: { value: 'Chi phí tháng 3?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi' }))
+    expect(await screen.findByText('Chi phí tháng 3 là 1.234,57 USD.')).toBeDefined()
+    expect(screen.getByText('Dựa trên: cost_query')).toBeDefined()
+    const call = fetchMock.mock.calls.find((c) => String(c[0]) === '/api/v1/assistant/questions')
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ question: 'Chi phí tháng 3?' })
+  })
+
+  it('hides the assistant when AI is disabled', async () => {
+    window.location.hash = '#/assistant'
+    route({
+      '/api/v1/version': () => json({ version: '0.6.0', commit: 'abc', go_version: 'go1.27.5' }),
+      '/api/v1/me': () => json({ ...me, permissions: [...me.permissions, 'assistant:use'] }),
+      '/api/v1/assistant/status': () => json({ enabled: false, guardrail: false }),
+      '/api/v1/assistant/conversations': () => json({ conversations: [] }),
+    })
+    render(<App />)
+    expect(await screen.findByText(/Trợ lý AI đang tắt/)).toBeDefined()
+  })
+
   it('signs in with break-glass credentials', async () => {
     window.location.hash = '#/breakglass'
     let signedIn = false

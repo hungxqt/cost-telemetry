@@ -160,3 +160,26 @@ tr.alert td {
 th.num {
   text-align: right;
 }
+
+.assistant .bubble {
+  margin: 0.4rem 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+  white-space: pre-wrap;
+}
+
+.assistant .bubble.user {
+  background: #eef2f7;
+}
+
+.assistant .bubble.assistant {
+  background: #f7f7f2;
+}
+
+button.link {
+  background: none;
+  border: none;
+  color: #1f5fa8;
+  text-decoration: underline;
+  cursor: pointer;
+}

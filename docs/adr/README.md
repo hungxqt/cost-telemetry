@@ -17,7 +17,7 @@ Một số ADR ở trạng thái Đề xuất đã có phần được chốt qu
 | [0003](0003-async-jobs-and-orchestration.md) | Job bất đồng bộ trên PostgreSQL; điều phối pipeline bằng Step Functions | **Chấp nhận** (2026-12-25) |
 | [0004](0004-ingest-and-lake-format.md) | Ingestion bằng Go, transformation bằng SQL trên DuckDB, lake Parquet + manifest | **Chấp nhận** (D11, 2026-12-25: DuckDB nhúng) |
 | [0005](0005-search-in-postgres.md) | Hybrid search bằng PostgreSQL full-text + pgvector | Đề xuất (chờ spike chất lượng) |
-| [0006](0006-llm-access.md) | AI agent viết bằng Go trên Bedrock Converse, chính sách Region theo deployment | Đề xuất (ngôn ngữ và residency đã chốt, D1, D2) |
+| [0006](0006-llm-access.md) | AI agent viết bằng Go trên Bedrock Converse, chính sách Region theo deployment | Chấp nhận (D1, D2, D3; Giai đoạn 5) |
 | [0007](0007-frontend-static-spa.md) | Frontend là SPA tĩnh, do API phục vụ (Giai đoạn 2) | Đề xuất |
 | [0008](0008-security-baseline.md) | Baseline bảo mật | Đề xuất |
 | [0009](0009-language-and-runtime.md) | Go là ngôn ngữ backend duy nhất | **Chấp nhận** |

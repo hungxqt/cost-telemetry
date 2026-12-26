@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 
 	"github.com/hungxqt/cost-telemetry/internal/anomaly"
+	"github.com/hungxqt/cost-telemetry/internal/assistant"
 	"github.com/hungxqt/cost-telemetry/internal/audit"
 	"github.com/hungxqt/cost-telemetry/internal/budget"
 	"github.com/hungxqt/cost-telemetry/internal/cost"
@@ -25,6 +26,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/platform/app"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 	"github.com/hungxqt/cost-telemetry/internal/platform/httpserver"
+	"github.com/hungxqt/cost-telemetry/internal/platform/money"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 	webui "github.com/hungxqt/cost-telemetry/web"
 )
@@ -61,6 +63,22 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 	notifyCfg, err := config.LoadNotify(lookup, rt.Base.Environment)
 	if err != nil {
 		return fmt.Errorf("load notification configuration: %w", err)
+	}
+	aiCfg, err := config.LoadAI(lookup)
+	if err != nil {
+		return fmt.Errorf("load AI configuration: %w", err)
+	}
+	aiPolicy, err := assistant.NewPolicy(rt.Base.Environment, aiCfg)
+	if err != nil {
+		return fmt.Errorf("invalid AI policy: %w", err)
+	}
+	aiLimits := assistant.Limits{UserDailyQuestions: aiCfg.UserDailyQuestions}
+	if aiCfg.TenantMonthlyBudget != "" {
+		b, err := money.Parse(aiCfg.TenantMonthlyBudget)
+		if err != nil {
+			return err
+		}
+		aiLimits.TenantMonthlyBudget = &b
 	}
 	pool, err := db.Open(ctx, dbCfg, "ct-api")
 	if err != nil {
@@ -125,6 +143,7 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 		}},
 		Breakglass:   breakglass,
 		Optimization: optimizer,
+		Assistant:    &assistant.Service{Pool: pool, Policy: aiPolicy, Limits: aiLimits},
 		SPA:          webui.FS(),
 	})
 	if err != nil {

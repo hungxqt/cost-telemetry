@@ -43,6 +43,15 @@ mock_provider "aws" {
   mock_resource "aws_ecr_repository" {
     defaults = { arn = "arn:aws:ecr:ap-southeast-1:111122223333:repository/ct/test-cell/dev/backend" }
   }
+  mock_resource "aws_bedrock_guardrail" {
+    defaults = {
+      guardrail_arn = "arn:aws:bedrock:ap-southeast-1:111122223333:guardrail/abcdefgh0123"
+      guardrail_id  = "abcdefgh0123"
+    }
+  }
+  mock_resource "aws_bedrock_guardrail_version" {
+    defaults = { version = "1" }
+  }
   mock_data "aws_elb_service_account" {
     defaults = { arn = "arn:aws:iam::114774131450:root" }
   }
@@ -251,6 +260,10 @@ run "runtime_defaults_are_private_and_encrypted" {
     condition     = contains([for s in data.aws_iam_policy_document.task["worker"].statement : s.sid], "PublishEvents") && !contains([for s in data.aws_iam_policy_document.task["worker"].statement : s.sid], "SendEmail") && contains([for s in data.aws_iam_policy_document.task["migrate"].statement : s.sid], "WriteBreakglassSecret")
     error_message = "The worker may publish events but not send e-mail by default; migrate may store break-glass credentials."
   }
+  assert {
+    condition     = length(aws_ecs_service.agent) == 0 && length(aws_bedrock_guardrail.ai) == 0 && !contains(keys(aws_iam_role.task), "agent") && contains([for e in jsondecode(aws_ecs_task_definition.this["api"].container_definitions)[0].environment : "${e.name}=${e.value}"], "CT_AI_ENABLED=false")
+    error_message = "The AI assistant is off by default and has no role, service or guardrail."
+  }
 }
 
 run "ses_notifications_without_internet" {
@@ -339,4 +352,66 @@ run "rejects_mutable_image_reference" {
   }
 
   expect_failures = [var.backend_image]
+}
+run "ai_assistant_stays_in_region" {
+  command = apply
+
+  variables {
+    deployment_model = "customer_hosted"
+    egress           = "none"
+    ai_enabled       = true
+    ai_model_id      = "<in-region-model-id>"
+  }
+
+  assert {
+    condition     = length(aws_ecs_service.agent) == 1 && jsondecode(aws_ecs_task_definition.this["agent"].container_definitions)[0].command == ["/usr/local/bin/agent"]
+    error_message = "With AI enabled the cell runs one agent service."
+  }
+  assert {
+    condition     = contains(keys(aws_vpc_endpoint.interface), "bedrock-runtime")
+    error_message = "Without NAT, Bedrock is reached through its runtime endpoint."
+  }
+  assert {
+    condition     = one([for s in data.aws_iam_policy_document.task["agent"].statement : s.resources if s.sid == "InvokeConfiguredModel"]) == toset(["arn:aws:bedrock:ap-southeast-1::foundation-model/<in-region-model-id>"])
+    error_message = "The agent may invoke only the configured in-Region model."
+  }
+  assert {
+    condition     = alltrue([for sid in ["ConnectAsApp", "ApplyGuardrail", "DecryptGuardrail"] : contains([for s in data.aws_iam_policy_document.task["agent"].statement : s.sid], sid)])
+    error_message = "The agent connects as ct_app and may use the encrypted guardrail."
+  }
+  assert {
+    condition     = aws_bedrock_guardrail.ai[0].kms_key_arn == aws_kms_key.cell.arn && contains([for e in jsondecode(aws_ecs_task_definition.this["agent"].container_definitions)[0].environment : "${e.name}=${e.value}"], "CT_AI_GUARDRAIL_ID=abcdefgh0123")
+    error_message = "The guardrail is encrypted with the cell key and applied by the agent."
+  }
+  assert {
+    condition     = !contains([for e in jsondecode(aws_ecs_task_definition.this["agent"].container_definitions)[0].environment : e.name], "CT_AI_ALLOW_CROSS_REGION") && contains([for e in jsondecode(aws_ecs_task_definition.this["api"].container_definitions)[0].environment : "${e.name}=${e.value}"], "CT_AI_ENABLED=true")
+    error_message = "Inference stays in the Region unless an approval reference is given."
+  }
+  assert {
+    condition     = !contains([for s in data.aws_iam_policy_document.task["api"].statement : s.sid], "InvokeConfiguredModel")
+    error_message = "Only the agent may call the model."
+  }
+}
+
+run "rejects_ai_without_model" {
+  command = plan
+
+  variables {
+    ai_enabled = true
+  }
+
+  expect_failures = [var.ai_model_id]
+}
+
+run "prod_requires_ai_guardrail" {
+  command = plan
+
+  variables {
+    environment          = "prod"
+    ai_enabled           = true
+    ai_model_id          = "<in-region-model-id>"
+    ai_guardrail_enabled = false
+  }
+
+  expect_failures = [var.ai_guardrail_enabled]
 }

@@ -37,6 +37,9 @@ const (
 	ActionsPropose   Permission = "actions:propose"
 	ActionsApprove   Permission = "actions:approve"
 	ActionsImplement Permission = "actions:implement"
+	// Phase 5: the AI assistant. Its tools still check the permissions above.
+	AssistantUse   Permission = "assistant:use"
+	AssistantUsage Permission = "assistant:usage"
 )
 
 // Role is a role of a tenant user.
@@ -89,6 +92,15 @@ func Roles() []Role {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out
+}
+
+func init() {
+	// Every role may ask the assistant; what it can read depends on the
+	// asker's other permissions. Administrators see the tenant's AI usage.
+	for r := range matrix {
+		matrix[r] = append(matrix[r], AssistantUse)
+	}
+	matrix[TenantAdmin] = append(matrix[TenantAdmin], AssistantUsage)
 }
 
 // PermissionsOf returns the union of the roles' permissions.

@@ -36,6 +36,9 @@ const (
 	PermissionFindingsRespond  = rbac.FindingsRespond
 	PermissionActionsPropose   = rbac.ActionsPropose
 	PermissionActionsImplement = rbac.ActionsImplement
+
+	PermissionAssistantUse   = rbac.AssistantUse
+	PermissionAssistantUsage = rbac.AssistantUsage
 )
 
 // SessionCookie is the name of the session cookie.

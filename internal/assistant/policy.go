@@ -102,6 +102,9 @@ func NewPolicy(env config.Environment, cfg config.AI) (Policy, error) {
 	return p, nil
 }
 
+// profilePrefixes are the prefixes of system-defined inference profiles.
+var profilePrefixes = map[string]bool{"global": true, "us": true, "us-gov": true, "eu": true, "apac": true, "jp": true, "au": true, "ca": true}
+
 // ClassifyModel derives the routing of a Bedrock model identifier.
 //
 // Plain identifiers: a foundation model ID has the form "<provider>.<model>"
@@ -131,9 +134,13 @@ func ClassifyModel(id, region string) (Routing, error) {
 	}
 
 	base, _, _ := strings.Cut(id, ":")
+	first, _, _ := strings.Cut(base, ".")
 	switch dots := strings.Count(base, "."); {
 	case base == "" || strings.HasPrefix(base, ".") || strings.HasSuffix(base, "."):
 		return "", fmt.Errorf("%q is not a valid model identifier", id)
+	case dots >= 1 && profilePrefixes[first]:
+		// A geographic or global prefix is never a provider name, whatever follows.
+		return RoutingCrossRegion, nil
 	case dots == 1:
 		return RoutingInRegion, nil
 	case dots >= 2:

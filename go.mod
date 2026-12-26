@@ -37,6 +37,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/internal/configsources v1.5.20 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.20 // indirect
 	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.20 // indirect
+	github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.66.3 // indirect
 	github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.79.3 // indirect
 	github.com/aws/aws-sdk-go-v2/service/costoptimizationhub v1.37.3 // indirect
 	github.com/aws/aws-sdk-go-v2/service/eventbridge v1.57.3 // indirect

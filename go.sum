@@ -36,6 +36,8 @@ github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.20 h1:6w1/IgCQ1c1Z6MqCd8
 github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.20/go.mod h1:A1jumYEo8ceKoQlC9WXX4lBGSJHrjEUthYGZDhDSOeg=
 github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.20 h1:zXQAwhRiycHJYRk70aDVq5+1aAa07GFW6MMByNKOmfY=
 github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.20/go.mod h1:qKCDzTCKRN+i50+Z0TlvmgaQ/VMEWwFVIn/NpkTRB50=
+github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.66.3 h1:dKaiGC+2w+SxZ04zibqe+Xx43Jbmf45IfXt3HXWxRE4=
+github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.66.3/go.mod h1:7duBSEXFUypMnjDfIf7q8q15PETX4LGzcWrDdDMOSxI=
 github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.79.3 h1:znggt3vyzWOgxRH5L/Ei6u2pm3RFlLeuF22zqGrhQqg=
 github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.79.3/go.mod h1:VtVHvGB+03jtbFE5eCJQdrkAcwpnkl0OD1zDC3XyOPM=
 github.com/aws/aws-sdk-go-v2/service/costexplorer v1.78.3 h1:xUnZO0HJbrKyrtym8bU8vBi/ENL+ZPLUPV7lmsEtUUs=

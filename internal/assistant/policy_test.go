@@ -19,6 +19,9 @@ func TestClassifyModel(t *testing.T) {
 		{"cohere.embed-multilingual-v3", RoutingInRegion},
 		{"apac.anthropic.claude-sonnet-4-5-20250929-v1:0", RoutingCrossRegion},
 		{"global.anthropic.claude-sonnet-4-5-20250929-v1:0", RoutingCrossRegion},
+		// A profile prefix is cross-Region even when the rest has no second dot.
+		{"global.example-model", RoutingCrossRegion},
+		{"eu.example-model:0", RoutingCrossRegion},
 		{"arn:aws:bedrock:ap-southeast-1::foundation-model/anthropic.claude-3-haiku-20240307-v1:0", RoutingInRegion},
 		{"arn:aws:bedrock:ap-southeast-1:111122223333:provisioned-model/abc123", RoutingInRegion},
 		{"arn:aws:bedrock:ap-southeast-1:111122223333:inference-profile/apac.anthropic.claude-3-haiku-20240307-v1:0", RoutingCrossRegion},

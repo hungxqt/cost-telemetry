@@ -4,12 +4,13 @@ import { ApiError, breakglassLogin, getMe, getVersion, loginURL, logout, type Me
 import { translate, type Locale, type MessageKey } from './i18n'
 import { AdminPage } from './pages/AdminPage'
 import { AnomaliesPage } from './pages/AnomaliesPage'
+import { AssistantPage } from './pages/AssistantPage'
 import { BudgetsPage } from './pages/BudgetsPage'
 import { ExplorerPage } from './pages/ExplorerPage'
 import { OptimizationPage } from './pages/OptimizationPage'
 import { OverviewPage } from './pages/OverviewPage'
 
-type Page = 'overview' | 'explorer' | 'budgets' | 'anomalies' | 'optimization' | 'admin' | 'breakglass'
+type Page = 'overview' | 'explorer' | 'budgets' | 'anomalies' | 'optimization' | 'assistant' | 'admin' | 'breakglass'
 
 type Session = { kind: 'loading' } | { kind: 'signed-in'; me: Me } | { kind: 'anonymous' } | { kind: 'error' }
 
@@ -25,6 +26,8 @@ function pageFromHash(): Page {
       return 'anomalies'
     case '#/optimization':
       return 'optimization'
+    case '#/assistant':
+      return 'assistant'
     case '#/breakglass':
       return 'breakglass'
     default:
@@ -104,6 +107,11 @@ export function App() {
                 {t('navOptimization')}
               </a>
             )}
+            {permissions.includes('assistant:use') && (
+              <a href="#/assistant" aria-current={page === 'assistant' ? 'page' : undefined}>
+                {t('navAssistant')}
+              </a>
+            )}
             {canAdmin && (
               <a href="#/admin" aria-current={page === 'admin' ? 'page' : undefined}>
                 {t('navAdmin')}
@@ -160,6 +168,7 @@ export function App() {
         {session.kind === 'signed-in' && page === 'optimization' && (
           <OptimizationPage locale={locale} t={t} permissions={permissions} userID={session.me.user_id} />
         )}
+        {session.kind === 'signed-in' && page === 'assistant' && <AssistantPage t={t} />}
         {session.kind === 'signed-in' && page === 'admin' && canAdmin && <AdminPage t={t} permissions={permissions} userID={session.me.user_id} />}
       </main>
       <footer className="muted">

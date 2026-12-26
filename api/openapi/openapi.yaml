@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cost Telemetry API
-  version: 0.5.0
+  version: 0.6.0
   description: |
     HTTP contract between the SPA and the Go API. Every operation declares
     x-ct-permission; the Go route table must match this file (contract test).
@@ -1238,6 +1238,124 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Owners"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/assistant/status:
+    get:
+      operationId: getAssistantStatus
+      summary: Whether the AI assistant is enabled, with its model, Region and limits.
+      x-ct-permission: "assistant:use"
+      responses:
+        "200":
+          description: Status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssistantStatus"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/assistant/questions:
+    post:
+      operationId: askAssistant
+      summary: Ask a question; the answer is produced by the agent and polled from the conversation.
+      x-ct-permission: "assistant:use"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Question"
+      responses:
+        "202":
+          description: Queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Asked"
+        "200":
+          description: Refused at once by the input guard, without a model call.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Asked"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          description: The daily question limit or the monthly AI budget is reached.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/assistant/conversations:
+    get:
+      operationId: listConversations
+      summary: The caller's conversations, newest first.
+      x-ct-permission: "assistant:use"
+      responses:
+        "200":
+          description: Conversations.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/assistant/conversations/{conversation_id}:
+    get:
+      operationId: getConversation
+      summary: A conversation of the caller with its messages.
+      x-ct-permission: "assistant:use"
+      parameters:
+        - name: conversation_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The conversation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversation"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/admin/assistant/usage:
+    get:
+      operationId: getAssistantUsage
+      summary: AI usage of the tenant in a month, by user and outcome, with tokens and estimated cost.
+      x-ct-permission: "assistant:usage"
+      parameters:
+        - name: month
+          in: query
+          description: YYYY-MM; default the current month.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Usage.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AssistantUsage"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2487,3 +2605,124 @@ components:
                 type: string
               email:
                 type: string
+    AssistantStatus:
+      type: object
+      required: [enabled, guardrail]
+      properties:
+        enabled:
+          type: boolean
+        model_id:
+          type: string
+        region:
+          type: string
+        routing:
+          type: string
+          enum: [in-region, cross-region, unknown]
+        guardrail:
+          type: boolean
+        user_daily_questions:
+          type: integer
+    Question:
+      type: object
+      required: [question]
+      additionalProperties: false
+      properties:
+        conversation_id:
+          type: string
+          description: Empty to start a new conversation.
+        question:
+          type: string
+          maxLength: 2000
+    AssistantMessage:
+      type: object
+      required: [message_id, role, content, status, citations, created_at]
+      properties:
+        message_id:
+          type: string
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+        status:
+          type: string
+          enum: [pending, done, refused, failed]
+        citations:
+          type: array
+          description: The tool calls the answer is based on.
+          items:
+            type: object
+            required: [tool, input]
+            properties:
+              tool:
+                type: string
+              input:
+                type: object
+              error:
+                type: string
+        created_at:
+          type: string
+          format: date-time
+        answered_at:
+          type: string
+          format: date-time
+    Asked:
+      type: object
+      required: [conversation_id, question, answer]
+      properties:
+        conversation_id:
+          type: string
+        question:
+          $ref: "#/components/schemas/AssistantMessage"
+        answer:
+          $ref: "#/components/schemas/AssistantMessage"
+    Conversation:
+      type: object
+      required: [conversation_id, title, updated_at]
+      properties:
+        conversation_id:
+          type: string
+        title:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssistantMessage"
+    ConversationList:
+      type: object
+      required: [conversations]
+      properties:
+        conversations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Conversation"
+    AssistantUsage:
+      type: object
+      required: [month, lines]
+      properties:
+        month:
+          type: string
+        lines:
+          type: array
+          items:
+            type: object
+            required: [user_id, email, outcome, questions, input_tokens, output_tokens, cost]
+            properties:
+              user_id:
+                type: string
+              email:
+                type: string
+              outcome:
+                type: string
+                enum: [answered, refused, blocked, failed]
+              questions:
+                type: integer
+              input_tokens:
+                type: integer
+              output_tokens:
+                type: integer
+              cost:
+                $ref: "#/components/schemas/Decimal"

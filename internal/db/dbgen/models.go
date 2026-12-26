@@ -81,6 +81,47 @@ type CtApprovalRequest struct {
 	DecisionReason *string
 }
 
+type CtAssistantConversation struct {
+	TenantID       string
+	ConversationID string
+	UserID         string
+	Title          string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type CtAssistantMessage struct {
+	TenantID       string
+	MessageID      string
+	ConversationID string
+	Role           string
+	Content        string
+	Status         string
+	Citations      json.RawMessage
+	Permissions    []string
+	CreatedAt      time.Time
+	AnsweredAt     *time.Time
+}
+
+type CtAssistantUsage struct {
+	TenantID      string
+	UsageID       string
+	MessageID     string
+	UserID        string
+	ModelID       string
+	Region        string
+	PromptVersion string
+	InputTokens   int32
+	OutputTokens  int32
+	Cost          *money.Decimal
+	LatencyMs     int32
+	ToolRounds    int32
+	Tools         []string
+	Outcome       string
+	Reason        string
+	CreatedAt     time.Time
+}
+
 type CtAuditEvent struct {
 	TenantID   string
 	Seq        int64

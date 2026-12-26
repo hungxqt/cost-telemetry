@@ -45,6 +45,12 @@ export type Action = Schemas['Action']
 export type ActionList = Schemas['ActionList']
 export type ActionOutcome = Schemas['ActionOutcome']
 export type Owners = Schemas['Owners']
+export type AssistantStatus = Schemas['AssistantStatus']
+export type Asked = Schemas['Asked']
+export type AssistantMessage = Schemas['AssistantMessage']
+export type Conversation = Schemas['Conversation']
+export type ConversationList = Schemas['ConversationList']
+export type AssistantUsage = Schemas['AssistantUsage']
 
 // ApiError carries the RFC 9457 problem returned by the API.
 export class ApiError extends Error {
@@ -301,4 +307,25 @@ export function getOwners(signal?: AbortSignal): Promise<Owners> {
 
 export function setOwners(owners: Owners): Promise<Owners> {
   return request('PUT', '/api/v1/optimization/owners', owners)
+}
+// ---- assistant ----
+
+export function getAssistantStatus(signal?: AbortSignal): Promise<AssistantStatus> {
+  return request('GET', '/api/v1/assistant/status', undefined, signal)
+}
+
+export function askAssistant(question: string, conversationID?: string): Promise<Asked> {
+  return request('POST', '/api/v1/assistant/questions', conversationID ? { question, conversation_id: conversationID } : { question })
+}
+
+export function listConversations(signal?: AbortSignal): Promise<ConversationList> {
+  return request('GET', '/api/v1/assistant/conversations', undefined, signal)
+}
+
+export function getConversation(id: string, signal?: AbortSignal): Promise<Conversation> {
+  return request('GET', `/api/v1/assistant/conversations/${encodeURIComponent(id)}`, undefined, signal)
+}
+
+export function getAssistantUsage(signal?: AbortSignal): Promise<AssistantUsage> {
+  return request('GET', '/api/v1/admin/assistant/usage', undefined, signal)
 }

@@ -24,6 +24,7 @@ locals {
     ["ecr.api", "ecr.dkr", "logs", "sts", "secretsmanager", "kms", "states"],
     var.event_bus_enabled ? ["events"] : [],
     var.notify_email_transport == "ses" ? ["email"] : [],
+    var.ai_enabled ? ["bedrock-runtime"] : [],
   )) : toset([])
 }
 

@@ -29,3 +29,13 @@ notifications = {
   ses_identity_arn = "arn:aws:ses:ap-southeast-1:<12-digit-account-id>:identity/<verified-domain>"
   webhook_hosts    = ["<allowed-webhook-host>"]
 }
+
+# Phase 5 (optional): AI assistant with an in-Region Bedrock model. Keep enabled = false
+# until the model is enabled in the account and the evaluation set passes (docs/runbooks/assistant.md).
+ai = {
+  enabled               = false
+  model_id              = "<in-region-model-id>"
+  price_input_per_mtok  = "<price-per-million-input-tokens>"
+  price_output_per_mtok = "<price-per-million-output-tokens>"
+  tenant_monthly_budget = "<monthly-ai-budget>"
+}

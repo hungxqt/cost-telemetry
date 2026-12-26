@@ -118,6 +118,21 @@ variable "notifications" {
   default = {}
 }
 
+variable "ai" {
+  description = "Optional AI assistant settings passed to the cell module (Phase 5, D3): enabled, model_id (in-Region model ID or ARN), cross_region_approval_ref, guardrail_enabled, price_input_per_mtok, price_output_per_mtok, user_daily_questions, tenant_monthly_budget."
+  type = object({
+    enabled                   = optional(bool, false)
+    model_id                  = optional(string, "")
+    cross_region_approval_ref = optional(string, "")
+    guardrail_enabled         = optional(bool, true)
+    price_input_per_mtok      = optional(string, "")
+    price_output_per_mtok     = optional(string, "")
+    user_daily_questions      = optional(number, 50)
+    tenant_monthly_budget     = optional(string, "")
+  })
+  default = {}
+}
+
 variable "tags" {
   description = "Extra tags, for example Owner and CostCenter."
   type        = map(string)
@@ -173,6 +188,15 @@ module "cell" {
   notify_webhook_hosts            = var.notifications.webhook_hosts
   event_bus_enabled               = var.notifications.event_bus_enabled
   breakglass_enabled              = var.notifications.breakglass_enabled
+
+  ai_enabled                   = var.ai.enabled
+  ai_model_id                  = var.ai.model_id
+  ai_cross_region_approval_ref = var.ai.cross_region_approval_ref
+  ai_guardrail_enabled         = var.ai.guardrail_enabled
+  ai_price_input_per_mtok      = var.ai.price_input_per_mtok
+  ai_price_output_per_mtok     = var.ai.price_output_per_mtok
+  ai_user_daily_questions      = var.ai.user_daily_questions
+  ai_tenant_monthly_budget     = var.ai.tenant_monthly_budget
 }
 
 output "cell" {

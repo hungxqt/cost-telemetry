@@ -109,14 +109,14 @@ internal/
   pipeline/     collect → transform → mart → reconcile; khởi chạy Step Functions
   ingestctl/    API liệt kê và yêu cầu run mà không link DuckDB
   devdata/      dữ liệu CUR giả cho local và test
-  assistant/    chính sách Region của AI; sau này là vòng lặp agent và tool
+  assistant/    trợ lý AI: chính sách Region, lớp kiểm, tool, vòng lặp Converse, giới hạn, bộ đánh giá
   archtest/     test kiến trúc
 api/openapi/    hợp đồng HTTP dùng chung Go ↔ TypeScript
 web/            SPA
 infra/          module và stack Terraform
 ```
 
-Module nghiệp vụ được thêm khi có nghiệp vụ thật. Giai đoạn 3 thêm `internal/events` (outbox, dispatch, EventBridge), `internal/notify` (kênh, gửi e-mail/webhook/Teams), `internal/budget` (template Excel, version, duyệt, ngưỡng) và `internal/anomaly` (quy tắc, AWS Cost Anomaly Detection). Giai đoạn 4 thêm `internal/optimize` (đề xuất từ Cost Optimization Hub, bằng chứng CloudWatch, workflow owner, hành động và duyệt).
+Module nghiệp vụ được thêm khi có nghiệp vụ thật. Giai đoạn 3 thêm `internal/events` (outbox, dispatch, EventBridge), `internal/notify` (kênh, gửi e-mail/webhook/Teams), `internal/budget` (template Excel, version, duyệt, ngưỡng) và `internal/anomaly` (quy tắc, AWS Cost Anomaly Detection). Giai đoạn 4 thêm `internal/optimize` (đề xuất từ Cost Optimization Hub, bằng chứng CloudWatch, workflow owner, hành động và duyệt). Giai đoạn 5 hoàn thiện `internal/assistant` (luồng ở mục 6.4).
 
 ## 6. Luồng chính
 
@@ -143,11 +143,11 @@ SPA gọi `/api/*` qua ALB tới `cmd/api`. API làm các bước:
 3. Trả JSON. Số tiền ở dạng chuỗi decimal.
 
 ### 6.4 Trợ lý AI
-1. API kiểm guardrail tất định và trần dùng (số câu, chi phí), ghi job vào `ct.jobs`, rồi trả `202` kèm `job_id`.
+1. API chạy lớp kiểm tất định và kiểm trần dùng (số câu mỗi người mỗi ngày, chi phí mỗi tenant mỗi tháng). Câu bị chặn được trả lời ngay. Câu hợp lệ được ghi cùng một tin nhắn `pending` (giữ quyền của người hỏi) và job `assistant.answer`, rồi API trả `202`. SPA đọc lại hội thoại tới khi tin nhắn hết `pending`.
 2. `cmd/agent` nhận job và chạy vòng lặp Converse:
    - model trả yêu cầu tool, Go chạy tool trong tenant của job với quyền của người hỏi, trả `toolResult`;
    - lặp tới khi model nộp câu trả lời qua tool structured output, hoặc chạm trần vòng, token hay thời gian.
-3. Go kiểm schema và đối chiếu mọi con số trong câu trả lời với kết quả tool, rồi lưu câu trả lời kèm nguồn trích dẫn.
+3. Go kiểm schema và đối chiếu mọi con số trong câu trả lời với kết quả tool, rồi lưu câu trả lời kèm nguồn trích dẫn. Mỗi câu hỏi ghi một dòng `assistant_usage` (token, chi phí ước tính, độ trễ, kết quả).
 4. Model và Region theo chính sách của deployment. Không có fallback sang Region khác (ADR-0006).
 
 ### 6.5 Workflow và thông báo

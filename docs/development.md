@@ -116,11 +116,15 @@ Mọi biến dùng prefix `CT_`. Giá trị thiếu hoặc sai được báo cù
 | `CT_HTTP_MAX_BODY_BYTES` | `1048576` | api | |
 | `CT_HTTP_HSTS` | `true` | api | Tắt khi chạy HTTP local |
 | `CT_AWS_REGION` | — | | Region mặc định cho tích hợp AWS |
-| `CT_AI_ENABLED` | `false` | agent | Tắt AI không ảnh hưởng chức năng FinOps cốt lõi |
-| `CT_AI_REGION` | `CT_AWS_REGION` | agent | Region gọi Bedrock |
-| `CT_AI_MODEL_ID`, `CT_AI_EMBEDDING_MODEL_ID` | — | agent | Model ID, inference profile hoặc ARN |
-| `CT_AI_GUARDRAIL_ID`, `CT_AI_GUARDRAIL_VERSION` | — | agent | Bắt buộc ở `stg` và `prod` khi bật AI |
-| `CT_AI_ALLOW_CROSS_REGION`, `CT_AI_CROSS_REGION_APPROVAL_REF` | `false`, — | agent | Cả hai phải có để dùng profile Geo hoặc Global (ADR-0006) |
+| `CT_AI_ENABLED` | `false` | api, agent | Tắt AI không ảnh hưởng chức năng FinOps cốt lõi; API khi đó trả `enabled: false` và không nhận câu hỏi |
+| `CT_AI_REGION` | `CT_AWS_REGION` | api, agent | Region gọi Bedrock |
+| `CT_AI_MODEL_ID`, `CT_AI_EMBEDDING_MODEL_ID` | — | api, agent | Model ID, inference profile hoặc ARN. Embedding chưa dùng ở Giai đoạn 5 |
+| `CT_AI_GUARDRAIL_ID`, `CT_AI_GUARDRAIL_VERSION` | — | api, agent | Bắt buộc ở `stg` và `prod` khi bật AI |
+| `CT_AI_ALLOW_CROSS_REGION`, `CT_AI_CROSS_REGION_APPROVAL_REF` | `false`, — | api, agent | Cả hai phải có để dùng profile Geo hoặc Global (ADR-0006) |
+| `CT_AI_PRICE_INPUT_PER_MTOK`, `CT_AI_PRICE_OUTPUT_PER_MTOK` | — | api, agent | Giá mỗi triệu token vào và ra (số thập phân, ví dụ `3.00`), lấy từ bảng giá Bedrock của Region. Thiếu thì không ước tính chi phí |
+| `CT_AI_USER_DAILY_QUESTIONS` | `50` | api | Số câu hỏi mỗi người mỗi ngày UTC (1–10000) |
+| `CT_AI_TENANT_MONTHLY_BUDGET` | — | api | Trần chi phí AI ước tính mỗi tenant mỗi tháng; cần cả hai giá token |
+| `CT_AI_MAX_TOOL_ROUNDS` | `6` | agent | Số vòng gọi tool tối đa cho một câu hỏi (1–20) |
 | `CT_AUTH_BREAKGLASS` | `true` | api | Nhận đăng nhập break-glass khi `CT_AUTH_MODE=oidc`; chưa ai đăng nhập được khi chưa có `migrate breakglass-issue` |
 | `CT_NOTIFY_EMAIL_TRANSPORT` | `none` | api, worker | `none`, `ses`, `smtp`; `log` chỉ ở local |
 | `CT_NOTIFY_EMAIL_FROM` | — | api, worker | Địa chỉ gửi; bắt buộc khi có transport |

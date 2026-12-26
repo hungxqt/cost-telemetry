@@ -16,7 +16,8 @@
 #   (build registry repository URIs), CT_CERTIFICATE_ARN, CT_DOMAIN_NAME, CT_DEFAULT_TENANT,
 #   CT_ALARM_EMAILS (HCL list, optional), CT_RUNTIME (HCL object of
 #   the stack's "runtime" variable, optional), CT_NOTIFICATIONS (HCL object
-#   of the stack's "notifications" variable, optional)
+#   of the stack's "notifications" variable, optional), CT_AI (HCL object of the
+#   stack's "ai" variable, optional)
 #
 # First deployment of a cell: create the two ECR repositories once with
 #   terraform apply -target=module.cell.aws_ecr_repository.backend -target=module.cell.aws_ecr_repository.ingest
@@ -114,6 +115,7 @@ jobs:
           TF_VAR_default_tenant: ${{ vars.CT_DEFAULT_TENANT }}
           ALARM_EMAILS: ${{ vars.CT_ALARM_EMAILS }}
           NOTIFICATIONS: ${{ vars.CT_NOTIFICATIONS }}
+          AI: ${{ vars.CT_AI }}
           RUNTIME: ${{ vars.CT_RUNTIME }}
         run: |
           registry="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com/ct/$CELL_ID/$ENVIRONMENT"
@@ -122,6 +124,7 @@ jobs:
           if [ -n "$RUNTIME" ]; then export TF_VAR_runtime="$RUNTIME"; fi
           if [ -n "$ALARM_EMAILS" ]; then export TF_VAR_alarm_emails="$ALARM_EMAILS"; fi
           if [ -n "$NOTIFICATIONS" ]; then export TF_VAR_notifications="$NOTIFICATIONS"; fi
+          if [ -n "$AI" ]; then export TF_VAR_ai="$AI"; fi
           terraform -chdir="$TF_DIR" plan -input=false -out=tfplan
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -211,5 +214,9 @@ jobs:
           run_task "$(jq -r .task_definition_arns.migrate <<<"$out")"
       - name: Wait for stable services
         run: |
-          cluster="$(terraform -chdir="$TF_DIR" output -json cell | jq -r .cluster_name)"
-          aws ecs wait services-stable --cluster "$cluster" --services api worker
+          out="$(terraform -chdir="$TF_DIR" output -json cell)"
+          cluster="$(jq -r .cluster_name <<<"$out")"
+          services=(api worker)
+          # The agent service exists only when the AI assistant is enabled.
+          if jq -e '.task_definition_arns | has("agent")' <<<"$out" >/dev/null; then services+=(agent); fi
+          aws ecs wait services-stable --cluster "$cluster" --services "${services[@]}"
