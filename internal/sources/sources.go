@@ -120,6 +120,9 @@ type AzureInput struct {
 	BillingScope   string `json:"billing_scope"` // resource ID of the export scope
 	ScopeType      string `json:"scope_type"`
 	Reconcile      bool   `json:"reconcile"` // compare with the Cost Management Query API
+	// StorageRegion is the Azure region of the storage account, for example
+	// westeurope; required by tenants whose data policy restricts locations.
+	StorageRegion string `json:"storage_region,omitempty"`
 	// LocalDir is a local copy of the container (file://, local only); the
 	// export is at <LocalDir>/<RootPath>/<ExportName>.
 	LocalDir string `json:"local_dir,omitempty"`
@@ -153,23 +156,24 @@ type CreateInput struct {
 }
 
 var (
-	idPattern         = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	uuidPattern       = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	storagePattern    = regexp.MustCompile(`^[a-z0-9]{3,24}$`)
-	containerPattern  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{1,61}[a-z0-9])?$`)
-	rootPathPattern   = regexp.MustCompile(`^([A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)?$`)
-	exportNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-	azureScopePattern = regexp.MustCompile(`^/(subscriptions|providers/Microsoft\.Billing/billingAccounts)/[A-Za-z0-9/:._-]+$`)
-	roleARNPattern    = regexp.MustCompile(`^arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$`)
-	regionPattern     = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]$`)
-	gcpBillingPattern = regexp.MustCompile(`^[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}$`)
-	gcpProjectPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
-	bqNamePattern     = regexp.MustCompile(`^[A-Za-z0-9_]{1,1000}$`)
-	bqLocationPattern = regexp.MustCompile(`^[A-Za-z0-9-]{2,40}$`)
-	wifPattern        = regexp.MustCompile(`^//iam\.googleapis\.com/projects/[0-9]{1,20}/locations/global/workloadIdentityPools/[a-z0-9-]{4,32}/providers/[a-z0-9-]{4,32}$`)
-	saPattern         = regexp.MustCompile(`^[a-z][a-z0-9-]{4,29}@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$`)
-	stdTablePattern   = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]\.[A-Za-z0-9_]{1,1000}\.[A-Za-z0-9_]{1,1000}$`)
-	s3URIPattern      = regexp.MustCompile(`^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9](/[A-Za-z0-9!_.*'()/-]+)?/[A-Za-z0-9_-]{1,128}/?$`)
+	idPattern          = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	uuidPattern        = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	storagePattern     = regexp.MustCompile(`^[a-z0-9]{3,24}$`)
+	azureRegionPattern = regexp.MustCompile(`^[a-z0-9]{2,40}$`)
+	containerPattern   = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{1,61}[a-z0-9])?$`)
+	rootPathPattern    = regexp.MustCompile(`^([A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)?$`)
+	exportNamePattern  = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	azureScopePattern  = regexp.MustCompile(`^/(subscriptions|providers/Microsoft\.Billing/billingAccounts)/[A-Za-z0-9/:._-]+$`)
+	roleARNPattern     = regexp.MustCompile(`^arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$`)
+	regionPattern      = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]$`)
+	gcpBillingPattern  = regexp.MustCompile(`^[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}$`)
+	gcpProjectPattern  = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
+	bqNamePattern      = regexp.MustCompile(`^[A-Za-z0-9_]{1,1000}$`)
+	bqLocationPattern  = regexp.MustCompile(`^[A-Za-z0-9-]{2,40}$`)
+	wifPattern         = regexp.MustCompile(`^//iam\.googleapis\.com/projects/[0-9]{1,20}/locations/global/workloadIdentityPools/[a-z0-9-]{4,32}/providers/[a-z0-9-]{4,32}$`)
+	saPattern          = regexp.MustCompile(`^[a-z][a-z0-9-]{4,29}@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$`)
+	stdTablePattern    = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]\.[A-Za-z0-9_]{1,1000}\.[A-Za-z0-9_]{1,1000}$`)
+	s3URIPattern       = regexp.MustCompile(`^s3://[a-z0-9][a-z0-9.-]{1,61}[a-z0-9](/[A-Za-z0-9!_.*'()/-]+)?/[A-Za-z0-9_-]{1,128}/?$`)
 )
 
 var awsScopes = map[string]bool{"": true, "payer": true, "linked_account": true}
@@ -284,6 +288,10 @@ func (s *Service) validate(in CreateInput) (row, error) {
 		if strings.Contains(strings.ToLower(a.BillingScope), "/managementgroups/") {
 			return r, invalid("FOCUS exports are not supported at management group scope; use a billing account, billing profile or subscription")
 		}
+		a.StorageRegion = strings.ToLower(strings.TrimSpace(a.StorageRegion))
+		if a.StorageRegion != "" && !azureRegionPattern.MatchString(a.StorageRegion) {
+			return r, invalid("storage_region must be an Azure region name such as westeurope")
+		}
 		if !azureScopes[a.ScopeType] {
 			return r, invalid("azure scope_type must be one of billing_account, billing_profile, invoice_section, enrollment, department, enrollment_account, customer, subscription, resource_group")
 		}
@@ -304,6 +312,9 @@ func (s *Service) validate(in CreateInput) (row, error) {
 		r.azure = &dbgen.CreateDataSourceAzureParams{SourceID: in.ID, EntraTenantID: a.EntraTenantID, ClientID: a.ClientID,
 			StorageAccount: a.StorageAccount, Container: a.Container, RootPath: a.RootPath, ExportName: a.ExportName,
 			BillingScope: a.BillingScope, Reconcile: a.Reconcile}
+		if a.StorageRegion != "" {
+			r.azure.StorageRegion = &a.StorageRegion
+		}
 	case provider.KindGCPFOCUS:
 		g := in.GCP
 		if g == nil || in.AWS != nil || in.Azure != nil {

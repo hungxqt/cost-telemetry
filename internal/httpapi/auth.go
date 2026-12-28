@@ -51,6 +51,8 @@ const (
 	PermissionTicketsConfigure = rbac.TicketsConfigure
 	PermissionSourcesRead      = rbac.SourcesRead
 	PermissionSourcesManage    = rbac.SourcesManage
+	PermissionGovernanceManage = rbac.GovernanceManage
+	PermissionFXManage         = rbac.FXManage
 )
 
 // SessionCookie is the name of the session cookie.

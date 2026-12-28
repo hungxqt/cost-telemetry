@@ -370,6 +370,11 @@ func seedSources(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, args 
 		}
 		_, _ = fmt.Fprintf(out, "source %s created\n", in.ID)
 	}
+	// Copying Azure and Google Cloud data is denied by default; the demo
+	// tenant allows its synthetic data, and the change is audited.
+	if err := allowDemoProviders(ctx, pool, tenant, out); err != nil {
+		return err
+	}
 	enc := json.NewEncoder(out)
 	enc.SetIndent("", "  ")
 	return enc.Encode(map[string]any{"azure": azSum, "gcp": gcpSum})

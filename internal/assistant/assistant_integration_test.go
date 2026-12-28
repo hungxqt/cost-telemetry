@@ -21,6 +21,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbtest"
+	"github.com/hungxqt/cost-telemetry/internal/governance"
 	"github.com/hungxqt/cost-telemetry/internal/jobs"
 	"github.com/hungxqt/cost-telemetry/internal/optimize"
 	"github.com/hungxqt/cost-telemetry/internal/platform/money"
@@ -139,5 +140,36 @@ func TestAskAnswerAndLimits(t *testing.T) {
 	disabled := &Service{Pool: e.App}
 	if _, err := disabled.Ask(ctx, tenant, other, "req-6", viewer, "", "Total?"); !errors.Is(err, ErrDisabled) {
 		t.Fatalf("disabled: %v", err)
+	}
+
+	// The tenant's data policy can forbid AI processing: new questions are
+	// refused, and a pending answer is not sent to the model.
+	open := &Service{Pool: e.App, Policy: policy}
+	pending, err := open.Ask(ctx, tenant, other, "req-7", viewer, "", "Total?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&governance.Service{Pool: e.App}).Set(ctx, tenant, governance.Actor{Type: audit.ActorOperator, ID: "ops"},
+		governance.Input{AllowedProviders: []string{"aws"}, RawRetentionDays: 400, AggregateRetentionMonths: 37,
+			AIProcessing: false, Reason: "no AI processing of cost data"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := open.Ask(ctx, tenant, other, "req-8", viewer, "", "Total?"); !errors.Is(err, ErrPolicy) {
+		t.Fatalf("policy: %v", err)
+	}
+	if err := db.InTenantTx(ctx, e.App, tenant, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT payload FROM ct.jobs WHERE kind = 'assistant.answer' AND payload->>'message_id' = $1`,
+			pending.Answer.ID).Scan(&payload)
+	}); err != nil {
+		t.Fatalf("pending job: %v", err)
+	}
+	unused := &scripted{}
+	refuser := &Worker{Pool: e.App, Agent: &Agent{Model: unused, Policy: policy, Tools: toolbox}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	if err := refuser.Handle(jctx, jobs.Job{Payload: payload, Attempt: 1, MaxAttempts: 2}); err != nil {
+		t.Fatal(err)
+	}
+	conv, err = open.Conversation(ctx, tenant, other, pending.ConversationID)
+	if err != nil || len(conv.Messages) != 2 || !strings.Contains(conv.Messages[1].Content, "data policy") || len(unused.calls) != 0 {
+		t.Fatalf("refused answer = %+v, %v", conv, err)
 	}
 }

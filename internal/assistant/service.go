@@ -15,6 +15,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/audit"
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
+	"github.com/hungxqt/cost-telemetry/internal/governance"
 	"github.com/hungxqt/cost-telemetry/internal/jobs"
 	"github.com/hungxqt/cost-telemetry/internal/platform/money"
 	"github.com/hungxqt/cost-telemetry/internal/rbac"
@@ -26,7 +27,10 @@ const AnswerKind = "assistant.answer"
 
 // Errors returned to the API.
 var (
-	ErrLimit    = errors.New("assistant: the question limit or the AI budget is reached")
+	ErrLimit = errors.New("assistant: the question limit or the AI budget is reached")
+	// ErrPolicy is returned when the tenant's data policy does not let the
+	// assistant send cost data to the model.
+	ErrPolicy   = errors.New("assistant: the tenant's data policy does not allow AI processing")
 	ErrNotFound = errors.New("assistant: not found")
 	ErrInvalid  = errors.New("assistant: invalid request")
 )
@@ -125,6 +129,11 @@ func (s *Service) Ask(ctx context.Context, tenant tenancy.ID, userID, requestID 
 		}
 		if s.Limits.UserDailyQuestions > 0 && n >= int64(s.Limits.UserDailyQuestions) {
 			return ErrLimit
+		}
+		if ok, err := governance.AIProcessingAllowed(ctx, q); err != nil {
+			return err
+		} else if !ok {
+			return ErrPolicy
 		}
 		if b := s.Limits.TenantMonthlyBudget; b != nil {
 			spent, err := q.SumAssistantCostSince(ctx, time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC))
@@ -287,6 +296,7 @@ func (w *Worker) Handle(ctx context.Context, job jobs.Job) error {
 	if w.Now != nil {
 		now = w.Now().UTC()
 	}
+	allowed := true
 	err = db.InTenant(ctx, w.Pool, tenant, func(q *dbgen.Queries) error {
 		m, err := q.GetPendingAssistantMessage(ctx, p.MessageID)
 		if db.IsNotFound(err) {
@@ -296,6 +306,10 @@ func (w *Worker) Handle(ctx context.Context, job jobs.Job) error {
 			return err
 		}
 		found, userID = true, m.UserID
+		// The policy may have changed since the question was asked.
+		if allowed, err = governance.AIProcessingAllowed(ctx, q); err != nil || !allowed {
+			return err
+		}
 		msgs, err := q.ListAssistantMessages(ctx, m.ConversationID)
 		if err != nil {
 			return err
@@ -328,6 +342,10 @@ func (w *Worker) Handle(ctx context.Context, job jobs.Job) error {
 	})
 	if err != nil || !found {
 		return err
+	}
+	if !allowed {
+		return w.save(ctx, tenant, p.MessageID, userID, Result{Outcome: OutcomeRefused, Reason: "ai_processing_not_allowed",
+			Answer: "The tenant's data policy does not allow sending cost data to the AI model."})
 	}
 	res := w.Agent.Run(ctx, turn)
 	if res.Outcome == OutcomeFailed && job.Attempt < job.MaxAttempts {

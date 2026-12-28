@@ -20,12 +20,13 @@ import {
   type SourceInput,
 } from '../api/client'
 import { Icon } from '../components/Icon'
+import { PolicyTab, RatesTab } from './GovernancePanels'
 import { Badge, Card, EmptyState, Field, Loading, Menu, Notice, PageHeader, Segmented, StatusBadge, TabPanel, Tabs, type T } from '../components/ui'
 import { formatMoney, shortDateTime } from '../format'
 import type { Locale, MessageKey } from '../i18n'
 
 type Props = { locale: Locale; t: T; permissions: readonly string[] }
-type Tab = 'providers' | 'sources' | 'conflicts' | 'add'
+type Tab = 'providers' | 'sources' | 'conflicts' | 'policy' | 'rates' | 'add'
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 const providerKey = (p: string) => `prov_${p}` as MessageKey
@@ -34,12 +35,16 @@ export function SourcesPage({ locale, t, permissions }: Props) {
   const canRead = permissions.includes('sources:read')
   const canManage = permissions.includes('sources:manage')
   const canRun = permissions.includes('ingest:run')
+  const canGovern = permissions.includes('governance:manage')
+  const canRates = permissions.includes('fx:manage')
   const [tab, setTab] = useState<Tab>('providers')
   const [reload, setReload] = useState(0)
   const tabs = [
     { id: 'providers' as const, label: t('tabProviders'), icon: 'cloud' as const },
     ...(canRead ? [{ id: 'sources' as const, label: t('tabSources'), icon: 'layers' as const }] : []),
     ...(canRead ? [{ id: 'conflicts' as const, label: t('tabConflicts'), icon: 'alert' as const }] : []),
+    ...(canRead ? [{ id: 'policy' as const, label: t('tabPolicy'), icon: 'shieldCheck' as const }] : []),
+    { id: 'rates' as const, label: t('tabRates'), icon: 'chargeback' as const },
     ...(canManage ? [{ id: 'add' as const, label: t('tabAddSource'), icon: 'plus' as const }] : []),
   ]
   return (
@@ -59,6 +64,14 @@ export function SourcesPage({ locale, t, permissions }: Props) {
           {tab === 'conflicts' && <ConflictsTab locale={locale} t={t} canManage={canManage} />}
         </TabPanel>
       )}
+      {canRead && (
+        <TabPanel prefix="sources" id="policy" active={tab === 'policy'}>
+          {tab === 'policy' && <PolicyTab locale={locale} t={t} canManage={canGovern} />}
+        </TabPanel>
+      )}
+      <TabPanel prefix="sources" id="rates" active={tab === 'rates'}>
+        {tab === 'rates' && <RatesTab locale={locale} t={t} canManage={canRates} />}
+      </TabPanel>
       {canManage && (
         <TabPanel prefix="sources" id="add" active={tab === 'add'}>
           <AddSourceTab t={t} onCreated={() => setReload((n) => n + 1)} />
@@ -541,6 +554,7 @@ const fieldsOf: Record<ProviderName, { key: string; label: MessageKey; required?
     { key: 'root_path', label: 'f_root_path' },
     { key: 'export_name', label: 'f_export_name', required: true },
     { key: 'billing_scope', label: 'f_billing_scope', required: true },
+    { key: 'storage_region', label: 'f_storage_region' },
   ],
   gcp: [
     { key: 'billing_account_id', label: 'f_billing_account_gcp', required: true },
@@ -580,6 +594,7 @@ function AddSourceTab({ t, onCreated }: { t: T; onCreated: () => void }) {
         storage_account: draft.storage_account ?? '',
         container: draft.container ?? '',
         ...optional('root_path'),
+        ...optional('storage_region'),
         export_name: draft.export_name ?? '',
         billing_scope: draft.billing_scope ?? '',
         scope_type: (draft.scope_type ?? 'billing_profile') as NonNullable<SourceInput['azure']>['scope_type'],

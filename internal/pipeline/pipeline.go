@@ -65,6 +65,12 @@ type Analyzer interface {
 	Analyze(ctx context.Context, tenant tenancy.ID, runID string, sources []dbgen.CtDataSource) ([]string, error)
 }
 
+// Retainer removes data that the tenant's retention no longer keeps
+// (internal/governance). A failure is a warning of the run.
+type Retainer interface {
+	Retain(ctx context.Context, tenant tenancy.ID, runID string) error
+}
+
 // ErrBusy is returned when another run holds the tenant's pipeline lease.
 var ErrBusy = errors.New("pipeline: another run of this tenant is in progress")
 
@@ -85,6 +91,7 @@ type Pipeline struct {
 	// reported as unsupported in the source's health.
 	Adapters    map[provider.Kind]Adapter
 	Policy      Policy      // data residency and transfer policy; nil allows every source
+	Retention   Retainer    // tenant data retention, run by the analyze step; nil keeps everything
 	Transformer Transformer // needed by the transform step only
 	Analyzers   []Analyzer  // run by the analyze step, in order
 	WorkDir     string

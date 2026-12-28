@@ -2,9 +2,10 @@
 
 -- name: CreateDataSourceAzure :exec
 INSERT INTO ct.data_source_azure (source_id, entra_tenant_id, client_id, storage_account, container, root_path,
-                                  export_name, billing_scope, reconcile)
+                                  export_name, billing_scope, reconcile, storage_region)
 VALUES (sqlc.arg(source_id), sqlc.arg(entra_tenant_id), sqlc.arg(client_id), sqlc.arg(storage_account),
-        sqlc.arg(container), sqlc.arg(root_path), sqlc.arg(export_name), sqlc.arg(billing_scope), sqlc.arg(reconcile));
+        sqlc.arg(container), sqlc.arg(root_path), sqlc.arg(export_name), sqlc.arg(billing_scope), sqlc.arg(reconcile),
+        sqlc.narg(storage_region));
 
 -- name: GetDataSourceAzure :one
 SELECT * FROM ct.data_source_azure WHERE source_id = sqlc.arg(source_id);

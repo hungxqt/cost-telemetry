@@ -292,6 +292,7 @@ type CtDataSourceAzure struct {
 	ExportName     string
 	BillingScope   string
 	Reconcile      bool
+	StorageRegion  *string
 }
 
 type CtDataSourceGcp struct {
@@ -353,6 +354,26 @@ type CtFinding struct {
 	FirstSeenAt             time.Time
 	LastSeenAt              time.Time
 	Provider                string
+}
+
+type CtFxRate struct {
+	TenantID     string
+	RateSetID    string
+	FromCurrency string
+	ToCurrency   string
+	Rate         money.Decimal
+}
+
+type CtFxRateSet struct {
+	TenantID      string
+	RateSetID     string
+	Name          string
+	EffectiveDate time.Time
+	Version       int32
+	Source        string
+	Note          string
+	CreatedBy     *string
+	CreatedAt     time.Time
 }
 
 type CtIngestRun struct {
@@ -565,6 +586,19 @@ type CtReportFile struct {
 	Content     []byte
 }
 
+type CtRetentionRun struct {
+	TenantID          string
+	RunID             string
+	RawCutoff         time.Time
+	AggregateCutoff   time.Time
+	RawObjectsDeleted int32
+	GoldFilesRemoved  int32
+	MartRowsDeleted   int64
+	Status            string
+	Message           string
+	FinishedAt        time.Time
+}
+
 type CtScopeAuthority struct {
 	TenantID         string
 	Provider         string
@@ -684,6 +718,21 @@ type CtTenant struct {
 	Status      string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+}
+
+// Data residency, cross-cloud transfer, retention and AI processing policy of a tenant; changes are audited.
+type CtTenantDataPolicy struct {
+	TenantID                 string
+	AllowedProviders         []string
+	SourceLocations          []string
+	ProcessingRegions        []string
+	RawRetentionDays         int32
+	AggregateRetentionMonths int32
+	AiProcessing             bool
+	Version                  int32
+	Reason                   string
+	UpdatedBy                *string
+	UpdatedAt                time.Time
 }
 
 type CtTenantLease struct {

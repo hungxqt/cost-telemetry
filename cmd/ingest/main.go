@@ -25,6 +25,9 @@
 //	ingest check-source -tenant T -id ID [-run-id R]   connection test (also a Step Functions mode)
 //	ingest sample -out DIR -uri URI [-months 13] [-accounts 5] [-resources 40]
 //	ingest seed-sources -tenant T -dir DIR              synthetic AWS, Azure and GCP sources (local)
+//	ingest policy get -tenant T
+//	ingest policy set -tenant T -providers aws,azure,gcp [-locations ...] [-regions ...]
+//	                  [-raw-days 400] [-aggregate-months 37] [-ai=true] -reason TEXT
 package main
 
 import (
@@ -49,6 +52,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/devdata"
+	"github.com/hungxqt/cost-telemetry/internal/governance"
 	"github.com/hungxqt/cost-telemetry/internal/jobs"
 	"github.com/hungxqt/cost-telemetry/internal/optimize"
 	"github.com/hungxqt/cost-telemetry/internal/pipeline"
@@ -74,6 +78,7 @@ development and operations:
   check-source -tenant T -id ID                        test the connection of a source
   sample                   write a synthetic Data Export (no customer data)
   seed-sources -tenant T -dir DIR                      synthetic AWS, Azure and GCP sources (local only)
+  policy get|set -tenant T                             the tenant's data policy (transfer, residency, retention)
 `
 
 func main() {
@@ -93,7 +98,7 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 		return sample(rest, out)
 	}
 	switch cmd {
-	case "check", "run", "work", "source", "seed-sources", "check-source", "collect", "transform", "mart", "reconcile", "analyze", "fail":
+	case "check", "run", "work", "source", "seed-sources", "policy", "check-source", "collect", "transform", "mart", "reconcile", "analyze", "fail":
 	default:
 		_, _ = fmt.Fprint(errOut, usage)
 		return fmt.Errorf("unknown command %q", cmd)
@@ -121,6 +126,9 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 	}
 	if cmd == "seed-sources" {
 		return seedSources(ctx, rt, pool, rest, out)
+	}
+	if cmd == "policy" {
+		return policyCmd(ctx, pool, rest, out)
 	}
 
 	cfg, err := config.LoadIngest(lookup, rt.Base.Environment)
@@ -230,6 +238,7 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 		return nil, nil, err
 	}
 	awsAdapter := set.aws
+	enforcer := &governance.Enforcer{Pool: pool, Region: cfg.AWSRegion}
 	detector := &anomaly.Detector{Pool: pool, Logger: rt.Logger,
 		CAD: func(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource) (anomaly.CADAPI, error) {
 			c, err := awsAdapter.CostExplorer(ctx, tenant, src)
@@ -238,7 +247,7 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 			}
 			return c, nil
 		}}
-	optimizer := &optimize.Collector{Pool: pool, Logger: rt.Logger,
+	optimizer := &optimize.Collector{Pool: pool, Logger: rt.Logger, Policy: enforcer,
 		Recommenders: map[provider.Name]optimize.Recommender{
 			provider.Azure: azure.Advisor{Adapter: set.azure},
 			provider.GCP:   gcp.Recommender{Adapter: set.gcp, Regions: projectRegions(pool)},
@@ -263,7 +272,8 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 		}}
 	p := &pipeline.Pipeline{
 		Pool: pool, Lake: lakeStore, WorkDir: filepath.Join(workDir, "runs"), Logger: rt.Logger,
-		LookbackMonths: cfg.LookbackMonths, Adapters: set.byKind,
+		LookbackMonths: cfg.LookbackMonths, Adapters: set.byKind, Policy: enforcer,
+		Retention: &governance.Retainer{Pool: pool, Lake: lakeStore, Logger: rt.Logger},
 		Analyzers: []pipeline.Analyzer{detector, &budget.Evaluator{Pool: pool, Logger: rt.Logger}, optimizer},
 	}
 	closeFn := func() {}

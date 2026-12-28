@@ -81,6 +81,13 @@ export type SnapshotList = Schemas['SnapshotList']
 export type CoverageCells = Schemas['CoverageCells']
 export type SourceConflicts = Schemas['SourceConflicts']
 export type AuthorityRule = Schemas['AuthorityRule']
+export type DataPolicy = Schemas['DataPolicy']
+export type DataPolicyInput = Schemas['DataPolicyInput']
+export type DataPolicyStatus = Schemas['DataPolicyStatus']
+export type RateSet = Schemas['RateSet']
+export type RateSetInput = Schemas['RateSetInput']
+export type RateSetList = Schemas['RateSetList']
+export type Conversion = Schemas['Conversion']
 export type Lineage = Schemas['Lineage']
 
 // ApiError carries the RFC 9457 problem returned by the API.
@@ -197,6 +204,32 @@ export function setAuthority(rule: AuthorityRule): Promise<void> {
 
 export function getLineage(month: string, signal?: AbortSignal): Promise<Lineage> {
   return request('GET', `/api/v1/cost/lineage?${new URLSearchParams({ month }).toString()}`, undefined, signal)
+}
+
+export function getDataPolicy(signal?: AbortSignal): Promise<DataPolicyStatus> {
+  return request('GET', '/api/v1/governance/policy', undefined, signal)
+}
+
+export function setDataPolicy(input: DataPolicyInput): Promise<DataPolicy> {
+  return request('PUT', '/api/v1/governance/policy', input)
+}
+
+export function listRateSets(signal?: AbortSignal): Promise<RateSetList> {
+  return request('GET', '/api/v1/fx/rate-sets', undefined, signal)
+}
+
+export function getRateSet(id: string, signal?: AbortSignal): Promise<RateSet> {
+  return request('GET', `/api/v1/fx/rate-sets/${encodeURIComponent(id)}`, undefined, signal)
+}
+
+export function createRateSet(input: RateSetInput): Promise<RateSet> {
+  return request('POST', '/api/v1/fx/rate-sets', input)
+}
+
+export function getConverted(month: string, metric: Metric, to: string, rateSet: string, provider = '', signal?: AbortSignal): Promise<Conversion> {
+  const q = new URLSearchParams({ month, metric, to, rate_set: rateSet })
+  if (provider) q.set('provider', provider)
+  return request('GET', `/api/v1/cost/converted?${q.toString()}`, undefined, signal)
 }
 
 export function getCoverage(month: string, signal?: AbortSignal): Promise<CommitmentCoverage> {

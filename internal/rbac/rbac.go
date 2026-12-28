@@ -56,6 +56,11 @@ const (
 	// Reloads and connection tests need ingest:run.
 	SourcesRead   Permission = "sources:read"
 	SourcesManage Permission = "sources:manage"
+	// The tenant's data policy (cross-cloud transfer, residency, retention,
+	// AI processing): read with sources:read, changed by administrators.
+	GovernanceManage Permission = "governance:manage"
+	// Exchange rate sets: read with cost:read, created by analysts.
+	FXManage Permission = "fx:manage"
 )
 
 // Role is a role of a tenant user.
@@ -82,7 +87,7 @@ var matrix = map[Role][]Permission{
 	Viewer: {CostRead, BudgetsRead, AnomaliesRead, FindingsRead, ChargebackRead, ReportsRead, TicketsRead},
 	FinOpsAnalyst: {CostRead, IngestRead, IngestRun, BudgetsRead, BudgetsImport, AnomaliesRead, AnomaliesManage,
 		FindingsRead, FindingsManage, FindingsRespond, ActionsPropose, ChargebackRead, ChargebackManage, ReportsRead,
-		ReportsCreate, TicketsRead, TicketsManage, TicketsRespond, SourcesRead},
+		ReportsCreate, TicketsRead, TicketsManage, TicketsRespond, SourcesRead, FXManage},
 	AppOwner: {CostRead, BudgetsRead, AnomaliesRead, FindingsRead, FindingsRespond, ReportsRead, TicketsRead, TicketsRespond},
 	Approver: {CostRead, ApprovalsRead, ApprovalsDecide, BudgetsRead, BudgetsApprove, AnomaliesRead, FindingsRead, ActionsApprove,
 		ChargebackRead, ChargebackApprove, ReportsRead, ReportsCreate, TicketsRead},
@@ -90,7 +95,7 @@ var matrix = map[Role][]Permission{
 		SourcesRead},
 	TenantAdmin: {CostRead, IngestRead, IngestRun, UsersRead, UsersManage, ApprovalsRead, ApprovalsDecide, AuditRead,
 		BudgetsRead, AnomaliesRead, NotificationsManage, FindingsRead, ChargebackRead, ReportsRead, ReportsSchedule, TicketsRead, TicketsConfigure,
-		SourcesRead, SourcesManage},
+		SourcesRead, SourcesManage, GovernanceManage},
 }
 
 // Privileged reports whether granting or revoking r needs a second person

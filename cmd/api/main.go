@@ -18,6 +18,8 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/chargeback"
 	"github.com/hungxqt/cost-telemetry/internal/cost"
 	"github.com/hungxqt/cost-telemetry/internal/db"
+	"github.com/hungxqt/cost-telemetry/internal/fx"
+	"github.com/hungxqt/cost-telemetry/internal/governance"
 	"github.com/hungxqt/cost-telemetry/internal/httpapi"
 	"github.com/hungxqt/cost-telemetry/internal/identity"
 	"github.com/hungxqt/cost-telemetry/internal/ingestctl"
@@ -133,6 +135,8 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 	if authCfg.Mode == "oidc" && authCfg.Breakglass {
 		breakglass = ids
 	}
+	costSvc := &cost.Service{Pool: pool, Cache: cost.NewCache(1024)}
+	region, _ := lookup("CT_AWS_REGION")
 	handler, err := httpapi.NewHandler(httpapi.Deps{
 		Logger:       rt.Logger,
 		DB:           pool,
@@ -140,7 +144,7 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 		MaxBodyBytes: httpCfg.MaxBodyBytes,
 		HSTS:         httpCfg.HSTS,
 		Auth:         auth,
-		Cost:         &cost.Service{Pool: pool, Cache: cost.NewCache(1024)},
+		Cost:         costSvc,
 		Ingest:       ingestctl.Control{Pool: pool},
 		Identity:     ids,
 		Audit:        audit.Reader{Pool: pool},
@@ -161,7 +165,9 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 		// the ingest tasks read them. File sources are a CLI-only feature.
 		Sources: &sources.Service{Pool: pool, Logger: rt.Logger, Federation: sources.Federation{
 			Issuer: fedCfg.Issuer, SubjectTemplate: fedCfg.SubjectTemplate, Isolation: fedCfg.Isolation}},
-		SPA: webui.FS(),
+		Governance: &governance.Service{Pool: pool, Region: region},
+		FX:         &fx.Service{Pool: pool, Cost: costSvc},
+		SPA:        webui.FS(),
 	})
 	if err != nil {
 		return err

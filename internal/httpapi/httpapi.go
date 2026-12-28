@@ -69,6 +69,9 @@ type Deps struct {
 	Tickets    TicketService
 	// Cost data sources of every provider; nil hides the routes' data.
 	Sources SourceService
+	// The tenant's data policy and exchange rate sets; nil hides them.
+	Governance GovernanceService
+	FX         FXService
 	// SPA, when set, is served for GET requests outside /api/ (ADR-0007).
 	SPA fs.FS
 }
@@ -94,6 +97,7 @@ func Routes(d Deps) []Route {
 	rp := reportHandlers{serviceBase: base, reports: d.Reports}
 	tk := ticketHandlers{serviceBase: base, tickets: d.Tickets}
 	sr := sourceHandlers{serviceBase: base, sources: d.Sources}
+	gv := governanceHandlers{serviceBase: base, policy: d.Governance, fx: d.FX}
 	routes := []Route{
 		{Method: http.MethodGet, Path: "/healthz", Permission: PermissionPublic, Handler: healthz},
 		{Method: http.MethodGet, Path: "/readyz", Permission: PermissionPublic, Handler: readyz(d.Logger, d.DB)},
@@ -105,6 +109,12 @@ func Routes(d Deps) []Route {
 		{Method: http.MethodPost, Path: "/api/v1/cost/query", Permission: PermissionCostRead, Handler: c.query},
 		{Method: http.MethodGet, Path: "/api/v1/cost/dimensions/{dimension}/values", Permission: PermissionCostRead, Handler: c.dimensionValues},
 		{Method: http.MethodGet, Path: "/api/v1/cost/lineage", Permission: PermissionCostRead, Handler: sr.lineage},
+		{Method: http.MethodGet, Path: "/api/v1/cost/converted", Permission: PermissionCostRead, Handler: gv.converted},
+		{Method: http.MethodGet, Path: "/api/v1/fx/rate-sets", Permission: PermissionCostRead, Handler: gv.listRateSets},
+		{Method: http.MethodPost, Path: "/api/v1/fx/rate-sets", Permission: PermissionFXManage, Handler: gv.createRateSet},
+		{Method: http.MethodGet, Path: "/api/v1/fx/rate-sets/{rate_set_id}", Permission: PermissionCostRead, Handler: gv.getRateSet},
+		{Method: http.MethodGet, Path: "/api/v1/governance/policy", Permission: PermissionSourcesRead, Handler: gv.getPolicy},
+		{Method: http.MethodPut, Path: "/api/v1/governance/policy", Permission: PermissionGovernanceManage, Handler: gv.setPolicy},
 		{Method: http.MethodGet, Path: "/api/v1/providers", Permission: PermissionCostRead, Handler: sr.providers},
 		{Method: http.MethodGet, Path: "/api/v1/sources", Permission: PermissionSourcesRead, Handler: sr.listSources},
 		{Method: http.MethodPost, Path: "/api/v1/sources", Permission: PermissionSourcesManage, Handler: sr.createSource},

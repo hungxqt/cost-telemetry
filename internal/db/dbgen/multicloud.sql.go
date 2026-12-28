@@ -31,9 +31,10 @@ func (q *Queries) ConsumeReloads(ctx context.Context, arg ConsumeReloadsParams) 
 const createDataSourceAzure = `-- name: CreateDataSourceAzure :exec
 
 INSERT INTO ct.data_source_azure (source_id, entra_tenant_id, client_id, storage_account, container, root_path,
-                                  export_name, billing_scope, reconcile)
+                                  export_name, billing_scope, reconcile, storage_region)
 VALUES ($1, $2, $3, $4,
-        $5, $6, $7, $8, $9)
+        $5, $6, $7, $8, $9,
+        $10)
 `
 
 type CreateDataSourceAzureParams struct {
@@ -46,6 +47,7 @@ type CreateDataSourceAzureParams struct {
 	ExportName     string
 	BillingScope   string
 	Reconcile      bool
+	StorageRegion  *string
 }
 
 // Provider configuration -----------------------------------------------------
@@ -60,6 +62,7 @@ func (q *Queries) CreateDataSourceAzure(ctx context.Context, arg CreateDataSourc
 		arg.ExportName,
 		arg.BillingScope,
 		arg.Reconcile,
+		arg.StorageRegion,
 	)
 	return err
 }
@@ -174,7 +177,7 @@ func (q *Queries) DeleteSourceCoverage(ctx context.Context, arg DeleteSourceCove
 }
 
 const getDataSourceAzure = `-- name: GetDataSourceAzure :one
-SELECT tenant_id, source_id, entra_tenant_id, client_id, storage_account, container, root_path, export_name, billing_scope, reconcile FROM ct.data_source_azure WHERE source_id = $1
+SELECT tenant_id, source_id, entra_tenant_id, client_id, storage_account, container, root_path, export_name, billing_scope, reconcile, storage_region FROM ct.data_source_azure WHERE source_id = $1
 `
 
 func (q *Queries) GetDataSourceAzure(ctx context.Context, sourceID string) (CtDataSourceAzure, error) {
@@ -191,6 +194,7 @@ func (q *Queries) GetDataSourceAzure(ctx context.Context, sourceID string) (CtDa
 		&i.ExportName,
 		&i.BillingScope,
 		&i.Reconcile,
+		&i.StorageRegion,
 	)
 	return i, err
 }

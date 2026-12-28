@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"sort"
 	"time"
 
@@ -73,6 +74,22 @@ func subAccounts(ctx context.Context, q *dbgen.Queries, sourceID string, from ti
 }
 
 // analyzeOthers imports the recommendations of the Azure and GCP sources.
+// allowed keeps the sources that the tenant's data policy lets the cell read.
+func (c *Collector) allowed(ctx context.Context, srcs []provider.Source) []provider.Source {
+	if c.Policy == nil {
+		return srcs
+	}
+	out := srcs[:0:0]
+	for _, s := range srcs {
+		if err := c.Policy.Allow(ctx, s); err == nil {
+			out = append(out, s)
+		} else if c.Logger != nil {
+			c.Logger.InfoContext(ctx, "source skipped by the data policy", slog.String("source_id", s.Row.SourceID), slog.String("reason", err.Error()))
+		}
+	}
+	return out
+}
+
 func (c *Collector) analyzeOthers(ctx context.Context, tenant tenancy.ID, srcs []provider.Source) []string {
 	var warnings []string
 	for _, src := range srcs {

@@ -696,6 +696,16 @@ func (p *Pipeline) Analyze(ctx context.Context, tenant tenancy.ID, runID string)
 	var partial bool
 	err := p.step(ctx, tenant, runID, StepAnalyze, func(ctx context.Context, st *State) error {
 		partial = st.failed()
+		if p.Retention != nil {
+			if err := p.Retention.Retain(ctx, tenant, runID); err != nil {
+				if errors.Is(err, context.Canceled) {
+					return err
+				}
+				w := "retention: " + err.Error()
+				st.Warnings = append(st.Warnings, w)
+				p.log(tenant, runID).WarnContext(ctx, "retention failed", slog.String("error", err.Error()))
+			}
+		}
 		if len(p.Analyzers) == 0 {
 			return nil
 		}

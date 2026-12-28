@@ -263,6 +263,169 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /api/v1/cost/converted:
+    get:
+      operationId: getConvertedCost
+      summary: >-
+        A month's totals converted into one currency with one named rate set. Original amounts stay next to the
+        converted ones; currencies without a direct rate are listed in missing and not converted.
+      x-ct-permission: "cost:read"
+      parameters:
+        - name: month
+          in: query
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}$"
+        - name: metric
+          in: query
+          schema:
+            $ref: "#/components/schemas/Metric"
+        - name: provider
+          in: query
+          schema:
+            $ref: "#/components/schemas/ProviderName"
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Z]{3}$"
+        - name: rate_set
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The conversion.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Conversion"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/fx/rate-sets:
+    get:
+      operationId: listRateSets
+      summary: Exchange rate sets of the tenant, newest effective date first, without their rates.
+      x-ct-permission: "cost:read"
+      responses:
+        "200":
+          description: The rate sets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RateSetList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createRateSet
+      summary: >-
+        Store an immutable rate set. A set with the name and effective date of an existing one becomes its next
+        version; earlier versions never change. Audited.
+      x-ct-permission: "fx:manage"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RateSetInput"
+      responses:
+        "201":
+          description: The new rate set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RateSet"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/fx/rate-sets/{rate_set_id}:
+    get:
+      operationId: getRateSet
+      summary: One rate set with its rates.
+      x-ct-permission: "cost:read"
+      parameters:
+        - name: rate_set_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The rate set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RateSet"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/governance/policy:
+    get:
+      operationId: getDataPolicy
+      summary: >-
+        The tenant's data policy (which providers' cost data may be copied into the cell, data locations,
+        processing regions, retention, AI processing), the cell's region and the latest retention pass.
+      x-ct-permission: "sources:read"
+      responses:
+        "200":
+          description: The policy; version 0 means the defaults (AWS only).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataPolicyStatus"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: setDataPolicy
+      summary: >-
+        Replace the tenant's data policy. expected_version must be the version that was read, so that concurrent
+        changes are refused. Audited with the previous and the new values.
+      x-ct-permission: "governance:manage"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataPolicyInput"
+      responses:
+        "200":
+          description: The new policy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataPolicy"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: The policy was changed by someone else.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/providers:
     get:
       operationId: listProviders
@@ -2671,6 +2834,10 @@ components:
             reconcile:
               type: boolean
               description: Compare with the Cost Management Query API (needs Cost Management Reader).
+            storage_region:
+              type: string
+              pattern: "^[a-z0-9]{2,40}$"
+              description: Azure region of the storage account, declared by the customer; needed when the tenant restricts data locations.
         gcp:
           type: object
           required: [billing_account_id, project_id, dataset_id, table_id, job_project_id, location, wif_provider]
@@ -3264,6 +3431,232 @@ components:
           type: string
         go_version:
           type: string
+    DataPolicy:
+      type: object
+      required: [allowed_providers, source_locations, processing_regions, raw_retention_days, aggregate_retention_months,
+                 ai_processing, version]
+      properties:
+        allowed_providers:
+          type: array
+          description: Data providers whose cost data may be copied into the cell. Default ["aws"].
+          items:
+            $ref: "#/components/schemas/ProviderName"
+        source_locations:
+          type: array
+          description: >-
+            Allowed locations of the source data (AWS bucket region, declared Azure storage region, BigQuery dataset
+            location), lowercase; empty allows any. A source without a known location is blocked when set.
+          items:
+            type: string
+        processing_regions:
+          type: array
+          description: AWS regions where the cell may process the data; empty allows any.
+          items:
+            type: string
+        raw_retention_days:
+          type: integer
+          minimum: 30
+          maximum: 3650
+        aggregate_retention_months:
+          type: integer
+          minimum: 13
+          maximum: 120
+        ai_processing:
+          type: boolean
+          description: Whether the assistant may send cost data to the model.
+        version:
+          type: integer
+        reason:
+          type: string
+        updated_by:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+    DataPolicyInput:
+      type: object
+      required: [allowed_providers, raw_retention_days, aggregate_retention_months, ai_processing, expected_version, reason]
+      properties:
+        allowed_providers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProviderName"
+        source_locations:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            pattern: "^[a-z0-9-]{2,40}$"
+        processing_regions:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+        raw_retention_days:
+          type: integer
+          minimum: 30
+          maximum: 3650
+        aggregate_retention_months:
+          type: integer
+          minimum: 13
+          maximum: 120
+        ai_processing:
+          type: boolean
+        expected_version:
+          type: integer
+          minimum: 0
+          description: The version that was read; 0 when the tenant had no policy.
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 1000
+    DataPolicyStatus:
+      type: object
+      required: [policy, processing_region]
+      properties:
+        policy:
+          $ref: "#/components/schemas/DataPolicy"
+        processing_region:
+          type: string
+          description: The AWS region of this cell; empty when not configured (local).
+        last_retention:
+          type: object
+          required: [run_id, raw_cutoff, aggregate_cutoff, raw_objects_deleted, gold_files_removed, mart_rows_deleted, status, finished_at]
+          properties:
+            run_id:
+              type: string
+            raw_cutoff:
+              type: string
+              format: date
+            aggregate_cutoff:
+              type: string
+              format: date
+            raw_objects_deleted:
+              type: integer
+            gold_files_removed:
+              type: integer
+            mart_rows_deleted:
+              type: integer
+            status:
+              type: string
+              enum: [succeeded, failed]
+            message:
+              type: string
+            finished_at:
+              type: string
+              format: date-time
+    FXRate:
+      type: object
+      required: [from_currency, to_currency, rate]
+      properties:
+        from_currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+        to_currency:
+          type: string
+          pattern: "^[A-Z]{3}$"
+        rate:
+          $ref: "#/components/schemas/Decimal"
+    RateSet:
+      type: object
+      required: [rate_set_id, name, effective_date, version, source, created_at]
+      properties:
+        rate_set_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        effective_date:
+          type: string
+          format: date
+        version:
+          type: integer
+        source:
+          type: string
+          description: Where the rates come from.
+        note:
+          type: string
+        created_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        rates:
+          type: array
+          items:
+            $ref: "#/components/schemas/FXRate"
+    RateSetInput:
+      type: object
+      required: [name, effective_date, source, rates]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9_.-]{0,63}$"
+        effective_date:
+          type: string
+          format: date
+        source:
+          type: string
+          minLength: 2
+          maxLength: 200
+        note:
+          type: string
+          maxLength: 1000
+        rates:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/FXRate"
+    RateSetList:
+      type: object
+      required: [rate_sets]
+      properties:
+        rate_sets:
+          type: array
+          items:
+            $ref: "#/components/schemas/RateSet"
+    ConversionLine:
+      type: object
+      required: [currency, amount]
+      properties:
+        currency:
+          type: string
+        amount:
+          $ref: "#/components/schemas/Decimal"
+        rate:
+          $ref: "#/components/schemas/Decimal"
+        converted:
+          $ref: "#/components/schemas/Decimal"
+    Conversion:
+      type: object
+      required: [month, metric, provider, to_currency, rate_set, lines, missing, total, complete]
+      properties:
+        month:
+          type: string
+        metric:
+          $ref: "#/components/schemas/Metric"
+        provider:
+          type: string
+        to_currency:
+          type: string
+        rate_set:
+          $ref: "#/components/schemas/RateSet"
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConversionLine"
+        missing:
+          type: array
+          description: Currencies the rate set cannot convert; they are not in total.
+          items:
+            type: string
+        total:
+          $ref: "#/components/schemas/Decimal"
+        complete:
+          type: boolean
+          description: False when a currency is missing; total then covers only the converted lines.
     Problem:
       description: RFC 9457 problem detail with a stable machine-readable code.
       type: object

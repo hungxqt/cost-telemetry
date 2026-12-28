@@ -464,4 +464,78 @@ describe('App', () => {
     expect(await screen.findByText('Billing account')).toBeDefined()
     expect(screen.getByText('gcp-billing')).toBeDefined()
   })
+
+  it('lets an administrator allow Azure data in the data policy', async () => {
+    window.location.hash = '#/sources'
+    const admin = { subject: 'u9', user_id: 'u9', tenant_id: 'demo', permissions: ['authenticated', 'cost:read', 'sources:read', 'governance:manage'] }
+    const policy = {
+      allowed_providers: ['aws'],
+      source_locations: [],
+      processing_regions: [],
+      raw_retention_days: 400,
+      aggregate_retention_months: 37,
+      ai_processing: true,
+      version: 0,
+    }
+    const fetchMock = route({
+      '/api/v1/version': () => json({ version: '0.9.0', commit: 'abc', go_version: 'go1.27.5' }),
+      '/api/v1/me': () => json(admin),
+      '/api/v1/providers': () => json({ providers: [], status: [] }),
+      '/api/v1/governance/policy': (init) =>
+        init?.method === 'PUT' ? json({ ...policy, allowed_providers: ['aws', 'azure'], version: 1 }) : json({ policy, processing_region: 'ap-southeast-1' }),
+    })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'English' }))
+    fireEvent.click(await screen.findByRole('tab', { name: 'Data policy' }))
+    expect(await screen.findByText('The tenant uses the default policy.')).toBeDefined()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Azure' }))
+    fireEvent.change(screen.getByLabelText('Reason for the change (audited)'), { target: { value: 'finance approved Azure data' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]) === '/api/v1/governance/policy' && c[1]?.method === 'PUT')).toBe(true))
+    const call = fetchMock.mock.calls.find((c) => c[1]?.method === 'PUT')
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({
+      allowed_providers: ['aws', 'azure'],
+      source_locations: [],
+      processing_regions: [],
+      raw_retention_days: 400,
+      aggregate_retention_months: 37,
+      ai_processing: true,
+      expected_version: 0,
+      reason: 'finance approved Azure data',
+    })
+  })
+
+  it('converts a month with several currencies only with a named rate set', async () => {
+    const set = { rate_set_id: '00000000-0000-4000-8000-000000000001', name: 'treasury', effective_date: '2026-11-30', version: 2, source: 'treasury', created_at: '2026-12-01T00:00:00Z' }
+    const fetchMock = route({
+      '/api/v1/version': () => json({ version: '0.9.0', commit: 'abc', go_version: 'go1.27.5' }),
+      '/api/v1/me': () => json(me),
+      '/api/v1/cost/overview': () => json({ ...overview, currencies: ['USD', 'EUR', 'JPY'] }),
+      '/api/v1/fx/rate-sets': () => json({ rate_sets: [set] }),
+      '/api/v1/cost/converted': () =>
+        json({
+          month: '2026-11',
+          metric: 'billed_cost',
+          provider: '',
+          to_currency: 'USD',
+          rate_set: set,
+          lines: [
+            { currency: 'EUR', amount: '200.10', rate: '1.0825', converted: '216.60825' },
+            { currency: 'JPY', amount: '15000' },
+            { currency: 'USD', amount: '1000', rate: '1', converted: '1000' },
+          ],
+          missing: ['JPY'],
+          total: '1216.60825',
+          complete: false,
+        }),
+    })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'English' }))
+    const conv = await screen.findByTestId('conversion')
+    expect(conv.textContent).toContain('$1,216.61')
+    expect(conv.textContent).toContain('Incomplete')
+    expect(conv.textContent).toContain('No rate for: JPY')
+    const call = fetchMock.mock.calls.find((c) => String(c[0]).startsWith('/api/v1/cost/converted'))
+    expect(String(call?.[0])).toContain('rate_set=00000000-0000-4000-8000-000000000001')
+  })
 })

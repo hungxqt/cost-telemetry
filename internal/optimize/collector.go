@@ -50,7 +50,12 @@ type Collector struct {
 	// Recommenders and Metrics serve the Azure and Google Cloud sources.
 	Recommenders map[provider.Name]Recommender
 	Metrics      map[provider.Name]MetricsReader
-	Logger       *slog.Logger
+	// Policy, when set, is the tenant's data policy: Azure and Google Cloud
+	// sources it blocks are not read for recommendations or metrics either.
+	Policy interface {
+		Allow(ctx context.Context, src provider.Source) error
+	}
+	Logger *slog.Logger
 	// LookbackDays of CloudWatch evidence; default 14.
 	LookbackDays int
 	// MaxEvidence bounds the findings checked per run, largest savings first;
@@ -94,6 +99,7 @@ func (c *Collector) Analyze(ctx context.Context, tenant tenancy.ID, runID string
 		if others, err = c.loadOthers(ctx, tenant); err != nil {
 			return warnings, err
 		}
+		others = c.allowed(ctx, others)
 		warnings = append(warnings, c.analyzeOthers(ctx, tenant, others)...)
 	}
 	if c.CloudWatch != nil || len(c.Metrics) > 0 {

@@ -174,6 +174,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cost/converted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A month's totals converted into one currency with one named rate set. Original amounts stay next to the converted ones; currencies without a direct rate are listed in missing and not converted. */
+        get: operations["getConvertedCost"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fx/rate-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Exchange rate sets of the tenant, newest effective date first, without their rates. */
+        get: operations["listRateSets"];
+        put?: never;
+        /** Store an immutable rate set. A set with the name and effective date of an existing one becomes its next version; earlier versions never change. Audited. */
+        post: operations["createRateSet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fx/rate-sets/{rate_set_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One rate set with its rates. */
+        get: operations["getRateSet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tenant's data policy (which providers' cost data may be copied into the cell, data locations, processing regions, retention, AI processing), the cell's region and the latest retention pass. */
+        get: operations["getDataPolicy"];
+        /** Replace the tenant's data policy. expected_version must be the version that was read, so that concurrent changes are refused. Audited with the previous and the new values. */
+        put: operations["setDataPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/providers": {
         parameters: {
             query?: never;
@@ -1547,6 +1617,8 @@ export interface components {
                 scope_type: "billing_account" | "billing_profile" | "invoice_section" | "enrollment" | "department" | "enrollment_account" | "customer" | "subscription" | "resource_group";
                 /** @description Compare with the Cost Management Query API (needs Cost Management Reader). */
                 reconcile?: boolean;
+                /** @description Azure region of the storage account, declared by the customer; needed when the tenant restricts data locations. */
+                storage_region?: string;
             };
             gcp?: {
                 billing_account_id: string;
@@ -1837,6 +1909,104 @@ export interface components {
             version: string;
             commit: string;
             go_version: string;
+        };
+        DataPolicy: {
+            /** @description Data providers whose cost data may be copied into the cell. Default ["aws"]. */
+            allowed_providers: components["schemas"]["ProviderName"][];
+            /** @description Allowed locations of the source data (AWS bucket region, declared Azure storage region, BigQuery dataset location), lowercase; empty allows any. A source without a known location is blocked when set. */
+            source_locations: string[];
+            /** @description AWS regions where the cell may process the data; empty allows any. */
+            processing_regions: string[];
+            raw_retention_days: number;
+            aggregate_retention_months: number;
+            /** @description Whether the assistant may send cost data to the model. */
+            ai_processing: boolean;
+            version: number;
+            reason?: string;
+            updated_by?: string;
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        DataPolicyInput: {
+            allowed_providers: components["schemas"]["ProviderName"][];
+            source_locations?: string[];
+            processing_regions?: string[];
+            raw_retention_days: number;
+            aggregate_retention_months: number;
+            ai_processing: boolean;
+            /** @description The version that was read; 0 when the tenant had no policy. */
+            expected_version: number;
+            reason: string;
+        };
+        DataPolicyStatus: {
+            policy: components["schemas"]["DataPolicy"];
+            /** @description The AWS region of this cell; empty when not configured (local). */
+            processing_region: string;
+            last_retention?: {
+                run_id: string;
+                /** Format: date */
+                raw_cutoff: string;
+                /** Format: date */
+                aggregate_cutoff: string;
+                raw_objects_deleted: number;
+                gold_files_removed: number;
+                mart_rows_deleted: number;
+                /** @enum {string} */
+                status: "succeeded" | "failed";
+                message?: string;
+                /** Format: date-time */
+                finished_at: string;
+            };
+        };
+        FXRate: {
+            from_currency: string;
+            to_currency: string;
+            rate: components["schemas"]["Decimal"];
+        };
+        RateSet: {
+            /** Format: uuid */
+            rate_set_id: string;
+            name: string;
+            /** Format: date */
+            effective_date: string;
+            version: number;
+            /** @description Where the rates come from. */
+            source: string;
+            note?: string;
+            created_by?: string;
+            /** Format: date-time */
+            created_at: string;
+            rates?: components["schemas"]["FXRate"][];
+        };
+        RateSetInput: {
+            name: string;
+            /** Format: date */
+            effective_date: string;
+            source: string;
+            note?: string;
+            rates: components["schemas"]["FXRate"][];
+        };
+        RateSetList: {
+            rate_sets: components["schemas"]["RateSet"][];
+        };
+        ConversionLine: {
+            currency: string;
+            amount: components["schemas"]["Decimal"];
+            rate?: components["schemas"]["Decimal"];
+            converted?: components["schemas"]["Decimal"];
+        };
+        Conversion: {
+            month: string;
+            metric: components["schemas"]["Metric"];
+            provider: string;
+            to_currency: string;
+            rate_set: components["schemas"]["RateSet"];
+            lines: components["schemas"]["ConversionLine"][];
+            /** @description Currencies the rate set cannot convert; they are not in total. */
+            missing: string[];
+            total: components["schemas"]["Decimal"];
+            /** @description False when a currency is missing; total then covers only the converted lines. */
+            complete: boolean;
         };
         /** @description RFC 9457 problem detail with a stable machine-readable code. */
         Problem: {
@@ -2998,6 +3168,168 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    getConvertedCost: {
+        parameters: {
+            query: {
+                month?: string;
+                metric?: components["schemas"]["Metric"];
+                provider?: components["schemas"]["ProviderName"];
+                to: string;
+                rate_set: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The conversion. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversion"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listRateSets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rate sets. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateSetList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createRateSet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RateSetInput"];
+            };
+        };
+        responses: {
+            /** @description The new rate set. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateSet"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getRateSet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rate_set_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rate set. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateSet"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getDataPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The policy; version 0 means the defaults (AWS only). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataPolicyStatus"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setDataPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DataPolicyInput"];
+            };
+        };
+        responses: {
+            /** @description The new policy. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataPolicy"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The policy was changed by someone else. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     listProviders: {

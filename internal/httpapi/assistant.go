@@ -35,6 +35,8 @@ func (h assistantHandlers) fail(w http.ResponseWriter, r *http.Request, err erro
 		writeProblem(w, r, http.StatusBadRequest, "invalid_request", "The question must have 1 to 2000 characters.")
 	case errors.Is(err, assistant.ErrDisabled), h.svc == nil:
 		writeProblem(w, r, http.StatusNotFound, "assistant_disabled", "The AI assistant is not enabled for this deployment.")
+	case errors.Is(err, assistant.ErrPolicy):
+		writeProblem(w, r, http.StatusForbidden, "ai_processing_not_allowed", "The tenant's data policy does not allow sending cost data to the AI model.")
 	case errors.Is(err, assistant.ErrLimit):
 		writeProblem(w, r, http.StatusTooManyRequests, "limit_reached", "The daily question limit or the monthly AI budget is reached.")
 	case errors.Is(err, assistant.ErrNotFound):

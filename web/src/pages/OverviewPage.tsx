@@ -1,6 +1,17 @@
 import { useEffect, useState } from 'react'
 
-import { ApiError, getOverview, requestRun, type Metric, type Overview, type ProviderName } from '../api/client'
+import {
+  ApiError,
+  getConverted,
+  getOverview,
+  listRateSets,
+  requestRun,
+  type Conversion,
+  type Metric,
+  type Overview,
+  type ProviderName,
+  type RateSet,
+} from '../api/client'
 import { BarChart } from '../components/BarChart'
 import { Icon } from '../components/Icon'
 import { Badge, Card, EmptyState, Field, Loading, MonthStepper, Notice, PageHeader, Segmented, ShareBar, Stat, StatusBadge, type T } from '../components/ui'
@@ -187,6 +198,7 @@ function OverviewBody({ data, locale, t }: { data: Overview; locale: Locale; t: 
           <Ranking icon="layers" title={t('byServiceCategory')} items={data.by_service_category} total={data.month_to_date} money={money} label={categoryLabel} />
         </div>
       )}
+      {data.currencies.length > 1 && <ConversionCard data={data} locale={locale} t={t} />}
       <Card icon="shieldCheck" title={t('reconciliation')} className="flush">
         {data.reconciliation.length === 0 ? (
           <EmptyState icon="shieldCheck" title={t('noReconciliation')} />
@@ -267,6 +279,114 @@ function Ranking({
           </li>
         ))}
       </ol>
+    </Card>
+  )
+}
+
+// ConversionCard converts the month's totals with a rate set the tenant
+// supplied. It appears only when the month has several currencies and the
+// tenant has rate sets; the original amounts stay visible.
+function ConversionCard({ data, locale, t }: { data: Overview; locale: Locale; t: T }) {
+  const [sets, setSets] = useState<RateSet[]>([])
+  const [setID, setSetID] = useState('')
+  const [to, setTo] = useState(data.currency)
+  const [result, setResult] = useState<{ key: string; conv?: Conversion; error?: string } | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    listRateSets(controller.signal)
+      .then((l) => setSets(l.rate_sets))
+      .catch(() => undefined)
+    return () => controller.abort()
+  }, [])
+
+  const chosen = setID || sets[0]?.rate_set_id || ''
+  const key = `${data.month}|${data.metric}|${data.provider}|${to}|${chosen}`
+  useEffect(() => {
+    if (!chosen) return
+    const controller = new AbortController()
+    const k = `${data.month}|${data.metric}|${data.provider}|${to}|${chosen}`
+    getConverted(data.month, data.metric, to, chosen, data.provider, controller.signal)
+      .then((conv) => setResult({ key: k, conv }))
+      .catch((err: unknown) => controller.signal.aborted || setResult({ key: k, error: err instanceof Error ? err.message : String(err) }))
+    return () => controller.abort()
+  }, [data.month, data.metric, data.provider, to, chosen])
+
+  if (sets.length === 0) return null
+  const state = result?.key === key ? result : null
+  const conv = state?.conv
+  return (
+    <Card icon="chargeback" title={t('convTitle')} subtitle={t('convHint')}>
+      <div className="filter-bar">
+        <Field label={t('convRateSet')}>
+          <select value={chosen} onChange={(e) => setSetID(e.target.value)}>
+            {sets.map((s) => (
+              <option key={s.rate_set_id} value={s.rate_set_id}>
+                {s.name} · {s.effective_date} · v{s.version}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label={t('convTo')}>
+          <select value={to} onChange={(e) => setTo(e.target.value)}>
+            {data.currencies.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      {state === null && <Loading label={t('loading')} />}
+      {state?.error && (
+        <Notice tone="danger" role="alert">
+          {state.error}
+        </Notice>
+      )}
+      {conv && (
+        <div className="table-wrap" data-testid="conversion">
+          <table className="compact">
+            <thead>
+              <tr>
+                <th>{t('currency')}</th>
+                <th className="num">{t('convOriginal')}</th>
+                <th className="num">{t('convRate')}</th>
+                <th className="num">{t('convConverted')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {conv.lines.map((l) => (
+                <tr key={l.currency}>
+                  <td>{l.currency}</td>
+                  <td className="num">{formatMoney(l.amount, l.currency, locale)}</td>
+                  <td className="num mono">{l.rate ?? '—'}</td>
+                  <td className="num">{l.converted ? formatMoney(l.converted, conv.to_currency, locale) : '—'}</td>
+                </tr>
+              ))}
+              <tr>
+                <td>
+                  <strong>{t('convTotal')}</strong>
+                </td>
+                <td />
+                <td />
+                <td className="num">
+                  <strong>{formatMoney(conv.total, conv.to_currency, locale)}</strong>{' '}
+                  {!conv.complete && (
+                    <Badge tone="warning" dot>
+                      {t('convIncomplete')}
+                    </Badge>
+                  )}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          {conv.missing.length > 0 && (
+            <Notice tone="warning">
+              {t('convMissing')}: {conv.missing.join(', ')}
+            </Notice>
+          )}
+        </div>
+      )}
     </Card>
   )
 }

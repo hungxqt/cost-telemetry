@@ -18,6 +18,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbtest"
 	"github.com/hungxqt/cost-telemetry/internal/devdata"
+	"github.com/hungxqt/cost-telemetry/internal/governance"
 	"github.com/hungxqt/cost-telemetry/internal/pipeline"
 	"github.com/hungxqt/cost-telemetry/internal/platform/money"
 	"github.com/hungxqt/cost-telemetry/internal/provider"
@@ -374,6 +375,59 @@ func TestFailedSourceKeepsPublishedDataAndOthersContinue(t *testing.T) {
 	}
 	if last := m.martTotals(); !last["gcp|USD"].Equal(after["gcp|USD"]) {
 		t.Errorf("published GCP data changed after a failed read")
+	}
+}
+
+func TestDataPolicyBlocksCrossCloudTransferUntilAllowed(t *testing.T) {
+	m := newMC(t)
+	ctx := context.Background()
+	enforcer := &governance.Enforcer{Pool: m.e.App, Region: "ap-southeast-1"}
+	m.p.Policy = enforcer
+	m.p.Retention = &governance.Retainer{Pool: m.e.App, Lake: m.p.Lake, Now: m.p.Now}
+	az := m.azure("azure-bp", "focus-a", subs, nil)
+	gc := m.gcp("gcp-ba")
+
+	// Without the tenant's consent nothing leaves Azure or Google Cloud.
+	run, st := m.run("p-1")
+	if run.Status != "partial" && run.Status != "failed" {
+		t.Fatalf("status %s: %v", run.Status, st.Warnings)
+	}
+	if len(m.martTotals()) != 0 {
+		t.Fatalf("blocked sources were loaded: %v", m.martTotals())
+	}
+	for _, id := range []string{"azure-bp", "gcp-ba"} {
+		src, err := m.svc.Get(ctx, m.tenant, id)
+		if err != nil || src.Health.Status != string(provider.StatusPolicyBlocked) {
+			t.Errorf("%s health = %+v, %v", id, src.Health, err)
+		}
+	}
+	var snapshots int
+	if err := db.InTenant(ctx, m.e.App, m.tenant, func(q *dbgen.Queries) error {
+		list, err := q.ListSnapshots(ctx, dbgen.ListSnapshotsParams{SourceID: "azure-bp", MaxRows: 100})
+		snapshots = len(list)
+		return err
+	}); err != nil || snapshots != 0 {
+		t.Fatalf("a blocked source was copied: %d snapshots, %v", snapshots, err)
+	}
+
+	gov := &governance.Service{Pool: m.e.App}
+	if _, err := gov.Set(ctx, m.tenant, governance.Actor{Type: "operator", ID: "test"}, governance.Input{
+		AllowedProviders: []string{"aws", "azure", "gcp"}, RawRetentionDays: 400, AggregateRetentionMonths: 37,
+		AIProcessing: true, Reason: "finance approved the transfer"}); err != nil {
+		t.Fatal(err)
+	}
+	run, st = m.run("p-2")
+	if run.Status != "succeeded" {
+		t.Fatalf("status %s after consent: %v", run.Status, st.Warnings)
+	}
+	totals := m.martTotals()
+	if !totals["azure|EUR"].Equal(sumBilled(az)) || !totals["gcp|USD"].Equal(sumBilled(gc)) {
+		t.Fatalf("totals after consent %v", totals)
+	}
+	// The analyze step ran the retention pass; nothing is old enough to go.
+	st2, err := gov.Get(ctx, m.tenant)
+	if err != nil || st2.Retention == nil || st2.Retention.RunID != "p-2" || st2.Retention.MartRowsDeleted != 0 {
+		t.Fatalf("retention %+v, %v", st2.Retention, err)
 	}
 }
 
