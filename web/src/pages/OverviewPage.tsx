@@ -79,7 +79,15 @@ export function OverviewPage({ locale, t, canRun }: Props) {
         }
       />
       <div className="filter-bar">
-        <MonthStepper t={t} label={t('month')} value={month} onChange={setMonth} />
+        <MonthStepper
+          t={t}
+          label={t('month')}
+          value={month}
+          onChange={(m) => {
+            setMonth(m)
+            setCurrency('')
+          }}
+        />
         <Field label={t('metric')}>
           <select value={metric} onChange={(e) => setMetric(e.target.value as Metric)}>
             {metrics.map((m) => (
@@ -198,7 +206,7 @@ function OverviewBody({ data, locale, t }: { data: Overview; locale: Locale; t: 
           <Ranking icon="layers" title={t('byServiceCategory')} items={data.by_service_category} total={data.month_to_date} money={money} label={categoryLabel} />
         </div>
       )}
-      {data.currencies.length > 1 && <ConversionCard data={data} locale={locale} t={t} />}
+      {data.currencies.length > 1 && <ConversionCard key={`${data.month}|${data.provider}|${data.metric}`} data={data} locale={locale} t={t} />}
       <Card icon="shieldCheck" title={t('reconciliation')} className="flush">
         {data.reconciliation.length === 0 ? (
           <EmptyState icon="shieldCheck" title={t('noReconciliation')} />

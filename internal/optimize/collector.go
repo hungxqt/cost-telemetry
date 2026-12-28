@@ -78,6 +78,16 @@ func (c *Collector) now() time.Time {
 // cost data of the run is already complete.
 func (c *Collector) Analyze(ctx context.Context, tenant tenancy.ID, runID string, sources []dbgen.CtDataSource) ([]string, error) {
 	var warnings []string
+	if c.Policy != nil {
+		// The tenant's data policy applies to recommendations and metrics too.
+		allowed := sources[:0:0]
+		for _, src := range sources {
+			if c.Policy.Allow(ctx, provider.Source{Tenant: tenant, Row: src}) == nil {
+				allowed = append(allowed, src)
+			}
+		}
+		sources = allowed
+	}
 	for _, src := range sources {
 		if c.COH == nil {
 			break

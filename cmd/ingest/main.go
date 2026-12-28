@@ -245,6 +245,10 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 	enforcer := &governance.Enforcer{Pool: pool, Region: cfg.AWSRegion}
 	detector := &anomaly.Detector{Pool: pool, Logger: rt.Logger,
 		CAD: func(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource) (anomaly.CADAPI, error) {
+			// A source the tenant's data policy blocks is not read at all.
+			if enforcer.Allow(ctx, provider.Source{Tenant: tenant, Row: src}) != nil {
+				return nil, nil
+			}
 			c, err := awsAdapter.CostExplorer(ctx, tenant, src)
 			if c == nil || err != nil {
 				return nil, err
