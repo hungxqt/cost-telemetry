@@ -1,6 +1,6 @@
 # ADR-0010: Terraform theo module cell; GitHub Actions với OIDC; build một lần, promote cùng digest
 
-- Trạng thái: Đề xuất (nền tảng GitHub và GitHub Actions đã chốt qua D7)
+- Trạng thái: Chấp nhận (2026-12-28; nền tảng GitHub và GitHub Actions chốt qua D7)
 - Ngày: 2026-12-24
 
 ## Bối cảnh
@@ -48,11 +48,11 @@
 
 ### Migration an toàn và rollback
 
-- Thứ tự mỗi lần deploy:
-  1. `terraform apply`;
-  2. job `migrate up` (owner role, có advisory lock, kiểm RLS sau khi chạy);
-  3. ECS blue/green với test sau deploy;
-  4. tự rollback khi alarm.
+- Thứ tự mỗi lần deploy (`.github/workflows/deploy.yml`):
+  1. promote image theo digest vào ECR của cell;
+  2. `terraform apply`;
+  3. role DB, rồi job `migrate up` (owner role, có advisory lock, kiểm RLS sau khi chạy);
+  4. ECS rolling update có deployment circuit breaker: service tự quay về task definition trước nếu task mới không khoẻ; workflow chờ tới khi service ổn định.
 - **Expand/contract:** migration phải tương thích ngược với phiên bản ứng dụng đang chạy. Xoá hoặc đổi cột chia thành hai lần phát hành.
 - `migrate down-to` bị chặn ở `stg` và `prod`. Sửa lỗi bằng một migration tiến mới.
 - **Rollback ứng dụng:** deploy lại digest trước đó. Digest cũ vẫn còn vì ECR giữ ít nhất 10 image.
@@ -67,7 +67,7 @@
 
 - Một module cho mọi mô hình triển khai; khác biệt nằm ở biến.
 - Mã ứng dụng, ingest và migration luôn đi cùng một image digest, nên không có lệch phiên bản giữa các phần.
-- Repository, GitHub environment, biến và role chưa tồn tại. Workflow sẽ fail sớm với thông báo rõ ràng cho tới khi chúng được tạo (xem `docs/open-decisions.md`, D7).
+- Workflow kiểm GitHub environment, biến và role ngay ở bước đầu và fail với thông báo rõ ràng nếu thiếu (xem `docs/open-decisions.md`, D7).
 - Repository là public. Mọi giá trị riêng của deployment (account ID, ARN, tên miền) chỉ nằm trong biến và secret của GitHub environment, không nằm trong repo. Workflow chạy trên pull request từ fork không có quyền vào secret hay role AWS.
 
 ## Phương án đã cân nhắc

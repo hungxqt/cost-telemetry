@@ -1,6 +1,6 @@
 # ADR-0008: Baseline bảo mật
 
-- Trạng thái: Đề xuất
+- Trạng thái: Chấp nhận (2026-12-28)
 - Ngày: 2026-12-24
 
 ## Bối cảnh
@@ -84,7 +84,7 @@
 - **Quyền của task ingest:** đọc/ghi `tenants/*` trong lake bucket, assume **chỉ** các role khách có prefix `ct-cost-read*`; role khách chỉ trust đúng role ingest của cell kèm ExternalId; bucket của export phải thuộc account của role khách (`ExpectedBucketOwner`).
 - **Mạng:** subnet DB không có route ra ngoài; ALB internal mặc định, chỉ HTTPS (TLS 1.3 policy); VPC Flow Logs vào log group mã hoá KMS; `egress = "none"` không có Internet gateway cho task, chỉ VPC endpoint.
 - **API:** chế độ `CT_AUTH_MODE=local` (một principal cố định để phát triển) bị cấu hình từ chối ngoài `CT_ENVIRONMENT=local`. Mặc định `none` từ chối mọi route không public.
-- **Còn thiếu (Giai đoạn 2):** WAF, access log của ALB, CloudFront cho SPA, SSO, kiểm chứng chỉ DB.
+- **Làm tiếp ở Giai đoạn 2:** WAF, access log của ALB, SSO, kiểm chứng chỉ DB. SPA do API phục vụ, không dùng CloudFront (ADR-0007).
 
 ## Bổ sung ở Giai đoạn 2
 

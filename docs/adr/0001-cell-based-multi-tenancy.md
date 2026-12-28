@@ -1,6 +1,6 @@
 # ADR-0001: Single-tenant first, multi-tenant ready, triển khai theo cell
 
-- Trạng thái: Đề xuất (phần mô hình triển khai đã được chốt qua quyết định D2)
+- Trạng thái: Chấp nhận (2026-12-28; mô hình triển khai chốt qua D2)
 - Ngày: 2026-12-24
 
 ## Bối cảnh

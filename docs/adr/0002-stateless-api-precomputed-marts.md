@@ -1,6 +1,6 @@
 # ADR-0002: API không giữ trạng thái; màn hình đọc mart tính sẵn
 
-- Trạng thái: Đề xuất
+- Trạng thái: Chấp nhận (2026-12-28)
 - Ngày: 2026-12-24
 
 ## Bối cảnh

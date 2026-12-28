@@ -1,6 +1,6 @@
 # ADR-0011: Số tài chính dùng decimal chính xác và PostgreSQL NUMERIC
 
-- Trạng thái: Đề xuất
+- Trạng thái: Chấp nhận (2026-12-28)
 - Ngày: 2026-12-24
 
 ## Bối cảnh
@@ -23,7 +23,7 @@
    - Số tiền là `NUMERIC(38, 10)`. Tổng hợp dùng `NUMERIC` không giới hạn scale, rồi làm tròn ở bước trình bày.
    - Dữ liệu đi qua pgx ở dạng văn bản (`sql.Scanner` / `driver.Valuer`).
    - sqlc ánh xạ `numeric` sang `money.Decimal`.
-4. **DuckDB và Parquet:** dùng `DECIMAL(38, 10)` cho cột tiền. Khi đọc file nguồn có kiểu số thực (một số export dùng `double`), ép kiểu sang decimal ngay ở bước silver và ghi lại cột nguồn để đối soát.
+4. **DuckDB và Parquet:** dùng `DECIMAL(38, 10)` cho cột tiền. Khi đọc file nguồn có kiểu số thực (một số export dùng `double`), ép kiểu sang decimal ngay ở bước transform (bronze → gold, xem ADR-0004) và ghi lại cột nguồn để đối soát.
 5. **Quy tắc làm tròn** của từng phép tính (phân bổ, quy đổi tiền tệ, chargeback) được ghi trong semantic layer cùng với định nghĩa chỉ số và có test với giá trị biên (.5).
 6. **Phân bổ phần dư:** khi chia một số tiền cho nhiều bên, tổng các phần sau làm tròn phải bằng số gốc. Phần dư được gán theo quy tắc xác định (largest remainder), có test.
 

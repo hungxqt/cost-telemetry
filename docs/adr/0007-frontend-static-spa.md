@@ -1,6 +1,6 @@
 # ADR-0007: Frontend là SPA tĩnh
 
-- Trạng thái: Đề xuất
+- Trạng thái: Chấp nhận (2026-12-28, với điều chỉnh ở Giai đoạn 2: API phục vụ SPA ở mọi mô hình)
 - Ngày: 2026-12-24
 
 ## Bối cảnh
@@ -23,7 +23,7 @@
 
 ## Hệ quả
 
-- Không có server frontend để vận hành. Upload đi thẳng lên S3 bằng presigned URL.
+- Không có server frontend để vận hành.
 - Kiểm tra đăng nhập ở client chỉ dùng để điều hướng; backend vẫn kiểm mọi request.
 
 ## Phương án đã cân nhắc
@@ -38,4 +38,5 @@
 - **Mặc định ở mọi mô hình triển khai: API phục vụ SPA.** Image backend build SPA (stage Node) và nhúng `web/dist` vào binary `api` bằng build tag `webui`. File dưới `/assets/` có hash trong tên nên được cache một năm; `index.html` và các route của client trả `no-cache`. SPA có CSP riêng: chỉ script, style và kết nối tới chính origin (`internal/httpapi/spa.go`).
 - **Lý do:** một đường phục vụ cho cả Dedicated và Customer-Hosted; không cần dịch vụ toàn cầu (NFR-RES), không cần WAF ở `us-east-1`, không thêm bucket và distribution cho mỗi cell. WAF regional đã đứng trước ALB.
 - **CloudFront** chỉ thêm khi đo thấy cần cache ở edge cho người dùng ở xa Region; không chặn MVP.
+- **File người dùng tải lên** (template ngân sách) đi qua API với giới hạn kích thước và giải nén (ADR-0008), không qua presigned URL.
 - Phiên dùng cookie `ct_session` (HttpOnly, Secure, SameSite=Lax). Mọi request ghi kèm header `X-CT-Request: 1` để chống CSRF.

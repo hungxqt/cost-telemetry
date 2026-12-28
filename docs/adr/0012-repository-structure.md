@@ -1,6 +1,6 @@
 # ADR-0012: Cấu trúc monorepo và công cụ phát triển
 
-- Trạng thái: Đề xuất
+- Trạng thái: Chấp nhận (2026-12-28)
 - Ngày: 2026-12-24
 
 ## Bối cảnh
@@ -21,8 +21,8 @@ internal/
     queries/              truy vấn SQL cho sqlc
     dbgen/                code sinh bởi sqlc (không sửa tay)
   httpapi/                route, quyền, middleware, phản hồi lỗi
-  assistant/              AI assistant: chính sách Region, sau này là vòng lặp agent
-  transform/              (Giai đoạn 1) DuckDB + SQL, nơi duy nhất được dùng CGO
+  assistant/              AI assistant: chính sách Region, tool, vòng lặp Converse, giới hạn
+  transform/              DuckDB + SQL, nơi duy nhất được dùng CGO
   archtest/               test kiến trúc
 api/openapi/              hợp đồng HTTP dùng chung Go ↔ TypeScript
 web/                      SPA React + TypeScript + Vite
@@ -44,9 +44,9 @@ docs/                     tài liệu tiếng Việt, ADR, runbook
 - **`cmd/`** chỉ đọc cấu hình, dựng dependency và chạy. Mọi logic nằm trong `internal/`.
 - **Ngôn ngữ** (D6):
   - Tên file, thư mục, identifier, comment trong code, log, migration, cấu hình và API dùng tiếng Anh.
-  - Tài liệu trong `docs/`, README và runbook dùng tiếng Việt.
+  - Tài liệu trong `docs/` và runbook dùng tiếng Việt. README có bản tiếng Anh (mặc định) và tiếng Việt; `docs/architecture.en.md` là bản tóm tắt kiến trúc bằng tiếng Anh.
 - **Hợp đồng HTTP:** `api/openapi/openapi.yaml` là nguồn gốc. Go route table phải khớp (contract test). TypeScript type được sinh từ file này.
-  - Việc dùng `oapi-codegen` để sinh interface server cho Go được quyết định khi có endpoint nghiệp vụ đầu tiên (Giai đoạn 1).
+  - Route table của Go viết tay, không dùng `oapi-codegen`; contract test giữ nó khớp với file OpenAPI.
 - **Code sinh:** `internal/db/dbgen` (sqlc) và `web/src/api/schema.d.ts` (openapi-typescript) được commit. CI kiểm hai thư mục này khớp với nguồn.
 - **Biến môi trường:** prefix `CT_`. Tài nguyên AWS dùng prefix `ct`. Biến `OTEL_*` theo chuẩn OpenTelemetry.
 
