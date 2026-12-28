@@ -59,3 +59,10 @@ ingest source telemetry -tenant <tenant-id> -id <source-id> -role-name ct-cost-r
 ```
 
 Mỗi lượt pipeline đọc tối đa 200 tài nguyên có tiết kiệm lớn nhất, mỗi tài nguyên một lần mỗi ngày, 2 metric theo ngày trong 14 ngày (khoảng vài nghìn metric mỗi tháng; xem giá `GetMetricData`). Thiếu role ở một account thì các đề xuất của account đó ở trạng thái `unverified` và lượt chạy có cảnh báo.
+
+## 6. Nguồn Azure và Google Cloud
+
+- Azure: [azure/README.md](azure/README.md) (Bicep: managed identity, federated credential, Storage Blob Data Reader trên container).
+- Google Cloud: [gcp/README.md](gcp/README.md) (Terraform: workload identity pool, service account chỉ đọc, BigQuery Data Viewer và Job User).
+
+Trong cell có `federation.isolation = "tenant_role"`, task ingest của mỗi tenant chạy bằng role riêng (output `tenant_ingest_role_arns` của cell). Khi đó `CellIngestRoleArn` của role đọc AWS phải là role của tenant, không phải role ingest chung.

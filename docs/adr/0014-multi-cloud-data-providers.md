@@ -106,9 +106,13 @@ Mỗi tham chiếu khai báo cost basis (billed cost), period basis (kỳ hoá �
 
 Mọi tổng đều tách theo tiền tệ ở database, API, dashboard, budget, anomaly, optimization, chargeback, báo cáo và trợ lý. Quy đổi là tuỳ chọn (P5): bảng tỷ giá có nguồn, ngày hiệu lực, phiên bản và lịch sử; giá trị gốc luôn được giữ; phép tính dùng decimal chính xác (ADR-0011).
 
+Triển khai: bộ tỷ giá do tenant nhập (`ct.fx_rate_sets`, `ct.fx_rates`) là bất biến với role ứng dụng (chỉ `SELECT, INSERT`); sửa sai bằng phiên bản mới cùng tên và ngày hiệu lực. Quy đổi chỉ dùng tỷ giá trực tiếp của bộ được nêu tên trong request, tính chính xác, liệt kê tiền tệ thiếu tỷ giá thay vì bỏ qua. Không có nguồn tỷ giá tự động.
+
 ### 8. Governance và residency
 
 Chính sách theo tenant (và theo nguồn khi cần) quyết định provider nào được đưa dữ liệu về cell AWS, Region lưu và xử lý, thời gian giữ dữ liệu thô và tổng hợp, và việc dùng trợ lý AI. Truyền dữ liệu Azure hoặc Google Cloud về AWS bị từ chối mặc định cho đến khi tenant cho phép; nguồn bị chặn trước khi có byte nào được đọc (`policy_blocked`).
+
+Triển khai: chính sách theo tenant (`ct.tenant_data_policy`, có phiên bản và audit) với provider được phép, vị trí dữ liệu nguồn, Region xử lý, retention dữ liệu thô và tổng hợp, và cờ xử lý AI. `governance.Enforcer` chạy trước khi pipeline mở nguồn, và trước recommendations, metrics của Azure và Google Cloud. Retention chạy trong bước analyze dưới lease của tenant. Chính sách theo từng nguồn chưa có; vị trí của storage account Azure do khách khai báo, chưa được kiểm tra bằng API.
 
 Xử lý tại phía nguồn (chỉ chuyển tổng hợp) chưa được triển khai. Điều kiện để mở rộng: có khách hàng không cho dữ liệu chi tiết rời cloud của họ; khi đó một collector chạy trong tài khoản khách sẽ chỉ gửi mart đã tổng hợp, dùng cùng interface `Collector`.
 
@@ -128,6 +132,8 @@ Các giả định sau mới được kiểm chứng bằng tài liệu, mock v�
 3. Claim `sub` của token khi gọi từ ECS task role là ARN của role (không phải ARN session).
 4. Truy vấn trên linked dataset FOCUS chạy được với BigQuery Data Viewer trên dataset và Job User trên project job.
 5. Manifest và layout export Azure thực tế khớp tài liệu (manifestVersion 2024-04-01).
+6. Mẫu Bicep phía khách biên dịch và triển khai được; federated credential với audience tuỳ chỉnh được Entra chấp nhận.
+7. Step Functions truyền được `TaskRoleArn` của tenant cho task ECS, và role đọc AWS của khách tin cậy role tenant đó.
 
 ## Phương án đã cân nhắc
 

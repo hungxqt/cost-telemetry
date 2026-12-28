@@ -37,9 +37,12 @@ docker compose run --rm migrate /usr/local/bin/migrate bootstrap-tenant -id demo
 docker compose run --rm ingest-worker /usr/local/bin/ingest sample -out /data/exports/sample-cur
 docker compose run --rm ingest-worker /usr/local/bin/ingest source add -tenant demo -id sample \
   -export file:///data/exports/sample-cur -tag-keys user_project,user_environment
+docker compose run --rm ingest-worker /usr/local/bin/ingest seed-sources -tenant demo -dir /data/exports
 docker compose run --rm ingest-worker /usr/local/bin/ingest run -tenant demo
 docker compose run --rm migrate /usr/local/bin/migrate seed-demo -tenant demo
 ```
+
+`seed-sources` (chỉ ở `local`) ghi export FOCUS tổng hợp của Azure (billing profile, hai subscription, EUR) và Google Cloud (billing account, hai project, USD) cho 13 tháng, thêm hai nguồn `azure-demo` và `gcp-demo`, và cho phép Azure, Google Cloud trong chính sách dữ liệu của tenant (thay đổi có audit). Tuỳ chọn `-overlap` thêm một export cấp subscription chồng lên billing profile để thử phát hiện chồng lấn. Sau lượt `ingest run`, trang Tổng quan có bộ lọc theo cloud và tiền tệ (USD và EUR không bao giờ cộng), trang **Nguồn dữ liệu** có sức khoẻ, snapshot, coverage và chính sách của từng nguồn. Để thử quy đổi tiền tệ, tạo một bộ tỷ giá ở tab **Tỷ giá** (ví dụ `EUR USD 1.0825`): thẻ quy đổi hiện trên trang Tổng quan.
 
 `seed-demo` (chỉ ở `local` và `dev`) thêm dữ liệu workflow cho kỳ của tháng trước, qua đúng các service của API nên mọi bước đều có audit và maker-checker:
 
@@ -90,7 +93,7 @@ Image PostgreSQL local nhúng sẵn script init, không bind-mount thư mục re
 | Kiểm code sqlc | Linux/macOS: `make sqlc-diff`; Windows: `scripts/sqlc.ps1 diff` | Docker |
 | Sinh lại code sqlc | Linux/macOS: `make sqlc`; Windows: `scripts/sqlc.ps1 generate` | Docker |
 | Web | `cd web && npm run gen:api && npm run lint && npm run typecheck && npm test && npm run build` | |
-| Terraform | `terraform fmt -check -recursive infra`, rồi trong từng thư mục module/stack: `terraform init -backend=false`, `terraform validate`, `terraform test` | Không cần AWS (mock provider) |
+| Terraform | `terraform fmt -check -recursive infra deploy/customer/gcp`, rồi trong từng thư mục module/stack và `deploy/customer/gcp`: `terraform init -backend=false`, `terraform validate`, `terraform test` | Không cần AWS hay Google Cloud (mock provider) |
 | Denylist | `DENYLIST_FILE=<file> sh scripts/check-denylist.sh` hoặc `scripts/check-denylist.ps1 -Denylist <file>` | File từ cấm ngoài repo. Mỗi dòng một từ, khớp ở mọi vị trí. Tiền tố `w:` chỉ khớp nguyên từ: dùng cho từ ngắn để không khớp nhầm vào chuỗi hash trong lock file |
 
 Trên Linux/macOS, `make check` chạy gần đủ các bước trên (trừ integration test và denylist).
@@ -146,6 +149,14 @@ Mọi biến dùng prefix `CT_`. Giá trị thiếu hoặc sai được báo cù
 | `CT_PUBLIC_URL` | — | worker | URL của SPA, dùng cho liên kết trong thông báo |
 | `CT_EVENT_BUS_ARN` | — | worker | Khi có, mọi sự kiện cũng được phát lên EventBridge bus này |
 | `CT_EVENTS_DISPATCH_INTERVAL` | `1m` | worker | Chu kỳ quét outbox của mỗi tenant |
+| `CT_FEDERATION_ENABLED` | `false` | api, ingest | Bật token ngắn hạn (`sts:GetWebIdentityToken`) cho nguồn Azure và Google Cloud. Tắt thì các nguồn đó báo `not_configured` (nguồn `file://` vẫn chạy ở local) |
+| `CT_FEDERATION_ISSUER` | — | api, ingest | Issuer URL https của outbound identity federation của tài khoản cell; hiển thị cho khách |
+| `CT_FEDERATION_ISOLATION` | `tenant_role` | api, ingest | `tenant_role` (task chạy bằng role của tenant) hoặc `shared`; `shared` chỉ được ở `local`, `dev` hoặc khi `CT_CELL_DEDICATED=true` |
+| `CT_FEDERATION_TENANT_ROLE`, `CT_FEDERATION_SUBJECT` | — | api, ingest | Tên role tenant và ARN subject của token, đều có `{tenant}` khi `tenant_role` |
+| `CT_FEDERATION_STS_REGION` | — | ingest | Region của endpoint STS; bắt buộc vì API không có ở endpoint global |
+| `CT_CELL_DEDICATED` | `false` | api, ingest | Cell chỉ phục vụ một tenant (dedicated hoặc customer-hosted) |
+
+Chính sách dữ liệu, retention và bộ tỷ giá là dữ liệu của tenant (API và `ingest policy`), không phải biến cấu hình. Ở local, `ingest seed-sources` tạo nguồn Azure và Google Cloud tổng hợp và cho phép chúng trong chính sách của tenant demo.
 
 ## 5. Quy ước
 

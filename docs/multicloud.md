@@ -124,9 +124,56 @@ Chỉ kết quả `passed` với assurance `invoice` hoặc `provider_api` đư�
 
 ## 7. Tiền tệ
 
-Không cộng hai đơn vị tiền tệ. Mọi tổng của API, budget, anomaly, chargeback và báo cáo có trường `currency`. Dashboard chọn một tiền tệ, liệt kê các tiền tệ khác. Quy đổi tuỳ chọn dùng bảng tỷ giá có nguồn và phiên bản; xem `docs/multicloud.md` mục 10 khi bật.
+Không cộng hai đơn vị tiền tệ. Mọi tổng của API, budget, anomaly, chargeback và báo cáo có trường `currency`:
 
-## 8. Chi phí phát sinh
+- Trang Tổng quan chọn tiền tệ có chi phí lớn nhất và liệt kê các tiền tệ khác (`currencies`); người dùng đổi tiền tệ bằng bộ chọn.
+- Budget chỉ tính chi phí cùng tiền tệ với budget; chi phí tiền tệ khác của cùng phạm vi nằm trong `other_currencies`, không cộng vào `actual`.
+- Anomaly được phát hiện riêng theo provider và tiền tệ.
+
+Quy đổi là **tuỳ chọn** và không bao giờ thay số đã lưu:
+
+| Quy tắc | Cách làm |
+|---|---|
+| Nguồn tỷ giá | Tenant tự nhập bộ tỷ giá (`POST /api/v1/fx/rate-sets`), mỗi bộ có tên, ngày hiệu lực, nguồn và phiên bản |
+| Bất biến | Role ứng dụng chỉ có quyền `SELECT, INSERT` trên `fx_rate_sets` và `fx_rates`; sửa sai bằng phiên bản mới cùng tên và ngày hiệu lực |
+| Chính xác | Tỷ giá `numeric(38,18)`; `converted = amount × rate` tính chính xác, chỉ làm tròn khi hiển thị |
+| Chỉ tỷ giá trực tiếp | Không suy ra tỷ giá nghịch đảo hay tỷ giá chéo, vì đều phải làm tròn |
+| Thiếu tỷ giá | Tiền tệ đó nằm trong `missing`, không được cộng; `complete = false` |
+| Truy vết | Mỗi kết quả ghi rõ bộ tỷ giá (ID, tên, ngày hiệu lực, phiên bản, nguồn); tạo bộ tỷ giá được ghi audit |
+
+`GET /api/v1/cost/converted?month=&to=&rate_set=` bắt buộc có `rate_set`. Trang Tổng quan chỉ hiện thẻ quy đổi khi tháng có nhiều tiền tệ và tenant đã có bộ tỷ giá.
+
+## 8. Chính sách dữ liệu (governance)
+
+Mỗi tenant có một chính sách dữ liệu (`ct.tenant_data_policy`, có phiên bản, mọi thay đổi ghi audit kèm giá trị trước và sau):
+
+| Thiết lập | Mặc định | Tác dụng |
+|---|---|---|
+| `allowed_providers` | `["aws"]` | Dữ liệu chi phí của cloud nào được chép vào cell. **Azure và Google Cloud bị chặn đến khi quản trị viên tenant cho phép** |
+| `source_locations` | trống (mọi nơi) | Vị trí dữ liệu nguồn được phép: region bucket AWS, region storage account Azure (khách khai báo), location dataset BigQuery. Khi có giới hạn, nguồn không rõ vị trí bị chặn |
+| `processing_regions` | trống (mọi nơi) | Region AWS mà cell được xử lý dữ liệu của tenant |
+| `raw_retention_days` | 400 | File gốc (bronze) của kỳ đã kết thúc quá số ngày này bị xoá |
+| `aggregate_retention_months` | 37 | Gold, mart và coverage của kỳ cũ hơn bị xoá; tối thiểu 13 tháng để kỳ đã xoá không bao giờ được thu thập lại |
+| `ai_processing` | bật | Trợ lý AI có được gửi dữ liệu chi phí tới mô hình |
+
+```mermaid
+flowchart LR
+  P["Chính sách của tenant<br/>(RLS, có phiên bản)"] --> G{"Enforcer<br/>trước khi mở nguồn"}
+  G -- "provider không được phép,<br/>region hoặc vị trí sai" --> B["policy_blocked<br/>không đọc, không chép"]
+  G -- "được phép" --> C["Thu thập"]
+  P --> R["Retention<br/>trong bước analyze"]
+  R --> L["Xoá bronze cũ"]
+  R --> M["Gỡ kỳ cũ khỏi manifest,<br/>xoá mart và gold"]
+  P --> A{"Trợ lý AI"}
+  A -- "ai_processing = false" --> X["Từ chối, không gọi mô hình"]
+```
+
+- Pipeline gọi `Enforcer.Allow` trước khi mở nguồn; nguồn bị chặn không được đọc, sức khoẻ là `policy_blocked`, các nguồn khác vẫn chạy. Recommendations và metrics của Azure, Google Cloud cũng tuân theo chính sách.
+- Retention chạy trong bước `analyze`, dưới lease của tenant: gỡ kỳ hết hạn khỏi manifest gold trước (người đọc không bao giờ thấy file sắp bị xoá), rồi xoá mart, coverage và object gold, ghi kết quả vào `retention_runs`. Kỳ đã chốt chargeback và audit log giữ theo retention riêng.
+- Tắt một nguồn: ngừng thu thập, dữ liệu đã công bố giữ đến khi retention xoá. Khách thu hồi quyền ở phía cloud của họ bất kỳ lúc nào; không có bí mật nào cần thu hồi.
+- Đổi chính sách: `PUT /api/v1/governance/policy` (quyền `governance:manage`, chỉ tenant admin; cần `expected_version` để không ghi đè thay đổi của người khác), `ingest policy set`, hoặc tab **Chính sách dữ liệu** trên trang Nguồn dữ liệu.
+
+## 9. Chi phí phát sinh
 
 Không ghi giá dịch vụ cụ thể vì giá thay đổi theo Region và thời điểm. Các khoản cần biết:
 
@@ -140,17 +187,47 @@ Không ghi giá dịch vụ cụ thể vì giá thay đổi theo Region và th�
 
 Log `bigquery delivery read` ghi `bytes_processed` và `bytes_billed` của từng truy vấn.
 
-## 9. Kết nối nguồn
+## 10. Hạ tầng
+
+Module Terraform `infra/modules/cell` có biến `federation` (`enabled`, `issuer`, `isolation`, `tenants`):
+
+- `tenant_role` (bắt buộc cho cell pooled ngoài dev): mỗi tenant có role `<prefix>-<cell>-<env>-t-<tenant>`; Step Functions truyền role đó làm `TaskRoleArn` cho mọi bước, cả `CheckSource` và `MarkFailed`. Role chỉ đọc ghi prefix lake `tenants/<tenant>/`, và chỉ nó được gọi `sts:GetWebIdentityToken` với audience `ct-src-*`, RS256, tối đa 300 giây.
+- `shared` (dev, cell dedicated hoặc customer-hosted): role ingest của cell xin token với cùng giới hạn.
+- Execution có `mode = "check"` chỉ chạy `ingest check-source`, không giữ lease, không tạo run.
+- Output `tenant_ingest_role_arns` và `federation_subject_template` cho người vận hành gửi khách.
+
+Mẫu phía khách: [Bicep cho Azure](../deploy/customer/azure/cost-read.bicep), [Terraform cho Google Cloud](../deploy/customer/gcp/cost-read.tf). Vận hành: [runbook](runbooks/multicloud-sources.md).
+
+## 11. Kết nối nguồn
 
 - Azure: [deploy/customer/azure/README.md](../deploy/customer/azure/README.md)
 - Google Cloud: [deploy/customer/gcp/README.md](../deploy/customer/gcp/README.md)
 - AWS: [deploy/customer/README.md](../deploy/customer/README.md)
 
-## 10. Trạng thái kiểm chứng
+## 12. Trạng thái kiểm chứng
 
 | Hạng mục | Đã kiểm chứng bằng |
 |---|---|
 | Normalizer Azure (Parquet, CSV, CSV gzip), GCP, CUR | Dữ liệu tổng hợp, DuckDB thật, so tổng chính xác đến chữ số cuối |
 | Snapshot, coverage, conflict, authority, idempotency, lỗi cô lập | Integration test với PostgreSQL thật |
-| Federation (Entra, Google STS, impersonation), Blob, Query API, BigQuery | HTTP server giả lập trong test |
+| Chính sách dữ liệu, retention, quy đổi tiền tệ, chặn AI | Integration test với PostgreSQL thật và lake trên đĩa; pipeline thật với DuckDB |
+| Federation (Entra, Google STS, impersonation), Blob, Query API, BigQuery, Advisor, Recommender, Monitor | HTTP server giả lập trong test |
+| Terraform cell (tenant role, check mode, biến federation), mẫu Google Cloud | `terraform validate` và `terraform test` với provider giả lập |
+| Mẫu Bicep | **Chưa biên dịch** (không có Azure CLI trong môi trường phát triển) |
+| Demo cục bộ ba cloud (`make demo`) | Chạy thật bằng Docker Compose với dữ liệu tổng hợp |
 | Federation và export trên cloud thật | **Chưa**: cần sandbox Azure và GCP (xem ADR-0014, mục "Điều kiện để chuyển sang Chấp nhận") |
+
+## 13. Mô hình mối đe doạ
+
+| Mối đe doạ | Kiểm soát | Bằng chứng | Rủi ro còn lại |
+|---|---|---|---|
+| Truy cập chéo tenant: task của tenant A đọc nguồn của tenant B | Task chạy bằng role của tenant (`TaskRoleArn`); `federation.Guard` so role của tiến trình với tenant trước khi xin token; nguồn đọc dưới RLS | `TestGuardRefusesAnotherTenantsRole`, test Terraform `federation_runs_each_tenant_as_its_own_role` | Kết nối DB vẫn dùng `ct_app` chung; cô lập DB dựa vào RLS và tenant context của ứng dụng |
+| Confused deputy: khách B cấu hình nguồn trỏ vào identity của khách A | Audience `ct-src-<128 bit>` do server sinh, riêng từng nguồn; credential của A chỉ tin subject của A và audience của nguồn A | `TestValidateGeneratesIdentifiers`, `TestAWSIssuerValidatesRequestAndClassifiesErrors` | Khách phải cấu hình đúng cả ba giá trị; sai subject chỉ dẫn đến từ chối, không dẫn đến truy cập |
+| Replay token | Token 300 giây, RS256, audience riêng, chỉ qua TLS, không bao giờ log hay lưu (kiểu `Token` không in được giá trị) | `TestEntraNeverLeaksTheAssertion`, `TestRedact`, `TestAWSIssuerRequestAndCache` | Token bị lộ trong 5 phút vẫn dùng được với đúng nguồn đó |
+| Lộ bí mật | Không có client secret, key JSON hay access key nào được lưu cho Azure hay Google Cloud; lỗi của provider được redact trước khi lưu | Bảng `data_source_azure` và `data_source_gcp` không có cột bí mật; review mã | Không áp dụng cho AWS ExternalId (không phải bí mật) |
+| Cấu hình độc hại, SSRF | Endpoint dựng từ tên đã kiểm định dạng (storage account, container, project, dataset); không nhận URL tuỳ ý; HTTP client không theo redirect, có timeout; nguồn `file://` chỉ có trong local | `TestValidateRejectsUnsafeInput`, `TestHTTPClientDoesNotFollowRedirects` | — |
+| Thay nguồn dữ liệu: manifest trỏ ra ngoài export, hoặc delivery giả | Manifest chỉ được liệt kê file trong thư mục export; snapshot ghi delivery ID, số dòng và hash; kiểm tra chất lượng trước khi công bố | `TestManifestCannotPointOutsideTheExport`, test pipeline | Khách có quyền ghi vào container của chính họ thì có thể sửa dữ liệu của chính họ |
+| File hỏng hoặc cố tình làm sai | Schema không có normalizer bị từ chối (`schema_unsupported`); kiểm tra chất lượng (cột bắt buộc, tiền trống, tổng); snapshot lỗi không thay snapshot đã công bố | `TestFailedSourceKeepsPublishedDataAndOthersContinue`, `TestMultiCloudPipelineIsExactAndIdempotent` | — |
+| Cạn tài nguyên | Giới hạn kích thước delivery (mặc định 50 GiB), giới hạn đọc response (1 đến 256 MiB tuỳ API), dry run và `maximumBytesBilled` cho BigQuery, look-back 13 tháng, lease và timeout từng bước | `TestQueryCostLimit`, cấu hình pipeline | Một tenant lớn vẫn chiếm hết task ingest của cell trong thời gian chạy |
+| Mất tenant context | `ct.current_tenant_id()` trả NULL khi chưa đặt, nên policy RLS không khớp dòng nào; job mang tenant; retention và chính sách đọc trong transaction của tenant | Test RLS trong `internal/db`, integration test `governance` | — |
+| Chép dữ liệu trái chính sách | `governance.Enforcer` chặn trước khi mở nguồn; Azure và Google Cloud bị chặn mặc định; recommendations và metrics cũng bị chặn | `TestDataPolicyBlocksCrossCloudTransferUntilAllowed` | Vị trí storage Azure do khách khai báo, chưa được xác minh bằng API |

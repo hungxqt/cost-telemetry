@@ -24,6 +24,7 @@ Một cell là một bộ hạ tầng đầy đủ của Cost Telemetry. Module 
 - Alarm, SNS mã hoá KMS và dashboard của cell (`monitoring.tf`).
 - EventBridge bus và e-mail qua SES (`notifications.tf`), bật theo biến.
 - Trợ lý AI với Bedrock và guardrail (`ai.tf`), mặc định tắt.
+- Federation cho nguồn Azure và Google Cloud (`federation.tf`), mặc định tắt: role ingest riêng cho từng tenant (`tenant_role`), quyền `sts:GetWebIdentityToken` chỉ cho audience `ct-src-*`, RS256, tối đa 300 giây; Step Functions truyền role của tenant cho mọi bước và có nhánh `CheckSource` khi `mode = "check"`.
 
 ## Biến chính
 
@@ -34,6 +35,7 @@ Một cell là một bộ hạ tầng đầy đủ của Cost Telemetry. Module 
 | `deployment_model` | `dedicated` (mặc định), `pooled`, `customer_hosted` |
 | `audit_retention_days` | Thời gian khoá bản lưu audit, mặc định 1825 ngày. Cần khách hàng xác nhận |
 | `allow_destroy` | Chỉ được bật ở `dev` |
+| `federation` | `enabled`, `issuer` (issuer URL của outbound identity federation của tài khoản cell), `isolation` (`tenant_role` hoặc `shared`; cell `pooled` ngoài `dev` phải dùng `tenant_role`), `tenants` (mọi tenant của cell khi `tenant_role`). Xem `docs/runbooks/multicloud-sources.md` |
 
 Module không chứa account ID, Region hay tên miền. Root stack (`infra/stacks/cell`) truyền các giá trị này qua provider và biến.
 

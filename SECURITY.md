@@ -21,3 +21,4 @@ Chi tiết ở [ADR-0008](docs/adr/0008-security-baseline.md). Các kiểm tra t
 - **Cấu hình:** Trivy misconfig cho Dockerfile và Terraform; `terraform test` kiểm baseline của từng module.
 - **Kiến trúc:** test chặn số thực nhị phân trong code nghiệp vụ, chặn import sai module, kiểm route và hợp đồng OpenAPI, kiểm RLS của mọi bảng tenant.
 - **CI/CD:** action pin theo commit SHA, quyền token tối thiểu, OIDC thay cho access key.
+- **Nguồn Azure và Google Cloud:** không lưu bí mật; token ngắn hạn có audience riêng từng nguồn, task của mỗi tenant chạy bằng role riêng, chính sách dữ liệu chặn chép dữ liệu ngoài AWS theo mặc định. Mô hình mối đe doạ ở [docs/multicloud.md](docs/multicloud.md#13-mô-hình-mối-đe-doạ).

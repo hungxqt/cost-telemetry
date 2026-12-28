@@ -28,6 +28,7 @@ flowchart LR
   op -->|Terraform, CLI| sys
   sys -->|federated sign-in| idp
   sys -->|read-only AssumeRole + ExternalId| aws
+  sys -->|"read-only, short-lived token (preview)"| others["Customer Azure and Google Cloud<br/>(FOCUS exports)"]
   sys -->|Converse, optional| bedrock
   sys -->|events| chan
 ```
@@ -96,6 +97,8 @@ EventBridge Scheduler starts the state machine for each tenant. The steps run in
 - **reconcile:** compare the mart with Cost Explorer (0.5% tolerance);
 - **analyze:** run anomaly rules, read AWS Cost Anomaly Detection, check budget thresholds and emit events through the outbox.
 
+Azure and Google Cloud sources go through the same steps (section 11). Each source is isolated: one that fails, overlaps another or is blocked by the tenant's data policy is recorded in its health, and the run continues with the others and ends as `partial`.
+
 Every step also runs from the command line, so local development uses Docker Compose without Step Functions.
 
 ### 5.3 Reading a screen
@@ -163,3 +166,21 @@ Details are in [ADR-0008](adr/0008-security-baseline.md) and [SECURITY.md](../SE
 - `release.yml` builds the backend and ingest images once per commit on `main`. `deploy.yml` promotes the same digests: plan with a read-only role, then apply with the deploy role (manual approval for `prod`): promote images → `terraform apply` → database roles → migrations → wait until the services are stable.
 - CI uses GitHub OIDC, actions pinned by commit SHA and images pinned by digest.
 - Migrations follow expand/contract, so a rollback is the previous digest.
+
+## 11. Multi-cloud data providers (preview)
+
+The cell always runs on AWS. Azure and Google Cloud are **data providers**: the cell reads their cost data, it never runs there. The deployment model (dedicated, pooled, customer-hosted) is independent of both. The decision is [ADR-0014](adr/0014-multi-cloud-data-providers.md), still proposed until it is verified on real accounts; the details are in [multicloud.md](multicloud.md) (Vietnamese).
+
+| | AWS | Azure | Google Cloud |
+|---|---|---|---|
+| Cost data | CUR 2.0 (Parquet, S3) | Cost Management FOCUS export (Parquet, CSV, CSV gzip; Blob Storage) | Cloud Billing FOCUS export (BigQuery) |
+| Access | AssumeRole + ExternalId | Managed identity with a federated credential | Workload Identity Federation, service account impersonation |
+| Reconciliation | Cost Explorer (independent) | Cost Management Query API (independent, optional) | Standard export: same-origin cross-check only, never "reconciled" |
+| Recommendations, metrics | Cost Optimization Hub, CloudWatch | Advisor, Azure Monitor | Recommender, Cloud Monitoring |
+| Commitment coverage | Compute and database | Virtual machines | Not supported (no commitment columns in the export) |
+
+- **Adapters by capability.** `internal/provider` describes each provider, its export schemas and what it supports; the API and the UI show `supported`, `unsupported`, `not_configured`, `permission_denied`, `no_data`, `stale`, `partial` or `failed` instead of a zero.
+- **No stored secrets.** The ingest task asks AWS STS for a 300-second RS256 token (`sts:GetWebIdentityToken`) with the source's own audience `ct-src-<128-bit id>`. In pooled cells every task runs as its tenant's IAM role, passed by Step Functions, and `federation.Guard` refuses to request a token for another tenant.
+- **Integrity.** Every delivery becomes a snapshot with quality checks. Each billing scope cell (provider, billing account, sub account, period, currency) is published by one source only; an overlap is a `conflict` until an authority rule names the source. A period is replaced in one transaction.
+- **Currencies.** Amounts in different currencies are never added. Conversion is optional, with immutable, versioned rate sets supplied by the tenant; the original amounts stay.
+- **Data policy.** Per tenant, versioned and audited: which providers' data may be copied into the cell (AWS only by default), allowed data locations and processing Regions, raw and aggregate retention, and AI processing. Blocked sources are never read.

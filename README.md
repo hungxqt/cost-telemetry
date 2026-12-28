@@ -2,7 +2,7 @@
 
 **English** · [Tiếng Việt](README.vi.md)
 
-**A FinOps platform for AWS, deployed separately for each customer: cost, anomalies, optimization, chargeback and reporting, with read-only access to the customer's accounts.**
+**A FinOps platform hosted on AWS that reads cost data from AWS, Azure and Google Cloud: cost, anomalies, optimization, chargeback and reporting, with read-only access to the customer's accounts.** Azure and Google Cloud support is a preview: it is tested with synthetic data and simulated APIs, not yet against real accounts ([docs/multicloud.md](docs/multicloud.md)).
 
 [![ci](https://github.com/hungxqt/cost-telemetry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hungxqt/cost-telemetry/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
@@ -32,17 +32,18 @@
 
 | Area | Capabilities |
 |---|---|
-| **Collection** | Reads CUR 2.0 through AWS Data Exports with a read-only role and a separate ExternalId for each source. Reconciles with Cost Explorer. Up to 13 months of history |
-| **Normalization** | Converts CUR to FOCUS with SQL on DuckDB. Parquet lake with manifests; daily mart in PostgreSQL |
-| **Analysis** | Overview and Cost Explorer (group and filter by account, service, Region, tag); amounts are exact decimals |
+| **Collection** | AWS: CUR 2.0 through Data Exports with a read-only role and a separate ExternalId for each source, reconciled with Cost Explorer. Azure (preview): Cost Management FOCUS exports in Blob Storage, read through a managed identity that trusts a short-lived token, optionally reconciled with the Query API. Google Cloud (preview): the FOCUS export in BigQuery through Workload Identity Federation, with dry runs and a byte limit on every query. No stored secrets for any cloud. Up to 13 months of history |
+| **Normalization** | Converts CUR and the FOCUS exports to one FOCUS model with versioned SQL on DuckDB. Every delivery is a snapshot with quality checks; overlapping sources are detected and never counted twice. Parquet lake with manifests; daily mart in PostgreSQL |
+| **Analysis** | Overview and Cost Explorer (group and filter by cloud, account, service, service category, Region, tag); amounts are exact decimals, and different currencies are never added |
 | **Budgets and anomalies** | Budget import from Excel, with versions and maker-checker approval. Custom anomaly rules combined with AWS Cost Anomaly Detection |
-| **Optimization** | Recommendations from Cost Optimization Hub with CloudWatch evidence, without double-counting savings. Commitment coverage of compute and database usage. Owner questions, action approval, and a CSV hand-off to the customer's change process |
+| **Optimization** | Recommendations from Cost Optimization Hub, Azure Advisor and Google Cloud Recommender, with CloudWatch, Azure Monitor or Cloud Monitoring evidence, without double-counting savings. Commitment coverage of AWS compute and database usage and Azure virtual machines. Owner questions, action approval, and a CSV hand-off to the customer's change process |
 | **Chargeback** | Allocation by account or tag, invoice reconciliation, period close into immutable versions with content hashes, restatements, journals |
 | **Reports** | Monthly reports and chargeback statements as Excel, PDF (with Vietnamese text) and a ZIP evidence pack with a SHA-256 manifest |
 | **Tickets** | SLA by priority, a checklist before closing, result checks after D+1/D+7/D+30, rollback |
 | **Notifications** | E-mail (SES or SMTP), HMAC-signed webhooks, Microsoft Teams, EventBridge |
 | **AI assistant** (optional) | Questions and answers on Amazon Bedrock in the cell's Region. Every number in an answer must come from a tool result. Guardrail, question limits and a cost cap |
 | **Administration and audit** | OIDC single sign-on, RBAC with 6 roles, maker-checker, time-limited break-glass access, an audit hash chain with an Object Lock copy |
+| **Data governance** | A versioned, audited data policy per tenant: Azure and Google Cloud data is copied only once the tenant allows it, allowed data locations and processing Regions, retention of raw files and aggregates, and whether the assistant may process cost data. Optional currency conversion with immutable, versioned rate sets that keeps the original amounts |
 
 The product **never changes customer resources**. All access to customer accounts is read-only.
 
@@ -84,6 +85,8 @@ flowchart LR
     ingest --> lake[("S3 lake<br/>bronze / gold")]
     ingest --> pg
     ingest -->|"AssumeRole + ExternalId<br/>read-only"| customer[("Customer AWS accounts<br/>CUR 2.0, Cost Explorer,<br/>Cost Optimization Hub, CloudWatch")]
+    ingest -->|"short-lived token<br/>read-only (preview)"| azure[("Customer Azure<br/>FOCUS export, Advisor, Monitor")]
+    ingest -->|"short-lived token<br/>read-only (preview)"| gcp[("Customer Google Cloud<br/>BigQuery FOCUS export,<br/>Recommender, Monitoring")]
     agent["agent (optional)<br/>Bedrock Converse + tools"] --> pg
     agent -->|in-Region| bedrock[Amazon Bedrock]
     worker --> notify([E-mail, webhooks, Teams, EventBridge])
@@ -101,6 +104,7 @@ One repository, one Go module, five entrypoints: `api`, `worker`, `ingest`, `age
 - **The AI assistant cannot invent numbers** ([ADR-0006](docs/adr/0006-llm-access.md)). A small hand-written Bedrock Converse loop runs in the cell's Region. Tools run in the asking user's tenant and permissions, read through the semantic layer, and every number in the final answer must match a tool result.
 - **Exact decimals end to end** ([ADR-0011](docs/adr/0011-financial-numbers.md)). `money.Decimal` in Go, `NUMERIC(38,10)` in PostgreSQL, `DECIMAL(38,10)` in DuckDB, amounts as JSON strings. Every division and rounding names its scale and mode, and a test fails on `float32`/`float64` in business code.
 - **Closed periods are immutable** ([ADR-0013](docs/adr/0013-reports-chargeback-tickets.md)). Closing a month writes an insert-only version with a SHA-256 content hash, approved by a second person. A correction is a restatement with a delta journal, never an edit, and report files keep their hashes in the audit chain.
+- **Other clouds as data providers, AWS as the only host** ([ADR-0014](docs/adr/0014-multi-cloud-data-providers.md), proposed). Azure and Google Cloud costs come from their FOCUS exports through capability-based adapters, so adding a provider means one adapter and one normalizer. There are no stored secrets: each source has its own token audience, and in shared cells each tenant's tasks run as that tenant's IAM role. A source that fails, overlaps another or is blocked by policy is isolated and reported with its own status; published data stays. The decision stays proposed until it is verified against real Azure and Google Cloud accounts.
 
 ## Delivery phases
 
@@ -116,6 +120,7 @@ The work was delivered in eight phases. Each phase report covers scope, decision
 | 5. AI assistant | Converse loop, number verification, limits, guardrail, evaluation set | [phase-5](docs/phase-5-report.md) |
 | 6. Reports, chargeback, tickets | PDF/Excel, evidence packs, period close, restatements, journals, SLA | [phase-6](docs/phase-6-report.md) |
 | 7. Production readiness | Load test, mart cache, restore drill with integrity check, NFR verification, pentest scope, cost model | [phase-7](docs/phase-7-report.md), [NFR verification](docs/production-readiness.md) |
+| Multi-cloud (preview) | Azure and Google Cloud sources, snapshots and overlap rules, per-provider analysis, data policy, currency conversion, tenant roles in Terraform, customer templates | [multicloud](docs/multicloud.md) |
 
 Load test with 100 accounts × 13 months (1.9 million CUR rows, 1.59 million mart rows), one API task and PostgreSQL 18: a full ingest run takes 98 seconds, and API reads reach p95 16 ms at 100 requests per second with 0 errors (371 ms on a cold cache). Method and results are in [docs/runbooks/load-test.md](docs/runbooks/load-test.md).
 
@@ -146,6 +151,8 @@ docker compose run --rm migrate /usr/local/bin/migrate bootstrap-tenant -id demo
 docker compose run --rm ingest-worker /usr/local/bin/ingest sample -out /data/exports/sample-cur
 docker compose run --rm ingest-worker /usr/local/bin/ingest source add -tenant demo -id sample \
   -export file:///data/exports/sample-cur -tag-keys user_project,user_environment
+# Synthetic Azure (EUR) and Google Cloud (USD) FOCUS sources; also allows them in the tenant's data policy
+docker compose run --rm ingest-worker /usr/local/bin/ingest seed-sources -tenant demo -dir /data/exports
 docker compose run --rm ingest-worker /usr/local/bin/ingest run -tenant demo
 
 # Demo workflow data: users, cost centers, a closed and approved period, a budget, tickets, reports
@@ -188,6 +195,8 @@ internal/
   httpapi/           routes, permissions, security middleware
   identity/ oidcauth/ rbac/ audit/
   cur/ transform/ lake/ pipeline/ cost/ semantic/
+  provider/          data providers: aws, azure, gcp adapters and capabilities
+  federation/ sources/ governance/ fx/
   budget/ anomaly/ events/ notify/
   optimize/ chargeback/ report/ ticket/ assistant/
   archtest/          architecture tests
@@ -195,7 +204,7 @@ api/openapi/         HTTP contract shared by Go and TypeScript
 web/                 SPA (React + TypeScript)
 infra/modules/       cell, github-oidc, customer-read-role, state-backend
 infra/stacks/        state-backend, ci-access, cell
-deploy/customer/     CloudFormation templates for the customer's read-only roles
+deploy/customer/     customer templates: AWS CloudFormation, Azure Bicep, Google Cloud Terraform
 tools/loadtest/      load test tool (not part of any image)
 docs/                documentation in Vietnamese: requirements, architecture, ADRs, runbooks, reports
 ```
@@ -209,12 +218,13 @@ The [architecture overview](docs/architecture.en.md) is in English. The other do
 | [requirements.md](docs/requirements.md) | Goals, users, features F01–F20, non-functional requirements |
 | [architecture.en.md](docs/architecture.en.md) | English overview: components, main flows, tenancy, data, security, operations, delivery |
 | [architecture.md](docs/architecture.md) | The full architecture document |
-| [adr/](docs/adr/README.md) | 13 architecture decision records |
+| [adr/](docs/adr/README.md) | 14 architecture decision records |
+| [multicloud.md](docs/multicloud.md) | Azure and Google Cloud: feature matrix, data model, identity, overlap rules, reconciliation, currencies, data policy, verification status |
 | [roadmap.md](docs/roadmap.md) | Phases, effort, risks |
 | [open-decisions.md](docs/open-decisions.md) | Settled and open decisions |
 | [development.md](docs/development.md) | Environment, local runs, testing, `CT_*` configuration, first deployment |
 | [production-readiness.md](docs/production-readiness.md) | How each non-functional requirement is verified, with evidence in the repo |
-| [runbooks/](docs/runbooks) | SSO, notifications, break-glass, AI assistant, period close, tickets, load test, restore, Customer-Hosted install, security incidents |
+| [runbooks/](docs/runbooks) | SSO, notifications, break-glass, AI assistant, period close, tickets, load test, restore, Customer-Hosted install, security incidents, Azure and Google Cloud sources |
 
 ## Security
 

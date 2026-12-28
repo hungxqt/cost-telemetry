@@ -29,6 +29,7 @@ flowchart LR
   op -->|Terraform, CLI| sys
   sys -->|đăng nhập liên kết| idp
   sys -->|AssumeRole chỉ đọc + ExternalId| aws
+  sys -->|"token ngắn hạn, chỉ đọc (preview)"| others["Azure và Google Cloud của khách<br/>(export FOCUS)"]
   sys -->|Converse, tuỳ chọn| bedrock
   sys -->|sự kiện| chan
 ```
@@ -140,6 +141,7 @@ infra/          module và stack Terraform
    - **`ingest reconcile`:** so mart với Cost Explorer (ngưỡng 0,5%).
    - **`ingest analyze`:** chạy quy tắc anomaly trên mart, đọc AWS Cost Anomaly Detection, kiểm ngưỡng ngân sách; phát sự kiện qua outbox.
 3. Mỗi bước có retry và timeout. Lỗi đi vào nhánh đánh dấu lượt chạy thất bại. Mọi bước cũng chạy được bằng dòng lệnh khi phát triển local.
+4. Nguồn Azure và Google Cloud đi qua cùng các bước (mục 12). Các nguồn được cô lập với nhau: nguồn lỗi, chồng lấn hoặc bị chính sách dữ liệu chặn được ghi vào sức khoẻ của nguồn, các nguồn khác vẫn chạy và lượt chạy kết thúc `partial`. Bước `analyze` cũng chạy retention theo chính sách của tenant. Execution có `mode = "check"` chỉ kiểm tra kết nối một nguồn.
 
 ### 6.3 Đọc màn hình
 SPA gọi `/api/*` qua ALB tới `cmd/api`. API làm các bước:
@@ -226,3 +228,35 @@ Chi tiết ở ADR-0010.
 - **Build và promote:** `release.yml` build image một lần cho mỗi commit trên `main`; `deploy.yml` promote cùng digest qua `dev → stg → prod`.
 - **Quyền CI:** plan bằng role chỉ đọc; apply bằng role deploy trong GitHub environment có duyệt thủ công ở `prod`.
 - **Thứ tự mỗi lần deploy:** promote image theo digest → `terraform apply` → role DB → `migrate up` → ECS rolling update có circuit breaker, chờ service ổn định. Migration theo kiểu expand/contract; rollback bằng digest trước đó.
+
+## 12. Đa cloud (preview)
+
+Cell luôn chạy trên AWS (hosting provider). Azure và Google Cloud là **data provider**: cell đọc dữ liệu chi phí của chúng, không chạy trên đó. Deployment model (dedicated, pooled, customer-hosted) độc lập với cả hai. Quyết định ở [ADR-0014](adr/0014-multi-cloud-data-providers.md) (đề xuất, chờ kiểm chứng trên cloud thật); chi tiết ở [multicloud.md](multicloud.md).
+
+```mermaid
+flowchart LR
+  subgraph Providers["Data provider (adapter theo capability)"]
+    A["aws: CUR 2.0"]
+    Z["azure: FOCUS 1.0 / 1.0r2 / 1.2-preview"]
+    G["gcp: FOCUS (BigQuery)"]
+  end
+  P{"Chính sách dữ liệu<br/>của tenant"} --> C["collect<br/>snapshot + kiểm tra chất lượng"]
+  A --> P
+  Z --> P
+  G --> P
+  C --> N["normalizer theo (kind, schema)<br/>DuckDB"]
+  N --> V{"Coverage theo ô billing<br/>published / shadowed / conflict"}
+  V --> M[("mart_cost_daily<br/>provider, service_category,<br/>resource_group, snapshot_id")]
+  M --> R["Đối soát<br/>provider_api / same_origin"]
+  M --> F["Overview, budget, anomaly,<br/>optimization theo provider"]
+```
+
+| Thành phần | Package |
+|---|---|
+| Mô tả provider, capability, trạng thái lỗi | `internal/provider`, `internal/provider/{aws,azure,gcp}` |
+| Token ngắn hạn, cache, Guard | `internal/federation` |
+| Quản lý nguồn, sức khoẻ, snapshot, coverage, authority | `internal/sources`, API `/api/v1/sources`, `/api/v1/providers` |
+| Chính sách dữ liệu, retention | `internal/governance`, API `/api/v1/governance/policy` |
+| Bộ tỷ giá, quy đổi | `internal/fx`, API `/api/v1/fx/rate-sets`, `/api/v1/cost/converted` |
+| Tenant role, check mode, biến `federation` | `infra/modules/cell/federation.tf`, `pipeline.tf` |
+| Template cho khách | `deploy/customer/azure`, `deploy/customer/gcp` |

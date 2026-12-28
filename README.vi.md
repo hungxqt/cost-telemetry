@@ -2,7 +2,7 @@
 
 [English](README.md) · **Tiếng Việt**
 
-**Nền tảng FinOps cho AWS, triển khai riêng cho từng khách: chi phí, bất thường, tối ưu, chargeback và báo cáo, với quyền chỉ đọc vào account của khách.**
+**Nền tảng FinOps chạy trên AWS, đọc dữ liệu chi phí của AWS, Azure và Google Cloud: chi phí, bất thường, tối ưu, chargeback và báo cáo, với quyền chỉ đọc vào account của khách.** Hỗ trợ Azure và Google Cloud đang ở mức preview: đã kiểm thử bằng dữ liệu tổng hợp và API giả lập, chưa chạy với tài khoản thật ([docs/multicloud.md](docs/multicloud.md)).
 
 [![ci](https://github.com/hungxqt/cost-telemetry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hungxqt/cost-telemetry/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
@@ -32,17 +32,18 @@
 
 | Khu vực | Chức năng |
 |---|---|
-| **Thu thập** | Đọc CUR 2.0 qua AWS Data Exports bằng role chỉ đọc có ExternalId riêng cho mỗi nguồn. Đối soát với Cost Explorer. Lấy tối đa 13 tháng |
-| **Chuẩn hoá** | Chuyển CUR sang FOCUS bằng SQL trên DuckDB. Lake Parquet có manifest; mart theo ngày trong PostgreSQL |
-| **Phân tích** | Tổng quan, Cost Explorer (nhóm và lọc theo account, dịch vụ, Region, tag), số tiền là decimal chính xác |
+| **Thu thập** | AWS: CUR 2.0 qua Data Exports bằng role chỉ đọc có ExternalId riêng cho mỗi nguồn, đối soát với Cost Explorer. Azure (preview): export FOCUS của Cost Management trong Blob Storage, đọc qua managed identity tin cậy một token ngắn hạn, tuỳ chọn đối soát bằng Query API. Google Cloud (preview): export FOCUS trong BigQuery qua Workload Identity Federation, mỗi truy vấn có dry run và giới hạn byte. Không lưu bí mật cho cloud nào. Lấy tối đa 13 tháng |
+| **Chuẩn hoá** | Chuyển CUR và các export FOCUS về một mô hình FOCUS bằng SQL có version trên DuckDB. Mỗi lần giao là một snapshot có kiểm tra chất lượng; nguồn chồng lấn được phát hiện và không bao giờ cộng hai lần. Lake Parquet có manifest; mart theo ngày trong PostgreSQL |
+| **Phân tích** | Tổng quan, Cost Explorer (nhóm và lọc theo cloud, account, dịch vụ, nhóm dịch vụ, Region, tag), số tiền là decimal chính xác, không bao giờ cộng hai đơn vị tiền tệ |
 | **Ngân sách và bất thường** | Import ngân sách từ Excel, có version và maker-checker. Kết hợp quy tắc anomaly riêng với AWS Cost Anomaly Detection |
-| **Tối ưu** | Đề xuất từ Cost Optimization Hub, có bằng chứng CloudWatch, không đếm trùng tiết kiệm. Độ phủ cam kết của usage compute và database. Hỏi owner, duyệt hành động, bàn giao CSV cho quy trình change của khách |
+| **Tối ưu** | Đề xuất từ Cost Optimization Hub, Azure Advisor và Google Cloud Recommender, có bằng chứng CloudWatch, Azure Monitor hoặc Cloud Monitoring, không đếm trùng tiết kiệm. Độ phủ cam kết của usage compute và database trên AWS và máy ảo Azure. Hỏi owner, duyệt hành động, bàn giao CSV cho quy trình change của khách |
 | **Chargeback** | Phân bổ theo account hoặc tag, đối soát hoá đơn, khoá kỳ thành version bất biến có mã băm, restatement, journal |
 | **Báo cáo** | Báo cáo tháng và bảng chargeback dạng Excel, PDF (tiếng Việt) và gói bằng chứng ZIP có manifest SHA-256 |
 | **Ticket** | SLA theo mức ưu tiên, checklist trước khi đóng, theo dõi kết quả sau D+1/D+7/D+30, rollback |
 | **Thông báo** | E-mail (SES hoặc SMTP), webhook có ký HMAC, Microsoft Teams, EventBridge |
 | **Trợ lý AI** (tuỳ chọn) | Hỏi đáp trên Amazon Bedrock trong Region của cell. Mọi con số trong câu trả lời phải lấy từ kết quả tool. Có guardrail, trần số câu hỏi và trần chi phí |
 | **Quản trị và audit** | SSO OIDC, RBAC 6 vai trò, maker-checker, break-glass có thời hạn, audit hash chain có bản sao Object Lock |
+| **Quản trị dữ liệu** | Chính sách dữ liệu theo tenant, có phiên bản và audit: dữ liệu Azure và Google Cloud chỉ được chép khi tenant cho phép, giới hạn vị trí dữ liệu và Region xử lý, thời gian giữ file gốc và dữ liệu tổng hợp, cho phép hay không trợ lý AI xử lý dữ liệu chi phí. Quy đổi tiền tệ tuỳ chọn bằng bộ tỷ giá bất biến có phiên bản, luôn giữ số gốc |
 
 Sản phẩm **không bao giờ thay đổi tài nguyên của khách**. Mọi quyền vào account của khách là quyền chỉ đọc.
 
@@ -84,6 +85,8 @@ flowchart LR
     ingest --> lake[("S3 lake<br/>bronze / gold")]
     ingest --> pg
     ingest -->|"AssumeRole + ExternalId<br/>chỉ đọc"| customer[("Account AWS của khách<br/>CUR 2.0, Cost Explorer,<br/>Cost Optimization Hub, CloudWatch")]
+    ingest -->|"token ngắn hạn<br/>chỉ đọc (preview)"| azure[("Azure của khách<br/>export FOCUS, Advisor, Monitor")]
+    ingest -->|"token ngắn hạn<br/>chỉ đọc (preview)"| gcp[("Google Cloud của khách<br/>export FOCUS trong BigQuery,<br/>Recommender, Monitoring")]
     agent["agent (tuỳ chọn)<br/>Bedrock Converse + tool"] --> pg
     agent -->|in-Region| bedrock[Amazon Bedrock]
     worker --> notify([E-mail, webhook, Teams, EventBridge])
@@ -101,6 +104,7 @@ Một repo, một module Go, năm entrypoint: `api`, `worker`, `ingest`, `agent`
 - **Trợ lý AI không được tự đặt ra con số** ([ADR-0006](docs/adr/0006-llm-access.md)). Vòng lặp Bedrock Converse tự viết, nhỏ gọn, chạy trong Region của cell. Tool chạy theo tenant và quyền của người hỏi, đọc qua semantic layer, và mọi con số trong câu trả lời cuối phải khớp với kết quả tool.
 - **Decimal chính xác từ đầu đến cuối** ([ADR-0011](docs/adr/0011-financial-numbers.md)). `money.Decimal` trong Go, `NUMERIC(38,10)` trong PostgreSQL, `DECIMAL(38,10)` trong DuckDB, số tiền trong JSON là chuỗi. Mọi phép chia và làm tròn ghi rõ scale và chế độ làm tròn, và test fail khi code nghiệp vụ dùng `float32`/`float64`.
 - **Kỳ đã khoá là bất biến** ([ADR-0013](docs/adr/0013-reports-chargeback-tickets.md)). Khoá một tháng tạo một version chỉ được ghi thêm, có mã băm SHA-256 của nội dung, và phải do người thứ hai duyệt. Sửa sai là restatement kèm journal chênh lệch, không sửa tại chỗ; file báo cáo có mã băm nằm trong audit chain.
+- **Cloud khác là nguồn dữ liệu, AWS là nơi chạy duy nhất** ([ADR-0014](docs/adr/0014-multi-cloud-data-providers.md), đề xuất). Chi phí Azure và Google Cloud lấy từ export FOCUS qua adapter theo capability, nên thêm một provider chỉ cần một adapter và một normalizer. Không lưu bí mật: mỗi nguồn có audience token riêng, và trong cell dùng chung, task của mỗi tenant chạy bằng IAM role của tenant đó. Nguồn lỗi, chồng lấn hoặc bị chính sách chặn được cô lập và báo trạng thái riêng; dữ liệu đã công bố giữ nguyên. Quyết định giữ trạng thái đề xuất đến khi kiểm chứng với tài khoản Azure và Google Cloud thật.
 
 ## Các giai đoạn
 
@@ -116,6 +120,7 @@ Sản phẩm được làm theo tám giai đoạn. Báo cáo của mỗi giai đ
 | 5. Trợ lý AI | Vòng lặp Converse, kiểm số, giới hạn, guardrail, bộ đánh giá | [phase-5](docs/phase-5-report.md) |
 | 6. Báo cáo, chargeback, ticket | PDF/Excel, gói bằng chứng, khoá kỳ, restatement, journal, SLA | [phase-6](docs/phase-6-report.md) |
 | 7. Sẵn sàng production | Load test, cache mart, diễn tập khôi phục có kiểm toàn vẹn, kiểm chứng NFR, phạm vi pentest, mô hình chi phí | [phase-7](docs/phase-7-report.md), [kiểm chứng NFR](docs/production-readiness.md) |
+| Đa cloud (preview) | Nguồn Azure và Google Cloud, snapshot và quy tắc chồng lấn, phân tích theo provider, chính sách dữ liệu, quy đổi tiền tệ, tenant role trong Terraform, template cho khách | [multicloud](docs/multicloud.md) |
 
 Load test với 100 account × 13 tháng (1,9 triệu dòng CUR, 1,59 triệu dòng mart), một task API và PostgreSQL 18: một lượt ingest đầy đủ mất 98 giây, API đọc đạt p95 16 ms ở 100 request/giây với 0 lỗi (371 ms khi cache còn trống). Cách đo và kết quả ở [docs/runbooks/load-test.md](docs/runbooks/load-test.md).
 
@@ -146,6 +151,8 @@ docker compose run --rm migrate /usr/local/bin/migrate bootstrap-tenant -id demo
 docker compose run --rm ingest-worker /usr/local/bin/ingest sample -out /data/exports/sample-cur
 docker compose run --rm ingest-worker /usr/local/bin/ingest source add -tenant demo -id sample \
   -export file:///data/exports/sample-cur -tag-keys user_project,user_environment
+# Nguồn FOCUS tổng hợp của Azure (EUR) và Google Cloud (USD); đồng thời cho phép chúng trong chính sách dữ liệu của tenant
+docker compose run --rm ingest-worker /usr/local/bin/ingest seed-sources -tenant demo -dir /data/exports
 docker compose run --rm ingest-worker /usr/local/bin/ingest run -tenant demo
 
 # Dữ liệu workflow mẫu: người dùng, cost center, kỳ đã khoá và duyệt, ngân sách, ticket, báo cáo
@@ -189,13 +196,15 @@ internal/
   identity/ oidcauth/ rbac/ audit/
   cur/ transform/ lake/ pipeline/ cost/ semantic/
   budget/ anomaly/ events/ notify/
+  provider/          nguồn dữ liệu: adapter aws, azure, gcp và capability
+  federation/ sources/ governance/ fx/
   optimize/ chargeback/ report/ ticket/ assistant/
   archtest/          test kiến trúc
 api/openapi/         hợp đồng HTTP dùng chung Go ↔ TypeScript
 web/                 SPA (React + TypeScript)
 infra/modules/       cell, github-oidc, customer-read-role, state-backend
 infra/stacks/        state-backend, ci-access, cell
-deploy/customer/     template CloudFormation cho role chỉ đọc của khách
+deploy/customer/     template cho khách: CloudFormation (AWS), Bicep (Azure), Terraform (Google Cloud)
 tools/loadtest/      công cụ load test (không nằm trong image)
 docs/                tài liệu tiếng Việt: yêu cầu, kiến trúc, ADR, runbook, báo cáo
 ```
@@ -207,12 +216,13 @@ docs/                tài liệu tiếng Việt: yêu cầu, kiến trúc, ADR, 
 | [requirements.md](docs/requirements.md) | Mục tiêu, người dùng, chức năng F01–F20, yêu cầu phi chức năng |
 | [architecture.md](docs/architecture.md) | Thành phần, luồng chính, đa tenant, dữ liệu, bảo mật, vận hành |
 | [architecture.en.md](docs/architecture.en.md) | Bản tóm tắt kiến trúc bằng tiếng Anh |
-| [adr/](docs/adr/README.md) | 13 quyết định kiến trúc |
+| [adr/](docs/adr/README.md) | 14 quyết định kiến trúc |
+| [multicloud.md](docs/multicloud.md) | Azure và Google Cloud: ma trận tính năng, mô hình dữ liệu, danh tính, chống tính trùng, đối soát, tiền tệ, chính sách dữ liệu, trạng thái kiểm chứng |
 | [roadmap.md](docs/roadmap.md) | Giai đoạn, effort, rủi ro |
 | [open-decisions.md](docs/open-decisions.md) | Quyết định đã chốt và còn mở |
 | [development.md](docs/development.md) | Môi trường, chạy local, kiểm thử, cấu hình `CT_*`, triển khai lần đầu |
 | [production-readiness.md](docs/production-readiness.md) | Cách kiểm từng yêu cầu phi chức năng và bằng chứng trong repo |
-| [runbooks/](docs/runbooks) | SSO, thông báo, break-glass, trợ lý AI, khoá kỳ, ticket, load test, khôi phục, cài Customer-Hosted, sự cố bảo mật |
+| [runbooks/](docs/runbooks) | SSO, thông báo, break-glass, trợ lý AI, khoá kỳ, ticket, load test, khôi phục, cài Customer-Hosted, sự cố bảo mật, nguồn Azure và Google Cloud |
 
 ## Bảo mật
 
