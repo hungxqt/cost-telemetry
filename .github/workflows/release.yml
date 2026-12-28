@@ -5,9 +5,6 @@
 # Required configuration on the GitHub environment "build":
 #   vars.CT_AWS_REGION, vars.CT_BUILD_ROLE_ARN, vars.CT_ECR_REPOSITORY (backend),
 #   vars.CT_ECR_INGEST_REPOSITORY (ingest)
-#
-# This workflow is disabled in GitHub until that configuration exists.
-# Re-enable it with: gh workflow enable release.yml
 name: release
 
 on:
