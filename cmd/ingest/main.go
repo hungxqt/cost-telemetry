@@ -122,7 +122,11 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 	defer pool.Close()
 
 	if cmd == "source" {
-		return source(ctx, rt, pool, rest, out)
+		fcfg, err := config.LoadFederation(lookup, rt.Base.Environment)
+		if err != nil {
+			return fmt.Errorf("load federation configuration: %w", err)
+		}
+		return source(ctx, rt, pool, fcfg, rest, out)
 	}
 	if cmd == "seed-sources" {
 		return seedSources(ctx, rt, pool, rest, out)

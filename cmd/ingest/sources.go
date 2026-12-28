@@ -139,7 +139,7 @@ func operator() sources.Actor {
 	return sources.Actor{Type: audit.ActorOperator, ID: "cli:" + who}
 }
 
-func source(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, args []string, out io.Writer) error {
+func source(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, fcfg config.Federation, args []string, out io.Writer) error {
 	sub := ""
 	if len(args) > 0 {
 		sub = args[0]
@@ -173,7 +173,8 @@ func source(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, args []str
 	if err != nil {
 		return err
 	}
-	svc := &sources.Service{Pool: pool, Logger: rt.Logger, AllowFileSources: rt.Base.Environment == config.EnvLocal}
+	svc := &sources.Service{Pool: pool, Logger: rt.Logger, AllowFileSources: rt.Base.Environment == config.EnvLocal,
+		Federation: sources.Federation{Issuer: fcfg.Issuer, SubjectTemplate: fcfg.SubjectTemplate, Isolation: fcfg.Isolation}}
 	enc := json.NewEncoder(out)
 	enc.SetIndent("", "  ")
 	switch sub {
@@ -283,7 +284,10 @@ func source(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, args []str
 	case "assume_role":
 		_, err = fmt.Fprintf(out, "ExternalId for the customer role template: %s\n", created.Identity.ExternalID)
 	case "workload_identity":
-		_, err = fmt.Fprintf(out, "Federated credential audience for the customer template: %s\n", created.Identity.Audience)
+		// The customer's Entra federated credential or Google pool provider
+		// must trust exactly these three values.
+		_, err = fmt.Fprintf(out, "Federated credential for the customer template:\n  issuer:   %s\n  subject:  %s\n  audience: %s\n",
+			orUnset(created.Identity.Issuer), orUnset(created.Identity.Subject), created.Identity.Audience)
 	}
 	return err
 }
@@ -378,4 +382,11 @@ func seedSources(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, args 
 	enc := json.NewEncoder(out)
 	enc.SetIndent("", "  ")
 	return enc.Encode(map[string]any{"azure": azSum, "gcp": gcpSum})
+}
+
+func orUnset(s string) string {
+	if s == "" {
+		return "(federation is not configured in this cell)"
+	}
+	return s
 }

@@ -221,7 +221,7 @@ run "runtime_defaults_are_private_and_encrypted" {
     error_message = "With NAT egress only the S3 gateway endpoint is created."
   }
   assert {
-    condition     = length(jsondecode(aws_sfn_state_machine.pipeline.definition).States) == 8 && jsondecode(aws_sfn_state_machine.pipeline.definition).States.Reconcile.Next == "Analyze"
+    condition     = length(jsondecode(aws_sfn_state_machine.pipeline.definition).States) == 11 && jsondecode(aws_sfn_state_machine.pipeline.definition).States.Reconcile.Next == "Analyze" && jsondecode(aws_sfn_state_machine.pipeline.definition).StartAt == "Mode"
     error_message = "The state machine has five steps (analyze last), a failure handler, and two terminal states."
   }
   assert {
@@ -414,4 +414,113 @@ run "prod_requires_ai_guardrail" {
   }
 
   expect_failures = [var.ai_guardrail_enabled]
+}
+
+run "federation_runs_each_tenant_as_its_own_role" {
+  command = apply
+
+  variables {
+    deployment_model  = "pooled"
+    scheduled_tenants = ["acme"]
+    federation = {
+      enabled = true
+      issuer  = "https://issuer.example.com/111122223333"
+      tenants = ["acme", "globex"]
+    }
+  }
+
+  assert {
+    condition     = aws_iam_role.tenant_ingest["acme"].name == "ct-test-cell-dev-t-acme" && length(aws_iam_role.tenant_ingest) == 2 && length(aws_iam_role_policy.shared_tokens) == 0
+    error_message = "Every tenant gets its own ingest role, and the shared ingest role gets no token permission."
+  }
+  assert {
+    condition     = jsondecode(aws_sfn_state_machine.pipeline.definition).States.Collect.Parameters.Overrides["TaskRoleArn.$"] == "States.Format('arn:aws:iam::111122223333:role/ct-test-cell-dev-t-{}', $.tenant_id)"
+    error_message = "Every step must run as the tenant's role."
+  }
+  assert {
+    condition     = jsondecode(aws_sfn_state_machine.pipeline.definition).States.CheckSource.Parameters.Overrides["TaskRoleArn.$"] != null && jsondecode(aws_sfn_state_machine.pipeline.definition).States.MarkFailed.Parameters.Overrides["TaskRoleArn.$"] != null
+    error_message = "Connection tests and failure handling also run as the tenant's role."
+  }
+  assert {
+    condition = alltrue([for kv in ["CT_FEDERATION_ISOLATION=tenant_role", "CT_FEDERATION_SUBJECT=arn:aws:iam::111122223333:role/ct-test-cell-dev-t-{tenant}", "CT_FEDERATION_STS_REGION=ap-southeast-1", "CT_CELL_DEDICATED=false"] :
+    contains([for e in jsondecode(aws_ecs_task_definition.this["ingest"].container_definitions)[0].environment : "${e.name}=${e.value}"], kv)])
+    error_message = "The ingest task must know the issuer, isolation and subject template."
+  }
+  assert {
+    condition     = contains([for e in jsondecode(aws_ecs_task_definition.this["api"].container_definitions)[0].environment : "${e.name}=${e.value}"], "CT_FEDERATION_ISSUER=https://issuer.example.com/111122223333")
+    error_message = "The API shows the issuer to customers."
+  }
+}
+
+run "federation_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(aws_iam_role.tenant_ingest) == 0 && length(aws_iam_role_policy.shared_tokens) == 0 && !contains([for e in jsondecode(aws_ecs_task_definition.this["ingest"].container_definitions)[0].environment : e.name], "CT_FEDERATION_ENABLED")
+    error_message = "Without federation no role may request tokens."
+  }
+}
+
+run "dedicated_cell_may_share_the_ingest_role" {
+  command = plan
+
+  variables {
+    environment      = "prod"
+    deployment_model = "dedicated"
+    federation = {
+      enabled   = true
+      issuer    = "https://issuer.example.com/111122223333"
+      isolation = "shared"
+    }
+  }
+
+  assert {
+    condition     = length(aws_iam_role_policy.shared_tokens) == 1 && length(aws_iam_role.tenant_ingest) == 0
+    error_message = "A dedicated cell's ingest role requests the tokens itself."
+  }
+}
+
+run "pooled_prod_rejects_shared_isolation" {
+  command = plan
+
+  variables {
+    environment      = "prod"
+    deployment_model = "pooled"
+    federation = {
+      enabled   = true
+      issuer    = "https://issuer.example.com/111122223333"
+      isolation = "shared"
+    }
+  }
+
+  expect_failures = [var.federation]
+}
+
+run "scheduled_tenant_needs_a_role" {
+  command = plan
+
+  variables {
+    deployment_model  = "pooled"
+    scheduled_tenants = ["acme"]
+    federation = {
+      enabled = true
+      issuer  = "https://issuer.example.com/111122223333"
+      tenants = ["globex"]
+    }
+  }
+
+  expect_failures = [var.federation]
+}
+
+run "rejects_plain_http_issuer" {
+  command = plan
+
+  variables {
+    federation = {
+      enabled = true
+      issuer  = "http://issuer.example.com"
+    }
+  }
+
+  expect_failures = [var.federation]
 }

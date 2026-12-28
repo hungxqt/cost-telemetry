@@ -143,10 +143,10 @@ jobs:
           terraform_version: 1.17.3
           terraform_wrapper: false
       - name: fmt
-        run: terraform fmt -check -recursive infra
+        run: terraform fmt -check -recursive infra deploy/customer/gcp
       - name: validate and test
         run: |
-          for dir in infra/modules/* infra/stacks/*; do
+          for dir in infra/modules/* infra/stacks/* deploy/customer/gcp; do
             echo "::group::$dir"
             terraform -chdir="$dir" init -backend=false -input=false
             terraform -chdir="$dir" validate

@@ -5,7 +5,7 @@ GO_CMDS      := api worker agent ingest migrate
 SQLC_IMAGE   := sqlc/sqlc:1.32.0
 GOLANGCI     ?= golangci-lint
 TERRAFORM    ?= terraform
-TF_MODULES   := infra/modules/cell infra/modules/github-oidc infra/modules/state-backend
+TF_MODULES   := infra/modules/cell infra/modules/customer-read-role infra/modules/github-oidc infra/modules/state-backend deploy/customer/gcp
 TF_STACKS    := infra/stacks/cell infra/stacks/ci-access infra/stacks/state-backend
 
 .PHONY: all fmt fmt-check lint test test-integration build vuln sqlc sqlc-diff \
@@ -48,7 +48,7 @@ web-check:
 	cd web && npm run gen:api && npm run lint && npm run typecheck && npm test && npm run build
 
 tf-check:
-	$(TERRAFORM) fmt -check -recursive infra
+	$(TERRAFORM) fmt -check -recursive infra deploy/customer/gcp
 	@for d in $(TF_MODULES) $(TF_STACKS); do \
 	  (cd $$d && $(TERRAFORM) init -backend=false -input=false >/dev/null && $(TERRAFORM) validate) || exit 1; \
 	done
@@ -69,6 +69,8 @@ demo:
 	$(COMPOSE) run --rm ingest-worker /usr/local/bin/ingest sample -out /data/exports/sample-cur
 	$(COMPOSE) run --rm ingest-worker /usr/local/bin/ingest source add -tenant demo -id sample \
 	  -export file:///data/exports/sample-cur -tag-keys user_project,user_environment || true
+	# Synthetic Azure and Google Cloud FOCUS sources; also allows them in the tenant's data policy.
+	$(COMPOSE) run --rm ingest-worker /usr/local/bin/ingest seed-sources -tenant demo -dir /data/exports
 	$(COMPOSE) run --rm ingest-worker /usr/local/bin/ingest run -tenant demo
 	$(COMPOSE) run --rm migrate /usr/local/bin/migrate seed-demo -tenant demo
 

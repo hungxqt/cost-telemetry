@@ -87,3 +87,13 @@ output "event_bus_arn" {
   description = "EventBridge bus that receives the cell's business events; empty when disabled."
   value       = var.event_bus_enabled ? aws_cloudwatch_event_bus.events[0].arn : ""
 }
+
+output "tenant_ingest_role_arns" {
+  description = "Ingest role of each tenant (tenant_role federation isolation): the token subject for its Azure and Google Cloud sources and the principal its AWS customer roles trust."
+  value       = { for t, r in aws_iam_role.tenant_ingest : t => r.arn }
+}
+
+output "federation_subject_template" {
+  description = "Token subject that customers trust, with {tenant}; empty when federation is off."
+  value       = one([for e in local.federation_env : e.value if e.name == "CT_FEDERATION_SUBJECT"])
+}

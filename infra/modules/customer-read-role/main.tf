@@ -24,7 +24,7 @@ variable "role_name" {
 }
 
 variable "cell_ingest_role_arn" {
-  description = "ingest_task_role_arn output of the cell."
+  description = "ingest_task_role_arn output of the cell, or the tenant's ingest role (<prefix>-<cell>-<env>-t-<tenant>) in a cell with tenant_role federation isolation."
   type        = string
 
   validation {

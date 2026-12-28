@@ -4,10 +4,15 @@
 # Go; the state machine only orders steps, retries and times out. "analyze"
 # evaluates anomalies and budget thresholds and emits their events. Any failure
 # runs "ingest fail", which marks the run failed and releases the tenant lease.
-# EventBridge Scheduler starts a run per scheduled tenant.
+# EventBridge Scheduler starts a run per scheduled tenant. An execution with
+# mode = "check" only tests the connection of one source (ingest check-source).
+# With tenant_role isolation every task runs as the role of its tenant.
 
 locals {
   pipeline_steps = ["collect", "transform", "mart", "reconcile", "analyze"]
+
+  # The task role of a tenant's tasks (federation.tf), as an override.
+  task_role_override = local.tenant_roles ? { "TaskRoleArn.$" = "States.Format('${local.tenant_role_arn}{}', $.tenant_id)" } : {}
 
   run_task = {
     Cluster        = aws_ecs_cluster.this.arn
@@ -27,12 +32,12 @@ locals {
     Type     = "Task"
     Resource = "arn:${local.partition}:states:::ecs:runTask.sync"
     Parameters = merge(local.run_task, {
-      Overrides = {
+      Overrides = merge(local.task_role_override, {
         ContainerOverrides = [{
           Name        = "ingest"
           "Command.$" = s == "collect" ? "States.Array('/usr/local/bin/ingest', 'collect', '-tenant', $.tenant_id, '-run-id', $.run_id, '-trigger', $.trigger)" : "States.Array('/usr/local/bin/ingest', '${s}', '-tenant', $.tenant_id, '-run-id', $.run_id)"
         }]
-      }
+      })
     })
     ResultPath     = null
     TimeoutSeconds = 7200
@@ -46,18 +51,46 @@ locals {
 
   state_machine = {
     Comment = "Ingest pipeline of cell ${local.name}"
-    StartAt = "Collect"
+    StartAt = "Mode"
     States = merge(local.step_states, {
+      Mode = {
+        Type = "Choice"
+        Choices = [{
+          And  = [{ Variable = "$.mode", IsPresent = true }, { Variable = "$.mode", StringEquals = "check" }]
+          Next = "CheckSource"
+        }]
+        Default = "Collect"
+      }
+      # A connection test reads nothing but the export listing; it records
+      # the outcome in the source's health and holds no lease.
+      CheckSource = {
+        Type     = "Task"
+        Resource = "arn:${local.partition}:states:::ecs:runTask.sync"
+        Parameters = merge(local.run_task, {
+          Overrides = merge(local.task_role_override, {
+            ContainerOverrides = [{
+              Name        = "ingest"
+              "Command.$" = "States.Array('/usr/local/bin/ingest', 'check-source', '-tenant', $.tenant_id, '-id', $.source_id, '-run-id', $.run_id)"
+            }]
+          })
+        })
+        ResultPath     = null
+        TimeoutSeconds = 900
+        Retry          = [{ ErrorEquals = ["ECS.AmazonECSException", "ECS.ServerException", "ECS.LimitExceededException"], IntervalSeconds = 30, MaxAttempts = 3, BackoffRate = 2 }]
+        Catch          = [{ ErrorEquals = ["States.ALL"], ResultPath = "$.error", Next = "CheckFailed" }]
+        Next           = "Succeeded"
+      }
+      CheckFailed = { Type = "Fail", Error = "CheckFailed", Cause = "The connection test task failed; see the ingest task logs." }
       MarkFailed = {
         Type     = "Task"
         Resource = "arn:${local.partition}:states:::ecs:runTask.sync"
         Parameters = merge(local.run_task, {
-          Overrides = {
+          Overrides = merge(local.task_role_override, {
             ContainerOverrides = [{
               Name        = "ingest"
               "Command.$" = "States.Array('/usr/local/bin/ingest', 'fail', '-tenant', $.tenant_id, '-run-id', $.run_id, '-error', States.Format('step failed: {}', $.error.Error))"
             }]
-          }
+          })
         })
         ResultPath     = null
         TimeoutSeconds = 900
@@ -110,7 +143,7 @@ data "aws_iam_policy_document" "sfn" {
   statement {
     sid       = "PassIngestRoles"
     actions   = ["iam:PassRole"]
-    resources = [aws_iam_role.execution.arn, aws_iam_role.task["ingest"].arn]
+    resources = concat([aws_iam_role.execution.arn, aws_iam_role.task["ingest"].arn], [for r in aws_iam_role.tenant_ingest : r.arn])
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"

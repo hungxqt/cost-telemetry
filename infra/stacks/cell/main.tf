@@ -133,6 +133,17 @@ variable "ai" {
   default = {}
 }
 
+variable "federation" {
+  description = "Optional outbound identity federation for Azure and Google Cloud sources (ADR-0014): enabled, issuer, isolation (tenant_role or shared), tenants. See docs/runbooks/multicloud-sources.md."
+  type = object({
+    enabled   = optional(bool, false)
+    issuer    = optional(string, "")
+    isolation = optional(string, "tenant_role")
+    tenants   = optional(list(string), [])
+  })
+  default = {}
+}
+
 variable "tags" {
   description = "Extra tags, for example Owner and CostCenter."
   type        = map(string)
@@ -195,8 +206,10 @@ module "cell" {
   ai_guardrail_enabled         = var.ai.guardrail_enabled
   ai_price_input_per_mtok      = var.ai.price_input_per_mtok
   ai_price_output_per_mtok     = var.ai.price_output_per_mtok
-  ai_user_daily_questions      = var.ai.user_daily_questions
-  ai_tenant_monthly_budget     = var.ai.tenant_monthly_budget
+
+  federation               = var.federation
+  ai_user_daily_questions  = var.ai.user_daily_questions
+  ai_tenant_monthly_budget = var.ai.tenant_monthly_budget
 }
 
 output "cell" {

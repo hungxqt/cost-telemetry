@@ -338,3 +338,42 @@ variable "breakglass_enabled" {
   type        = bool
   default     = true
 }
+
+variable "federation" {
+  description = <<-EOT
+    Outbound identity federation for Azure and Google Cloud sources (ADR-0014). Turn on IAM outbound identity
+    federation for the cell account first and pass the account's issuer URL. With tenant_role isolation every
+    ingest task runs as the IAM role of its tenant, which alone may request tokens, only for source audiences
+    (ct-src-*), RS256 and at most 300 seconds; list every tenant of the cell in tenants. shared isolation (one
+    ingest role) is only allowed in dev or in cells that are not pooled.
+  EOT
+  type = object({
+    enabled   = optional(bool, false)
+    issuer    = optional(string, "")
+    isolation = optional(string, "tenant_role")
+    tenants   = optional(list(string), [])
+  })
+  default = {}
+
+  validation {
+    condition     = contains(["tenant_role", "shared"], var.federation.isolation)
+    error_message = "federation.isolation must be tenant_role or shared."
+  }
+  validation {
+    condition     = !var.federation.enabled || can(regex("^https://[^/?#]+(/[^?#]*)?$", var.federation.issuer))
+    error_message = "federation.issuer must be the https issuer URL of the cell account's outbound identity federation."
+  }
+  validation {
+    condition     = !(var.federation.enabled && var.federation.isolation == "shared" && var.deployment_model == "pooled" && var.environment != "dev")
+    error_message = "A pooled cell outside dev must use tenant_role isolation."
+  }
+  validation {
+    condition = alltrue([for t in var.federation.tenants : can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", t)) &&
+    length("${var.name_prefix}-${var.cell_id}-${var.environment}-t-${t}") <= 64])
+    error_message = "federation.tenants must contain tenant IDs short enough for the role name <prefix>-<cell>-<env>-t-<tenant> (64 characters)."
+  }
+  validation {
+    condition     = !(var.federation.enabled && var.federation.isolation == "tenant_role") || length(setsubtract(var.scheduled_tenants, var.federation.tenants)) == 0
+    error_message = "With tenant_role isolation every scheduled tenant needs a tenant role: add it to federation.tenants."
+  }
+}

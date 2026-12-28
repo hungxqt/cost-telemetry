@@ -322,7 +322,7 @@ locals {
         { name = "CT_AUTH_REDIRECT_URL", value = "https://${var.domain_name}/api/v1/auth/callback" },
         { name = "CT_AUTH_DEFAULT_TENANT", value = var.default_tenant },
         { name = "CT_AUTH_BREAKGLASS", value = tostring(var.breakglass_enabled) },
-      ], local.notify_env, local.ai_env)
+      ], local.notify_env, local.ai_env, local.federation_env)
     }
     worker = {
       image   = var.backend_image
@@ -363,7 +363,7 @@ locals {
         { name = "CT_DUCKDB_MEMORY_LIMIT", value = var.duckdb_memory_limit },
         { name = "CT_DUCKDB_THREADS", value = tostring(max(1, floor(var.task_sizes.ingest.cpu / 1024))) },
         { name = "CT_COST_EXPLORER_REGION", value = var.cost_explorer_region },
-      ])
+      ], local.federation_env)
     }
   }, local.ai_containers)
 
