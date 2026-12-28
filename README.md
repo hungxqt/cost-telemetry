@@ -57,6 +57,13 @@ The data is synthetic: 100 accounts and 13 months of CUR 2.0 from `ingest sample
 | ![Chargeback: cost centers, invoice reconciliation and an approved period version](docs/images/en-chargeback.png) | ![Tickets: SLA, checklist and timeline](docs/images/en-tickets.png) |
 
 <details>
+<summary>Dark theme</summary>
+
+<img src="docs/images/en-overview-dark.png" alt="Overview in the dark theme">
+
+</details>
+
+<details>
 <summary>Monthly report (PDF, page 1)</summary>
 
 <img src="docs/images/en-report.png" width="560" alt="Monthly cost report PDF with chargeback, service and account breakdowns">
@@ -122,7 +129,7 @@ Load test with 100 accounts × 13 months (1.9 million CUR rows, 1.59 million mar
 | Queue | Jobs in PostgreSQL (`FOR UPDATE SKIP LOCKED`) and Step Functions for the pipeline ([ADR-0003](docs/adr/0003-async-jobs-and-orchestration.md)) |
 | AI | Amazon Bedrock Converse with tool use, written directly in Go; in-Region only unless approved ([ADR-0006](docs/adr/0006-llm-access.md)) |
 | Reports | excelize (Excel) and maroto (PDF) with embedded Noto Sans fonts ([ADR-0013](docs/adr/0013-reports-chargeback-tickets.md)) |
-| Frontend | React 19, TypeScript, Vite; a static SPA served by the API, with types generated from OpenAPI |
+| Frontend | React 19, TypeScript, Vite; a static SPA served by the API, with types generated from OpenAPI. Its own components and one stylesheet (no UI framework, no inline styles under the strict CSP), light and dark themes |
 | Infrastructure | Terraform (modules `cell`, `github-oidc`, `customer-read-role`, `state-backend`); ECS Fargate, RDS, S3, KMS, WAF |
 | CI/CD | GitHub Actions with OIDC, actions pinned by SHA, images pinned by digest |
 

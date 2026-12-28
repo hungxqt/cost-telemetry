@@ -57,6 +57,13 @@ Dữ liệu là dữ liệu giả: 100 account và 13 tháng CUR 2.0 sinh bằng
 | ![Chargeback: cost center, đối soát hoá đơn và version đã duyệt](docs/images/vi-chargeback.png) | ![Ticket: SLA, checklist và dòng thời gian](docs/images/vi-tickets.png) |
 
 <details>
+<summary>Giao diện tối</summary>
+
+<img src="docs/images/vi-overview-dark.png" alt="Màn Tổng quan ở giao diện tối">
+
+</details>
+
+<details>
 <summary>Báo cáo tháng (PDF, trang 1)</summary>
 
 <img src="docs/images/vi-report.png" width="560" alt="Báo cáo chi phí tháng dạng PDF với chargeback, chi phí theo dịch vụ và theo account">
@@ -122,7 +129,7 @@ Load test với 100 account × 13 tháng (1,9 triệu dòng CUR, 1,59 triệu d�
 | Hàng đợi | Job trên PostgreSQL (`FOR UPDATE SKIP LOCKED`) và Step Functions cho pipeline ([ADR-0003](docs/adr/0003-async-jobs-and-orchestration.md)) |
 | AI | Amazon Bedrock Converse với tool use, viết trực tiếp bằng Go; chỉ in-Region khi chưa có phê duyệt ([ADR-0006](docs/adr/0006-llm-access.md)) |
 | Báo cáo | excelize (Excel), maroto (PDF) với font Noto Sans nhúng sẵn ([ADR-0013](docs/adr/0013-reports-chargeback-tickets.md)) |
-| Frontend | React 19, TypeScript, Vite; SPA tĩnh do API phục vụ, type sinh từ OpenAPI |
+| Frontend | React 19, TypeScript, Vite; SPA tĩnh do API phục vụ, type sinh từ OpenAPI. Bộ component và một stylesheet riêng (không dùng UI framework, không có inline style dưới CSP chặt), có giao diện sáng và tối |
 | Hạ tầng | Terraform (module `cell`, `github-oidc`, `customer-read-role`, `state-backend`); ECS Fargate, RDS, S3, KMS, WAF |
 | CI/CD | GitHub Actions với OIDC, action ghim theo SHA, image ghim theo digest |
 

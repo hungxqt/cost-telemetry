@@ -154,6 +154,7 @@ describe('App', () => {
       const call = fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/lock'))
       expect((call?.[1]?.headers as Record<string, string>)['X-CT-Request']).toBe('1')
     })
+    fireEvent.click(screen.getByRole('tab', { name: 'Nhật ký audit' }))
     fireEvent.click(screen.getByRole('button', { name: 'Kiểm chuỗi hash' }))
     expect(await screen.findByText('Chuỗi hợp lệ (12)')).toBeDefined()
   })
@@ -361,7 +362,7 @@ describe('App', () => {
     })
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Stop i-0abc' }))
-    expect(await screen.findByText('D+7: pending')).toBeDefined()
+    expect(await screen.findByText('D+7: Đang chờ')).toBeDefined()
     expect(screen.getByText(/quá hạn SLA/)).toBeDefined()
     // Owners (tickets:respond) cannot close: only "In progress" is offered.
     expect(screen.queryByRole('button', { name: 'Đã đóng' })).toBeNull()

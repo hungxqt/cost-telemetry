@@ -11,18 +11,26 @@ import {
   type BudgetVersion,
   type RowError,
 } from '../api/client'
-import { formatMoney, monthOf, roundDecimal } from '../format'
-import type { Locale, MessageKey } from '../i18n'
+import { Icon } from '../components/Icon'
+import { Card, EmptyState, Field, MonthStepper, Notice, PageHeader, ShareBar, StatusBadge, type T, type Tone } from '../components/ui'
+import { formatMoney, monthOf, roundDecimal, shortDateTime } from '../format'
+import type { Locale } from '../i18n'
 
 type Props = {
   locale: Locale
-  t: (key: MessageKey) => string
+  t: T
   permissions: readonly string[]
   userID: string | undefined
 }
 
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
+}
+
+function usageTone(percent: string | undefined): Tone {
+  if (percent === undefined) return 'neutral'
+  const p = Number(roundDecimal(percent, 0))
+  return p >= 100 ? 'danger' : p >= 80 ? 'warning' : 'success'
 }
 
 export function BudgetsPage({ locale, t, permissions, userID }: Props) {
@@ -73,142 +81,182 @@ export function BudgetsPage({ locale, t, permissions, userID }: Props) {
       })
       .catch((err: unknown) => setNotice(message(err)))
 
+  const budgetCurrency = status?.version?.currency ?? 'USD'
+
   return (
-    <section aria-labelledby="budgets-title">
-      <h2 id="budgets-title">{t('navBudgets')}</h2>
-      {notice && <p role="status">{notice}</p>}
-
-      <h3>{t('budgetStatus')}</h3>
-      <div className="toolbar">
-        <label>
-          {t('month')} <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
-        </label>
-        {status?.version && (
-          <span className="muted">
-            {t('version')} {status.version.version_no} · {status.version.name}
-            {status.data_through_date && ` · ${t('dataThrough')} ${status.data_through_date}`}
-          </span>
-        )}
-      </div>
-      {status && !status.version && <p>{t('noActiveBudget')}</p>}
-      {status?.version && (
-        <table>
-          <thead>
-            <tr>
-              <th>{t('scope')}</th>
-              <th className="num">{t('budget')}</th>
-              <th className="num">{t('actual')}</th>
-              <th className="num">{t('percentUsed')}</th>
-              <th className="num">{t('forecast')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {status.lines.map((l) => {
-              const over = l.percent !== undefined && Number(roundDecimal(l.percent, 0)) >= 100
-              return (
-                <tr key={l.line_no} className={over ? 'alert' : undefined}>
-                  <td>{l.dimension === '' ? t('wholeTenant') : `${l.dimension} = ${l.value}`}</td>
-                  <td className="num">{formatMoney(l.amount, status.version?.currency ?? 'USD', locale)}</td>
-                  <td className="num">{formatMoney(l.actual, status.version?.currency ?? 'USD', locale)}</td>
-                  <td className="num">{l.percent === undefined ? '—' : `${roundDecimal(l.percent, 1)}%`}</td>
-                  <td className="num">{l.forecast === undefined ? '—' : formatMoney(l.forecast, status.version?.currency ?? 'USD', locale)}</td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      )}
-
-      {canImport && (
-        <>
-          <h3>{t('budgetImport')}</h3>
-          <form
-            className="toolbar"
-            onSubmit={(e) => {
-              e.preventDefault()
-              upload()
-            }}
-          >
-            <a className="button" href={budgetTemplateURL} download>
+    <section aria-labelledby="budgets-title" className="page">
+      <PageHeader
+        id="budgets-title"
+        title={t('navBudgets')}
+        subtitle={t('subBudgets')}
+        actions={
+          canImport && (
+            <a className="btn" href={budgetTemplateURL} download>
+              <Icon name="download" />
               {t('budgetTemplate')}
             </a>
-            <input required aria-label={t('budgetName')} placeholder={t('budgetName')} value={name} onChange={(e) => setName(e.target.value)} />
-            <input
-              aria-label={t('currency')}
-              value={currency}
-              maxLength={3}
-              size={4}
-              onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-            />
-            <select aria-label={t('metric')} value={metric} onChange={(e) => setMetric(e.target.value)}>
-              <option value="billed_cost">{t('metric_billed_cost')}</option>
-              <option value="effective_cost">{t('metric_effective_cost')}</option>
-            </select>
-            <input
-              type="file"
-              required
-              aria-label={t('importFile')}
-              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            />
-            <button type="submit">{t('budgetImport')}</button>
-          </form>
-          {rowErrors.length > 0 && (
-            <table aria-label={t('importErrors')}>
+          )
+        }
+      />
+      {notice && <Notice role="status">{notice}</Notice>}
+
+      <Card
+        icon="budgets"
+        title={t('budgetStatus')}
+        className="flush"
+        subtitle={
+          status?.version
+            ? `${t('version')} ${status.version.version_no} · ${status.version.name}${status.data_through_date ? ` · ${t('dataThrough')} ${status.data_through_date}` : ''}`
+            : undefined
+        }
+        actions={<MonthStepper t={t} label={t('month')} value={month} onChange={setMonth} />}
+      >
+        {status && !status.version && <EmptyState icon="budgets" title={t('noActiveBudget')} />}
+        {status?.version && (
+          <div className="table-wrap">
+            <table>
               <thead>
                 <tr>
-                  <th>{t('row')}</th>
-                  <th>{t('column')}</th>
-                  <th>{t('error')}</th>
+                  <th>{t('scope')}</th>
+                  <th className="num">{t('budget')}</th>
+                  <th className="num">{t('actual')}</th>
+                  <th>{t('percentUsed')}</th>
+                  <th className="num">{t('forecast')}</th>
                 </tr>
               </thead>
               <tbody>
-                {rowErrors.map((e, i) => (
-                  <tr key={i}>
-                    <td className="num">{e.row || '—'}</td>
-                    <td>{e.column ?? ''}</td>
-                    <td>{e.message}</td>
-                  </tr>
-                ))}
+                {status.lines.map((l) => {
+                  const tone = usageTone(l.percent)
+                  return (
+                    <tr key={l.line_no} className={tone === 'danger' ? 'alert' : undefined}>
+                      <td className="cell-main">{l.dimension === '' ? t('wholeTenant') : `${l.dimension} = ${l.value}`}</td>
+                      <td className="num">{formatMoney(l.amount, budgetCurrency, locale)}</td>
+                      <td className="num">{formatMoney(l.actual, budgetCurrency, locale)}</td>
+                      <td>
+                        <div className="progress-cell">
+                          <span className="num">{l.percent === undefined ? '—' : `${roundDecimal(l.percent, 1)}%`}</span>
+                          <ShareBar percent={l.percent === undefined ? 0 : Number(roundDecimal(l.percent, 1))} tone={tone} />
+                        </div>
+                      </td>
+                      <td className="num">{l.forecast === undefined ? '—' : formatMoney(l.forecast, budgetCurrency, locale)}</td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
-          )}
-        </>
-      )}
+          </div>
+        )}
+      </Card>
 
-      <h3>{t('versions')}</h3>
-      <table>
-        <thead>
-          <tr>
-            <th className="num">{t('version')}</th>
-            <th>{t('budgetName')}</th>
-            <th>{t('status')}</th>
-            <th className="num">{t('lines')}</th>
-            <th className="num">{t('total')}</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {versions?.map((v) => (
-            <tr key={v.version_id}>
-              <td className="num">{v.version_no}</td>
-              <td>
-                {v.name} <span className="muted">{v.source_filename}</span>
-              </td>
-              <td>{v.status}</td>
-              <td className="num">{v.line_count}</td>
-              <td className="num">{formatMoney(v.total_amount, v.currency, locale)}</td>
-              <td>
-                {canImport && v.status === 'draft' && v.created_by === userID && (
-                  <button type="button" onClick={() => void submit(v.version_id)}>
-                    {t('submitForApproval')}
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className={canImport ? 'grid side' : 'grid'}>
+        {canImport && (
+          <Card icon="plus" title={t('budgetImport')}>
+            <form
+              className="stack"
+              onSubmit={(e) => {
+                e.preventDefault()
+                upload()
+              }}
+            >
+              <Field label={t('budgetName')}>
+                <input required value={name} onChange={(e) => setName(e.target.value)} />
+              </Field>
+              <div className="form-grid">
+                <Field label={t('currency')}>
+                  <input value={currency} maxLength={3} onChange={(e) => setCurrency(e.target.value.toUpperCase())} />
+                </Field>
+                <Field label={t('metric')}>
+                  <select value={metric} onChange={(e) => setMetric(e.target.value)}>
+                    <option value="billed_cost">{t('metric_billed_cost')}</option>
+                    <option value="effective_cost">{t('metric_effective_cost')}</option>
+                  </select>
+                </Field>
+              </div>
+              <Field label={t('importFile')}>
+                <input
+                  type="file"
+                  required
+                  accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                />
+              </Field>
+              <div className="form-actions">
+                <button type="submit" className="primary">
+                  <Icon name="plus" />
+                  {t('budgetImport')}
+                </button>
+              </div>
+            </form>
+            {rowErrors.length > 0 && (
+              <div className="table-wrap">
+                <table aria-label={t('importErrors')}>
+                  <thead>
+                    <tr>
+                      <th className="num">{t('row')}</th>
+                      <th>{t('column')}</th>
+                      <th>{t('error')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rowErrors.map((e, i) => (
+                      <tr key={i}>
+                        <td className="num">{e.row || '—'}</td>
+                        <td>{e.column ?? ''}</td>
+                        <td>{e.message}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        )}
+
+        <Card icon="layers" title={t('versions')} className="flush">
+          {versions?.length === 0 && <EmptyState icon="layers" title={t('noVersions')} />}
+          {versions && versions.length > 0 && (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th className="num">#</th>
+                    <th>{t('budgetName')}</th>
+                    <th>{t('status')}</th>
+                    <th className="num">{t('lines')}</th>
+                    <th className="num">{t('total')}</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {versions.map((v) => (
+                    <tr key={v.version_id}>
+                      <td className="num">v{v.version_no}</td>
+                      <td>
+                        <span className="cell-main">{v.name}</span>
+                        <span className="cell-sub">
+                          {v.source_filename} · {shortDateTime(v.created_at, locale)}
+                        </span>
+                      </td>
+                      <td>
+                        <StatusBadge t={t} status={v.status} />
+                      </td>
+                      <td className="num">{v.line_count}</td>
+                      <td className="num">{formatMoney(v.total_amount, v.currency, locale)}</td>
+                      <td className="actions">
+                        {canImport && v.status === 'draft' && v.created_by === userID && (
+                          <button type="button" className="sm primary" onClick={() => void submit(v.version_id)}>
+                            {t('submitForApproval')}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      </div>
     </section>
   )
 }

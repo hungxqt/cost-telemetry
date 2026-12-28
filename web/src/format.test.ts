@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { addMonths, changePercent, formatMoney, percentOf, roundDecimal } from './format'
-import { sumDecimals } from './pages/ExplorerPage'
+import { addMonths, changePercent, divideDecimal, formatMoney, percentOf, roundDecimal, sharePercent, sumDecimals } from './format'
 
 describe('decimal helpers', () => {
   it('rounds half away from zero without floats', () => {
@@ -31,6 +30,22 @@ describe('decimal helpers', () => {
     expect(sumDecimals(['0.1', '0.2'])).toBe('0.3000000000')
     expect(sumDecimals(['-5', '2.5'])).toBe('-2.5000000000')
     expect(sumDecimals([])).toBe('0.0000000000')
+  })
+
+  it('divides decimals exactly', () => {
+    expect(divideDecimal('10', 3, 2)).toBe('3.33')
+    expect(divideDecimal('20', 3, 2)).toBe('6.67')
+    expect(divideDecimal('0.05', 2, 2)).toBe('0.03')
+    expect(divideDecimal('-0.05', 2, 2)).toBe('-0.03')
+    expect(divideDecimal('387661.6100000001', 25, 2)).toBe('15506.46')
+    expect(() => divideDecimal('1', 0, 2)).toThrow()
+  })
+
+  it('computes shares for drawing only', () => {
+    expect(sharePercent('25', '100')).toBe(25)
+    expect(sharePercent('-5', '100')).toBe(0)
+    expect(sharePercent('150', '100')).toBe(100)
+    expect(sharePercent('1', '0')).toBe(0)
   })
 
   it('moves across months', () => {

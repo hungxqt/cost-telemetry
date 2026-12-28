@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { getReport, getReportSchedule, listReports, reportFileURL, requestReport, setReportSchedule, type Report, type ReportSchedule } from '../api/client'
-import { addMonths, monthOf } from '../format'
-import type { Locale, MessageKey } from '../i18n'
+import { Icon } from '../components/Icon'
+import { Card, EmptyState, Field, MonthStepper, Notice, PageHeader, Segmented, StatusBadge, Switch, type T } from '../components/ui'
+import { addMonths, monthOf, shortDateTime } from '../format'
+import type { Locale } from '../i18n'
 
-type Props = { locale: Locale; t: (key: MessageKey) => string; permissions: string[] }
+type Props = { locale: Locale; t: T; permissions: string[] }
+type Kind = 'monthly' | 'chargeback'
 
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
@@ -13,10 +16,10 @@ function message(err: unknown): string {
 // ReportsPage generates monthly and chargeback reports (Excel, PDF,
 // evidence pack) and holds the monthly schedule (F15).
 export function ReportsPage({ locale, t, permissions }: Props) {
-  const [reports, setReports] = useState<Report[]>([])
+  const [reports, setReports] = useState<Report[] | null>(null)
   const [open, setOpen] = useState<Report | null>(null)
   const [month, setMonth] = useState(() => addMonths(monthOf(new Date()), -1))
-  const [kind, setKind] = useState<'monthly' | 'chargeback'>('monthly')
+  const [kind, setKind] = useState<Kind>('monthly')
   const [version, setVersion] = useState('1')
   const [schedule, setSchedule] = useState<ReportSchedule | null>(null)
   const [notice, setNotice] = useState('')
@@ -27,7 +30,7 @@ export function ReportsPage({ locale, t, permissions }: Props) {
   }, [])
   // Reads the list again while a report is being generated.
   useEffect(() => {
-    if (!reports.some((x) => x.status === 'pending')) return
+    if (!reports?.some((x) => x.status === 'pending')) return
     const id = window.setTimeout(() => reload(), 3000)
     return () => window.clearTimeout(id)
   }, [reports, reload])
@@ -42,114 +45,167 @@ export function ReportsPage({ locale, t, permissions }: Props) {
     return () => controller.abort()
   }, [reload, permissions])
 
+  const canCreate = permissions.includes('reports:create')
+  const kindLabel = (r: Report) => (r.kind === 'chargeback' ? `${t('rpChargeback')} v${r.version ?? ''}` : t('rpMonthly'))
+
   return (
-    <section aria-labelledby="reports-title">
-      <h2 id="reports-title">{t('navReports')}</h2>
-      <p className="muted">{t('rpEvidenceNote')}</p>
-      {notice && <p role="alert">{notice}</p>}
-      {permissions.includes('reports:create') && (
-        <form
-          className="toolbar"
-          onSubmit={(e) => {
-            e.preventDefault()
-            setNotice('')
-            requestReport({ kind, billing_period: month, locale, ...(kind === 'chargeback' ? { version: Number(version) } : {}) })
-              .then(() => reload())
-              .catch((err: unknown) => setNotice(message(err)))
-          }}
-        >
-          <label>
-            {t('month')} <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
-          </label>
-          <select aria-label={t('rpKind')} value={kind} onChange={(e) => setKind(e.target.value === 'chargeback' ? 'chargeback' : 'monthly')}>
-            <option value="monthly">{t('rpMonthly')}</option>
-            <option value="chargeback">{t('rpChargeback')}</option>
-          </select>
-          {kind === 'chargeback' && (
-            <input aria-label={t('cbVersion')} type="number" min={1} size={3} value={version} onChange={(e) => setVersion(e.target.value)} />
+    <section aria-labelledby="reports-title" className="page">
+      <PageHeader id="reports-title" title={t('navReports')} subtitle={t('rpEvidenceNote')} />
+      {notice && (
+        <Notice tone="danger" role="alert">
+          {notice}
+        </Notice>
+      )}
+      <div className={canCreate || schedule ? 'grid side' : 'grid'}>
+        {(canCreate || schedule) && (
+          <div className="stack">
+            {canCreate && (
+              <Card icon="plus" title={t('rpNewTitle')}>
+                <form
+                  className="stack"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    setNotice('')
+                    requestReport({ kind, billing_period: month, locale, ...(kind === 'chargeback' ? { version: Number(version) } : {}) })
+                      .then(() => reload())
+                      .catch((err: unknown) => setNotice(message(err)))
+                  }}
+                >
+                  <MonthStepper t={t} label={t('month')} value={month} onChange={setMonth} />
+                  <div className="field">
+                    <span className="field-label">{t('rpKind')}</span>
+                    <Segmented<Kind>
+                      label={t('rpKind')}
+                      value={kind}
+                      onChange={setKind}
+                      options={[
+                        { value: 'monthly', label: t('rpMonthly') },
+                        { value: 'chargeback', label: t('rpChargeback') },
+                      ]}
+                    />
+                  </div>
+                  {kind === 'chargeback' && (
+                    <Field label={t('cbVersion')}>
+                      <input type="number" min={1} value={version} onChange={(e) => setVersion(e.target.value)} />
+                    </Field>
+                  )}
+                  <div className="form-actions">
+                    <button type="submit" className="primary">
+                      <Icon name="reports" />
+                      {t('rpGenerate')}
+                    </button>
+                  </div>
+                </form>
+              </Card>
+            )}
+            {schedule && (
+              <Card icon="calendar" title={t('rpSchedule')}>
+                <form
+                  className="stack"
+                  aria-label={t('rpSchedule')}
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    setReportSchedule(schedule)
+                      .then(setSchedule)
+                      .catch((err: unknown) => setNotice(message(err)))
+                  }}
+                >
+                  <Switch label={t('rpScheduleEnabled')} checked={schedule.enabled} onChange={(enabled) => setSchedule({ ...schedule, enabled })} />
+                  <div className="form-grid">
+                    <Field label={t('rpScheduleDay')}>
+                      <input type="number" min={1} max={28} value={schedule.day} onChange={(e) => setSchedule({ ...schedule, day: Number(e.target.value) })} />
+                    </Field>
+                    <Field label={t('language')}>
+                      <select value={schedule.locale} onChange={(e) => setSchedule({ ...schedule, locale: e.target.value === 'en' ? 'en' : 'vi' })}>
+                        <option value="vi">Tiếng Việt</option>
+                        <option value="en">English</option>
+                      </select>
+                    </Field>
+                  </div>
+                  <div className="form-actions">
+                    <button type="submit">{t('save')}</button>
+                  </div>
+                </form>
+              </Card>
+            )}
+          </div>
+        )}
+        <div className="stack">
+          <Card icon="reports" title={t('rpList')} className="flush">
+            {reports?.length === 0 && <EmptyState icon="reports" title={t('rpNone')} />}
+            {reports && reports.length > 0 && (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{t('month')}</th>
+                      <th>{t('rpKind')}</th>
+                      <th>{t('rpStatus')}</th>
+                      <th>{t('rpCreated')}</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reports.map((r) => (
+                      <tr key={r.report_id}>
+                        <td className="cell-main">{r.billing_period}</td>
+                        <td>
+                          {kindLabel(r)}
+                          <span className="cell-sub">
+                            {r.locale.toUpperCase()}
+                            {!r.requested_by && ` · ${t('rpScheduled')}`}
+                          </span>
+                        </td>
+                        <td>
+                          <StatusBadge t={t} status={r.status} />
+                          {r.status === 'failed' && r.error && <span className="cell-sub">{r.error}</span>}
+                        </td>
+                        <td>{shortDateTime(r.created_at, locale)}</td>
+                        <td className="actions">
+                          {r.status === 'ready' && (
+                            <button
+                              type="button"
+                              className="sm"
+                              onClick={() =>
+                                getReport(r.report_id)
+                                  .then(setOpen)
+                                  .catch((err: unknown) => setNotice(message(err)))
+                              }
+                            >
+                              <Icon name="file" size={14} />
+                              {t('rpFiles')}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+          {open && (
+            <Card icon="file" title={`${t('rpFiles')} · ${open.billing_period}`} subtitle={kindLabel(open)}>
+              <ul className="item-list" aria-label={t('rpFiles')}>
+                {(open.files ?? []).map((f) => (
+                  <li key={f.name}>
+                    <div>
+                      <span className="cell-main">{f.name}</span>
+                      <span className="cell-sub">
+                        {Math.ceil(f.size_bytes / 1024)} KiB · SHA-256 <code title={f.sha256}>{f.sha256.slice(0, 16)}…</code>
+                      </span>
+                    </div>
+                    <a className="btn sm primary" href={reportFileURL(open.report_id, f.name)} aria-label={`${t('download')} ${f.name}`}>
+                      <Icon name="download" size={14} />
+                      {t('download')}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </Card>
           )}
-          <button type="submit">{t('rpGenerate')}</button>
-        </form>
-      )}
-      <table>
-        <thead>
-          <tr>
-            <th>{t('month')}</th>
-            <th>{t('rpKind')}</th>
-            <th>{t('rpStatus')}</th>
-            <th>{t('rpCreated')}</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {reports.map((r) => (
-            <tr key={r.report_id}>
-              <td>{r.billing_period}</td>
-              <td>
-                {r.kind === 'chargeback' ? `${t('rpChargeback')} v${r.version ?? ''}` : t('rpMonthly')}
-                {!r.requested_by && ` (${t('rpScheduled')})`}
-              </td>
-              <td>{r.status === 'failed' ? `${r.status}: ${r.error ?? ''}` : r.status}</td>
-              <td>{new Date(r.created_at).toLocaleString(locale)}</td>
-              <td>
-                {r.status === 'ready' && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      getReport(r.report_id)
-                        .then(setOpen)
-                        .catch((err: unknown) => setNotice(message(err)))
-                    }
-                  >
-                    {t('rpFiles')}
-                  </button>
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {open && (
-        <div aria-label={t('rpFiles')}>
-          <h3>
-            {open.billing_period} · {open.kind}
-          </h3>
-          <ul>
-            {(open.files ?? []).map((f) => (
-              <li key={f.name}>
-                <a href={reportFileURL(open.report_id, f.name)}>{f.name}</a> ({Math.ceil(f.size_bytes / 1024)} KiB) <code title="SHA-256">{f.sha256}</code>
-              </li>
-            ))}
-          </ul>
         </div>
-      )}
-      {schedule && (
-        <form
-          className="toolbar"
-          aria-label={t('rpSchedule')}
-          onSubmit={(e) => {
-            e.preventDefault()
-            setReportSchedule(schedule)
-              .then(setSchedule)
-              .catch((err: unknown) => setNotice(message(err)))
-          }}
-        >
-          <strong>{t('rpSchedule')}</strong>
-          <label>
-            <input type="checkbox" checked={schedule.enabled} onChange={(e) => setSchedule({ ...schedule, enabled: e.target.checked })} />{' '}
-            {t('rpScheduleEnabled')}
-          </label>
-          <label>
-            {t('rpScheduleDay')}{' '}
-            <input type="number" min={1} max={28} value={schedule.day} onChange={(e) => setSchedule({ ...schedule, day: Number(e.target.value) })} />
-          </label>
-          <select aria-label={t('switchLanguage')} value={schedule.locale} onChange={(e) => setSchedule({ ...schedule, locale: e.target.value === 'en' ? 'en' : 'vi' })}>
-            <option value="vi">Tiếng Việt</option>
-            <option value="en">English</option>
-          </select>
-          <button type="submit">{t('save')}</button>
-        </form>
-      )}
+      </div>
     </section>
   )
 }
