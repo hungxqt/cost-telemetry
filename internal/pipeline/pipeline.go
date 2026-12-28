@@ -1,10 +1,18 @@
 // Package pipeline runs the ingest pipeline of a tenant (ADR-0003, ADR-0004):
 //
-//	collect   -> copy new Data Exports deliveries into the bronze lake
-//	transform -> DuckDB builds gold FOCUS and mart files; publish the manifest
-//	mart      -> replace the changed billing periods in the PostgreSQL mart
-//	reconcile -> compare the mart with Cost Explorer
+//	collect   -> copy new deliveries of every source into the bronze lake
+//	             and record them as snapshots
+//	transform -> DuckDB normalises them to gold FOCUS and mart files, with
+//	             data quality checks; publish the manifest
+//	mart      -> replace the changed billing periods in the PostgreSQL mart,
+//	             one billing scope cell per source (no double counting)
+//	reconcile -> compare each source with its provider's reference
 //	analyze   -> anomalies and budget thresholds; emit events; finish the run
+//
+// Sources are isolated from each other: a source that fails (permissions,
+// outage, unsupported schema, data quality) is recorded in its health and
+// the run continues with the other sources and ends as "partial". The
+// published data of a failed period stays as it was.
 //
 // Every step can run as its own ECS task started by Step Functions: the run
 // record in ct.ingest_runs carries the state from one step to the next, and a
@@ -30,10 +38,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hungxqt/cost-telemetry/internal/blob"
-	"github.com/hungxqt/cost-telemetry/internal/cost"
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/events"
+	"github.com/hungxqt/cost-telemetry/internal/provider"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 	"github.com/hungxqt/cost-telemetry/internal/transform"
 )
@@ -66,22 +74,17 @@ const TagKeysSetting = "cost.allocation_tag_keys"
 
 // Transformer builds gold files; *transform.Engine implements it.
 type Transformer interface {
-	BuildCURPeriod(ctx context.Context, in transform.CURInput) (transform.CURResult, error)
-}
-
-// Sources opens the export of a data source and its reconciliation reference.
-type Sources interface {
-	// Export returns a store rooted at the export and the export name.
-	Export(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource) (blob.Store, string, error)
-	// Reference returns the reconciliation reference, or nil to skip it.
-	Reference(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource) (cost.Reference, error)
+	BuildPeriod(ctx context.Context, in transform.Input) (transform.Result, error)
 }
 
 // Pipeline holds the dependencies of every step.
 type Pipeline struct {
-	Pool        *pgxpool.Pool
-	Lake        blob.Store // cell lake root; tenants live under tenants/<id>/
-	Sources     Sources
+	Pool *pgxpool.Pool
+	Lake blob.Store // cell lake root; tenants live under tenants/<id>/
+	// Adapters read the sources of each kind; a kind without an adapter is
+	// reported as unsupported in the source's health.
+	Adapters    map[provider.Kind]Adapter
+	Policy      Policy      // data residency and transfer policy; nil allows every source
 	Transformer Transformer // needed by the transform step only
 	Analyzers   []Analyzer  // run by the analyze step, in order
 	WorkDir     string
@@ -89,7 +92,10 @@ type Pipeline struct {
 	// LookbackMonths limits collection to the most recent billing periods.
 	LookbackMonths int           // default 13
 	LeaseDuration  time.Duration // default 2h
-	Now            func() time.Time
+	// MaxDeliveryBytes rejects a delivery larger than this before it is
+	// copied (resource exhaustion); default 50 GiB.
+	MaxDeliveryBytes int64
+	Now              func() time.Time
 }
 
 // State is what a run hands from one step to the next.
@@ -102,7 +108,12 @@ type State struct {
 // SourceState lists the changed billing periods of one source.
 type SourceState struct {
 	SourceID string        `json:"source_id"`
+	Provider string        `json:"provider,omitempty"`
+	Kind     string        `json:"kind,omitempty"`
 	Periods  []PeriodState `json:"periods"`
+	// Deliveries is the number of billing periods with a complete delivery.
+	Deliveries int      `json:"deliveries"`
+	Failure    *failure `json:"failure,omitempty"` // the source could not be read
 }
 
 // PeriodState tracks one changed billing period through the steps.
@@ -118,6 +129,29 @@ type PeriodState struct {
 	MartSHA     string   `json:"mart_sha256,omitempty"`
 	MartRows    int64    `json:"mart_rows,omitempty"`
 	Loaded      bool     `json:"loaded,omitempty"`
+	// Snapshot of the delivery and how it was read.
+	SnapshotID    string   `json:"snapshot_id,omitempty"`
+	SchemaVersion string   `json:"schema_version,omitempty"`
+	Format        string   `json:"format,omitempty"`
+	Reported      *int64   `json:"reported_rows,omitempty"` // rows reported by the provider
+	Conflicts     int      `json:"conflicts,omitempty"`
+	Shadowed      int      `json:"shadowed,omitempty"`
+	Failure       *failure `json:"failure,omitempty"`
+}
+
+// failed reports whether any source or period of the run failed.
+func (s *State) failed() bool {
+	for _, src := range s.Sources {
+		if src.Failure != nil {
+			return true
+		}
+		for _, p := range src.Periods {
+			if p.Failure != nil {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (s *State) changedPeriods() int {
@@ -232,7 +266,14 @@ func (p *Pipeline) step(ctx context.Context, tenant tenancy.ID, runID, name stri
 
 // Finish marks the run succeeded or failed and releases the lease.
 func (p *Pipeline) Finish(ctx context.Context, tenant tenancy.ID, runID string, runErr error) error {
+	return p.finish(ctx, tenant, runID, runErr, false)
+}
+
+func (p *Pipeline) finish(ctx context.Context, tenant tenancy.ID, runID string, runErr error, partial bool) error {
 	status := "succeeded"
+	if partial {
+		status = "partial"
+	}
 	var msg *string
 	if runErr != nil {
 		status = "failed"

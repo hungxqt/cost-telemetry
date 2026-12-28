@@ -8,6 +8,8 @@
 -- PricingCategory is Committed for usage that a Savings Plan or a reservation
 -- covered, Dynamic for Spot and Standard for other on-demand usage; it is null
 -- for purchases, credits and tax.
+-- ServiceCategory classifies common product codes (servicecategory.go); CUR
+-- 2.0 has no such column, so other services stay NULL (unclassified).
 SELECT
     bill_payer_account_id                                         AS BillingAccountId,
     bill_payer_account_name                                       AS BillingAccountName,
@@ -34,6 +36,7 @@ SELECT
     END                                                           AS ChargeCategory,
     line_item_line_item_description                               AS ChargeDescription,
     coalesce(product['product_name'], line_item_product_code)     AS ServiceName,
+    {{aws_service_category}}                                      AS ServiceCategory,
     nullif(product_region_code, '')                               AS RegionId,
     nullif(line_item_availability_zone, '')                       AS AvailabilityZone,
     nullif(line_item_resource_id, '')                             AS ResourceId,

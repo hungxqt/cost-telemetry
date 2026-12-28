@@ -20,7 +20,10 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/lake"
 	"github.com/hungxqt/cost-telemetry/internal/pipeline"
 	"github.com/hungxqt/cost-telemetry/internal/platform/money"
+	"github.com/hungxqt/cost-telemetry/internal/provider"
+	awsprov "github.com/hungxqt/cost-telemetry/internal/provider/aws"
 	"github.com/hungxqt/cost-telemetry/internal/semantic"
+	"github.com/hungxqt/cost-telemetry/internal/sources"
 	"github.com/hungxqt/cost-telemetry/internal/transform"
 )
 
@@ -49,9 +52,10 @@ func TestPipelineEndToEnd(t *testing.T) {
 	gen(1)
 
 	err := db.InTenant(ctx, e.App, tenant, func(q *dbgen.Queries) error {
+		ext := sources.NewExternalID()
 		if _, err := q.CreateDataSource(ctx, dbgen.CreateDataSourceParams{
-			SourceID: "sample", Kind: "aws_cur2", DisplayName: "Sample", ExportUri: "file://" + filepath.ToSlash(exportDir),
-			ExternalID: pipeline.NewExternalID(),
+			SourceID: "sample", Kind: "aws_cur2", Provider: "aws", DisplayName: "Sample", ExportUri: "file://" + filepath.ToSlash(exportDir),
+			ExternalID: &ext,
 		}); err != nil {
 			return err
 		}
@@ -72,7 +76,7 @@ func TestPipelineEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &pipeline.Pipeline{
-		Pool: e.App, Lake: lakeRoot, Sources: pipeline.AWSSources{AllowFileSources: true}, Transformer: engine,
+		Pool: e.App, Lake: lakeRoot, Adapters: map[provider.Kind]pipeline.Adapter{provider.KindAWSCUR2: awsprov.Adapter{AllowFileSources: true}}, Transformer: engine,
 		WorkDir: filepath.Join(work, "work"), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Now: func() time.Time { return now },
 	}

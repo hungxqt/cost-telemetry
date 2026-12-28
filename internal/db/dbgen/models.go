@@ -242,22 +242,69 @@ type CtCostReconciliation struct {
 	WithinTolerance bool
 	RunID           string
 	CheckedAt       time.Time
+	Assurance       string
+	PeriodBasis     string
+	CostBasis       string
+	ToleranceRatio  *money.Decimal
+	ToleranceAmount *money.Decimal
 }
 
-// Cost data sources (Data Exports CUR 2.0) of a tenant.
+type CtDataQualityResult struct {
+	TenantID   string
+	SnapshotID string
+	CheckName  string
+	Status     string
+	Detail     string
+	CheckedAt  time.Time
+}
+
+// Cost data sources of a tenant: AWS CUR 2.0, Azure FOCUS and GCP FOCUS exports.
 type CtDataSource struct {
-	TenantID          string
-	SourceID          string
-	Kind              string
-	DisplayName       string
-	ExportUri         string
-	RoleArn           *string
-	ExternalID        string
-	BucketRegion      *string
-	Enabled           bool
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
-	TelemetryRoleName *string
+	TenantID           string
+	SourceID           string
+	Kind               string
+	DisplayName        string
+	ExportUri          string
+	RoleArn            *string
+	ExternalID         *string
+	BucketRegion       *string
+	Enabled            bool
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	TelemetryRoleName  *string
+	Provider           string
+	FederationAudience *string
+	LocationKey        *string
+	ScopeType          string
+	ScopeID            string
+}
+
+type CtDataSourceAzure struct {
+	TenantID       string
+	SourceID       string
+	EntraTenantID  string
+	ClientID       string
+	StorageAccount string
+	Container      string
+	RootPath       string
+	ExportName     string
+	BillingScope   string
+	Reconcile      bool
+}
+
+type CtDataSourceGcp struct {
+	TenantID            string
+	SourceID            string
+	BillingAccountID    string
+	ProjectID           string
+	DatasetID           string
+	TableID             string
+	JobProjectID        string
+	Location            string
+	WifProvider         string
+	ServiceAccountEmail *string
+	MaxBytesBilled      int64
+	StandardExportTable *string
 }
 
 type CtFinding struct {
@@ -378,6 +425,11 @@ type CtMartCostDaily struct {
 	RunID            string
 	PricingCategory  string
 	CommitmentScope  string
+	Provider         string
+	ServiceCategory  string
+	ResourceGroup    string
+	ChargeClass      string
+	SnapshotID       *string
 }
 
 type CtNotificationChannel struct {
@@ -474,6 +526,18 @@ type CtPeriodVersionLine struct {
 	Amount        money.Decimal
 }
 
+type CtReloadRequest struct {
+	TenantID      string
+	RequestID     string
+	SourceID      string
+	BillingPeriod *time.Time
+	Reason        string
+	RequestedBy   *string
+	RequestedAt   time.Time
+	ConsumedBy    *string
+	ConsumedAt    *time.Time
+}
+
 type CtReport struct {
 	TenantID      string
 	ReportID      string
@@ -498,6 +562,17 @@ type CtReportFile struct {
 	Content     []byte
 }
 
+type CtScopeAuthority struct {
+	TenantID         string
+	Provider         string
+	BillingAccountID string
+	SubAccountID     string
+	SourceID         string
+	Reason           string
+	CreatedBy        *string
+	CreatedAt        time.Time
+}
+
 type CtSession struct {
 	TenantID    string
 	TokenHash   []byte
@@ -510,6 +585,47 @@ type CtSession struct {
 	UserAgent   string
 }
 
+type CtSnapshotTotal struct {
+	TenantID      string
+	SnapshotID    string
+	Basis         string
+	Period        time.Time
+	Currency      string
+	BilledCost    money.Decimal
+	EffectiveCost money.Decimal
+	ListCost      money.Decimal
+	LineItems     int64
+}
+
+type CtSourceCoverage struct {
+	TenantID         string
+	SourceID         string
+	BillingPeriod    time.Time
+	Provider         string
+	BillingAccountID string
+	SubAccountID     string
+	Currency         string
+	SnapshotID       string
+	Status           string
+	OwnerSourceID    *string
+	BilledCost       money.Decimal
+	EffectiveCost    money.Decimal
+	LineItems        int64
+	UpdatedAt        time.Time
+}
+
+type CtSourceHealth struct {
+	TenantID            string
+	SourceID            string
+	Status              string
+	ReasonCode          string
+	Message             string
+	RunID               *string
+	LastAttemptAt       time.Time
+	LastSuccessAt       *time.Time
+	ConsecutiveFailures int32
+}
+
 type CtSourcePartition struct {
 	TenantID      string
 	SourceID      string
@@ -518,6 +634,44 @@ type CtSourcePartition struct {
 	RowCount      int64
 	RunID         string
 	ProcessedAt   time.Time
+	SnapshotID    *string
+}
+
+type CtSourceReconciliationStatus struct {
+	TenantID  string
+	SourceID  string
+	Reference string
+	Assurance string
+	Status    string
+	Message   string
+	RunID     *string
+	CheckedAt time.Time
+}
+
+type CtSourceSnapshot struct {
+	TenantID             string
+	SnapshotID           string
+	SourceID             string
+	BillingPeriod        time.Time
+	Provider             string
+	SourceKind           string
+	DeliveryID           string
+	DeliveredAt          *time.Time
+	SchemaVersion        string
+	NormalizationVersion string
+	FileFormat           string
+	Status               string
+	StatusReason         *string
+	SourceRows           *int64
+	RowsRead             *int64
+	FileCount            int32
+	ByteCount            int64
+	Files                json.RawMessage
+	FirstRunID           string
+	RunID                string
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	PublishedAt          *time.Time
 }
 
 // Control plane: tenant registry. Not subject to RLS; the application role can only read it.

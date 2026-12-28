@@ -23,3 +23,8 @@ func (*Engine) Version(context.Context) (string, error) { return "", ErrUnavaila
 func (*Engine) BuildCURPeriod(context.Context, CURInput) (CURResult, error) {
 	return CURResult{}, ErrUnavailable
 }
+
+// BuildPeriod implements the CGO Engine API.
+func (*Engine) BuildPeriod(context.Context, Input) (Result, error) {
+	return Result{}, ErrUnavailable
+}

@@ -50,6 +50,16 @@ func Open(opts Options) (*Engine, error) {
 		"SET allowed_directories = [" + quoteLiteral(dir) + "]",
 		"SET enable_external_access = false",
 		"CREATE OR REPLACE MACRO ct_dec(x) AS coalesce(CAST(CAST(x AS VARCHAR) AS DECIMAL(38,10)), CAST(0 AS DECIMAL(38,10)))",
+		// ISO 8601 text with or without seconds (Azure FOCUS 1.0 and 1.0r2), or a typed timestamp, as UTC.
+		"CREATE OR REPLACE MACRO ct_ts(x) AS CAST(CAST(regexp_replace(CAST(x AS VARCHAR), " +
+			"'^([0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2})(Z|[+-][0-9]{2}:?[0-9]{2})?$', '\\1:00\\2') AS TIMESTAMPTZ) AS TIMESTAMP)",
+		"CREATE OR REPLACE MACRO ct_try_ts(x) AS TRY_CAST(TRY_CAST(regexp_replace(CAST(x AS VARCHAR), " +
+			"'^([0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2})(Z|[+-][0-9]{2}:?[0-9]{2})?$', '\\1:00\\2') AS TIMESTAMPTZ) AS TIMESTAMP)",
+		// A JSON object of tags (with or without braces) as a map; NULL, '' and {} are no tags.
+		"CREATE OR REPLACE MACRO ct_tags(x) AS CASE WHEN x IS NULL OR trim(CAST(x AS VARCHAR)) IN ('', '{}', 'null') " +
+			"THEN CAST(MAP {} AS MAP(VARCHAR, VARCHAR)) " +
+			"WHEN left(trim(CAST(x AS VARCHAR)), 1) = '{' THEN CAST(CAST(CAST(x AS VARCHAR) AS JSON) AS MAP(VARCHAR, VARCHAR)) " +
+			"ELSE CAST(CAST('{' || CAST(x AS VARCHAR) || '}' AS JSON) AS MAP(VARCHAR, VARCHAR)) END",
 		"SET lock_configuration = true",
 	}
 	connector, err := duckdb.NewConnector("", func(ex driver.ExecerContext) error {
@@ -156,7 +166,9 @@ WHERE bill_billing_period_start_date IS NULL
 		FocusPath: filepath.Join(in.OutDir, "focus_cost.parquet"),
 		MartPath:  filepath.Join(in.OutDir, "mart_cost_daily.parquet"),
 	}
-	focusSQL, err := render("cur_focus.sql", nil)
+	focusSQL, err := render("cur_focus.sql", map[string]string{
+		"aws_service_category": categoryCase("coalesce(product_servicecode, line_item_product_code)", awsServiceCategory),
+	})
 	if err != nil {
 		return CURResult{}, err
 	}

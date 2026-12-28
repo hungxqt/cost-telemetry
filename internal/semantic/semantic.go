@@ -32,21 +32,25 @@ type Dimension struct {
 }
 
 var metrics = []Metric{
-	{Name: "billed_cost", Description: "Billed cost: what the invoice shows (CUR unblended cost)", column: "billed_cost"},
-	{Name: "effective_cost", Description: "Effective cost: amortized cost after Savings Plans and Reserved Instances", column: "effective_cost"},
-	{Name: "list_cost", Description: "List cost: public On-Demand price of the usage", column: "list_cost"},
+	{Name: "billed_cost", Description: "Billed cost (FOCUS BilledCost): what the invoice shows, including credits and tax", column: "billed_cost"},
+	{Name: "effective_cost", Description: "Effective cost (FOCUS EffectiveCost): amortized cost after commitment discounts", column: "effective_cost"},
+	{Name: "list_cost", Description: "List cost (FOCUS ListCost): public list price of the usage", column: "list_cost"},
 }
 
 var dimensions = []Dimension{
-	{Name: "account", Description: "Usage account ID", column: "sub_account_id"},
-	{Name: "account_name", Description: "Usage account name", column: "sub_account_name"},
-	{Name: "billing_account", Description: "Payer account ID", column: "billing_account_id"},
+	{Name: "provider", Description: "Cloud that billed the cost: aws, azure or gcp", column: "provider"},
+	{Name: "account", Description: "Sub account ID: AWS usage account, Azure subscription or GCP project", column: "sub_account_id"},
+	{Name: "account_name", Description: "Sub account name", column: "sub_account_name"},
+	{Name: "billing_account", Description: "Billing account ID: AWS payer, Azure billing account or profile, GCP billing account", column: "billing_account_id"},
 	{Name: "service", Description: "Service name", column: "service_name"},
-	{Name: "service_code", Description: "Service code", column: "service_code"},
-	{Name: "region", Description: "Region code", column: "region_id"},
-	{Name: "charge_category", Description: "FOCUS charge category: Usage, Purchase, Tax, Credit", column: "charge_category"},
-	{Name: "usage_type", Description: "AWS usage type", column: "usage_type"},
-	{Name: "pricing_category", Description: "FOCUS pricing category of usage: Standard (on-demand), Committed (Savings Plan or reservation), Dynamic (Spot)", column: "pricing_category"},
+	{Name: "service_category", Description: "FOCUS service category such as Compute or Storage; empty when unclassified", column: "service_category"},
+	{Name: "service_code", Description: "Provider service code", column: "service_code"},
+	{Name: "region", Description: "Region code of the provider", column: "region_id"},
+	{Name: "resource_group", Description: "Azure resource group; empty for other providers", column: "resource_group"},
+	{Name: "charge_category", Description: "FOCUS charge category: Usage, Purchase, Tax, Credit, Adjustment", column: "charge_category"},
+	{Name: "charge_class", Description: "FOCUS charge class: Correction for corrections of earlier periods, empty otherwise", column: "charge_class"},
+	{Name: "usage_type", Description: "AWS usage type; empty for other providers", column: "usage_type"},
+	{Name: "pricing_category", Description: "FOCUS pricing category of usage: Standard (on-demand), Committed (commitment discount), Dynamic (Spot, preemptible), Other", column: "pricing_category"},
 	{Name: "commitment_scope", Description: "Usage that commitments can cover: compute or database", column: "commitment_scope"},
 	{Name: "source", Description: "Cost data source", column: "source_id"},
 }

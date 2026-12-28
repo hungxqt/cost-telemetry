@@ -134,20 +134,27 @@ func (q *Queries) CompleteJob(ctx context.Context, arg CompleteJobParams) (int64
 
 const createDataSource = `-- name: CreateDataSource :one
 
-INSERT INTO ct.data_sources (source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region)
-VALUES ($1, $2, $3, $4,
-        $5, $6, $7)
-RETURNING tenant_id, source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region, enabled, created_at, updated_at, telemetry_role_name
+INSERT INTO ct.data_sources (source_id, kind, provider, display_name, export_uri, role_arn, external_id, bucket_region,
+                             federation_audience, location_key, scope_type, scope_id)
+VALUES ($1, $2, $3, $4, $5,
+        $6, $7, $8, $9,
+        $10, $11, $12)
+RETURNING tenant_id, source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region, enabled, created_at, updated_at, telemetry_role_name, provider, federation_audience, location_key, scope_type, scope_id
 `
 
 type CreateDataSourceParams struct {
-	SourceID     string
-	Kind         string
-	DisplayName  string
-	ExportUri    string
-	RoleArn      *string
-	ExternalID   string
-	BucketRegion *string
+	SourceID           string
+	Kind               string
+	Provider           string
+	DisplayName        string
+	ExportUri          string
+	RoleArn            *string
+	ExternalID         *string
+	BucketRegion       *string
+	FederationAudience *string
+	LocationKey        *string
+	ScopeType          string
+	ScopeID            string
 }
 
 // Data sources -------------------------------------------------------------
@@ -155,11 +162,16 @@ func (q *Queries) CreateDataSource(ctx context.Context, arg CreateDataSourcePara
 	row := q.db.QueryRow(ctx, createDataSource,
 		arg.SourceID,
 		arg.Kind,
+		arg.Provider,
 		arg.DisplayName,
 		arg.ExportUri,
 		arg.RoleArn,
 		arg.ExternalID,
 		arg.BucketRegion,
+		arg.FederationAudience,
+		arg.LocationKey,
+		arg.ScopeType,
+		arg.ScopeID,
 	)
 	var i CtDataSource
 	err := row.Scan(
@@ -175,6 +187,11 @@ func (q *Queries) CreateDataSource(ctx context.Context, arg CreateDataSourcePara
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TelemetryRoleName,
+		&i.Provider,
+		&i.FederationAudience,
+		&i.LocationKey,
+		&i.ScopeType,
+		&i.ScopeID,
 	)
 	return i, err
 }
@@ -317,7 +334,7 @@ func (q *Queries) FindPendingJob(ctx context.Context, arg FindPendingJobParams) 
 
 const finishIngestRun = `-- name: FinishIngestRun :exec
 UPDATE ct.ingest_runs
-SET status = $1, error = $2, step = CASE WHEN $1 = 'succeeded' THEN 'done' ELSE step END,
+SET status = $1, error = $2, step = CASE WHEN $1 IN ('succeeded', 'partial') THEN 'done' ELSE step END,
     updated_at = now(), finished_at = now()
 WHERE run_id = $3
 `
@@ -334,7 +351,7 @@ func (q *Queries) FinishIngestRun(ctx context.Context, arg FinishIngestRunParams
 }
 
 const getDataSource = `-- name: GetDataSource :one
-SELECT tenant_id, source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region, enabled, created_at, updated_at, telemetry_role_name FROM ct.data_sources WHERE source_id = $1
+SELECT tenant_id, source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region, enabled, created_at, updated_at, telemetry_role_name, provider, federation_audience, location_key, scope_type, scope_id FROM ct.data_sources WHERE source_id = $1
 `
 
 func (q *Queries) GetDataSource(ctx context.Context, sourceID string) (CtDataSource, error) {
@@ -353,6 +370,11 @@ func (q *Queries) GetDataSource(ctx context.Context, sourceID string) (CtDataSou
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.TelemetryRoleName,
+		&i.Provider,
+		&i.FederationAudience,
+		&i.LocationKey,
+		&i.ScopeType,
+		&i.ScopeID,
 	)
 	return i, err
 }
@@ -444,7 +466,7 @@ func (q *Queries) LatestSucceededIngestRun(ctx context.Context) (CtIngestRun, er
 }
 
 const listDataSources = `-- name: ListDataSources :many
-SELECT tenant_id, source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region, enabled, created_at, updated_at, telemetry_role_name FROM ct.data_sources ORDER BY source_id
+SELECT tenant_id, source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region, enabled, created_at, updated_at, telemetry_role_name, provider, federation_audience, location_key, scope_type, scope_id FROM ct.data_sources ORDER BY source_id
 `
 
 func (q *Queries) ListDataSources(ctx context.Context) ([]CtDataSource, error) {
@@ -469,6 +491,11 @@ func (q *Queries) ListDataSources(ctx context.Context) ([]CtDataSource, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.TelemetryRoleName,
+			&i.Provider,
+			&i.FederationAudience,
+			&i.LocationKey,
+			&i.ScopeType,
+			&i.ScopeID,
 		); err != nil {
 			return nil, err
 		}
@@ -481,7 +508,7 @@ func (q *Queries) ListDataSources(ctx context.Context) ([]CtDataSource, error) {
 }
 
 const listEnabledDataSources = `-- name: ListEnabledDataSources :many
-SELECT tenant_id, source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region, enabled, created_at, updated_at, telemetry_role_name FROM ct.data_sources WHERE enabled ORDER BY source_id
+SELECT tenant_id, source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region, enabled, created_at, updated_at, telemetry_role_name, provider, federation_audience, location_key, scope_type, scope_id FROM ct.data_sources WHERE enabled ORDER BY source_id
 `
 
 func (q *Queries) ListEnabledDataSources(ctx context.Context) ([]CtDataSource, error) {
@@ -506,6 +533,11 @@ func (q *Queries) ListEnabledDataSources(ctx context.Context) ([]CtDataSource, e
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.TelemetryRoleName,
+			&i.Provider,
+			&i.FederationAudience,
+			&i.LocationKey,
+			&i.ScopeType,
+			&i.ScopeID,
 		); err != nil {
 			return nil, err
 		}
@@ -553,7 +585,7 @@ func (q *Queries) ListIngestRuns(ctx context.Context, maxRows int32) ([]CtIngest
 }
 
 const listReconciliation = `-- name: ListReconciliation :many
-SELECT tenant_id, source_id, billing_period, currency, reference, reference_amount, mart_amount, difference, difference_ratio, within_tolerance, run_id, checked_at FROM ct.cost_reconciliation
+SELECT tenant_id, source_id, billing_period, currency, reference, reference_amount, mart_amount, difference, difference_ratio, within_tolerance, run_id, checked_at, assurance, period_basis, cost_basis, tolerance_ratio, tolerance_amount FROM ct.cost_reconciliation
 WHERE billing_period >= $1
 ORDER BY billing_period DESC, source_id, currency
 `
@@ -580,6 +612,11 @@ func (q *Queries) ListReconciliation(ctx context.Context, fromPeriod time.Time) 
 			&i.WithinTolerance,
 			&i.RunID,
 			&i.CheckedAt,
+			&i.Assurance,
+			&i.PeriodBasis,
+			&i.CostBasis,
+			&i.ToleranceRatio,
+			&i.ToleranceAmount,
 		); err != nil {
 			return nil, err
 		}
@@ -592,7 +629,7 @@ func (q *Queries) ListReconciliation(ctx context.Context, fromPeriod time.Time) 
 }
 
 const listSourcePartitions = `-- name: ListSourcePartitions :many
-SELECT tenant_id, source_id, billing_period, execution_id, row_count, run_id, processed_at FROM ct.source_partitions WHERE source_id = $1 ORDER BY billing_period
+SELECT tenant_id, source_id, billing_period, execution_id, row_count, run_id, processed_at, snapshot_id FROM ct.source_partitions WHERE source_id = $1 ORDER BY billing_period
 `
 
 func (q *Queries) ListSourcePartitions(ctx context.Context, sourceID string) ([]CtSourcePartition, error) {
@@ -612,6 +649,7 @@ func (q *Queries) ListSourcePartitions(ctx context.Context, sourceID string) ([]
 			&i.RowCount,
 			&i.RunID,
 			&i.ProcessedAt,
+			&i.SnapshotID,
 		); err != nil {
 			return nil, err
 		}
@@ -702,10 +740,12 @@ func (q *Queries) UpdateIngestRunStep(ctx context.Context, arg UpdateIngestRunSt
 const upsertReconciliation = `-- name: UpsertReconciliation :exec
 
 INSERT INTO ct.cost_reconciliation (source_id, billing_period, currency, reference, reference_amount,
-                                    mart_amount, difference, difference_ratio, within_tolerance, run_id)
+                                    mart_amount, difference, difference_ratio, within_tolerance, run_id,
+                                    assurance, period_basis, cost_basis, tolerance_ratio, tolerance_amount)
 VALUES ($1, $2, $3, $4,
         $5, $6, $7, $8,
-        $9, $10)
+        $9, $10, $11, $12,
+        $13, $14, $15)
 ON CONFLICT (tenant_id, source_id, billing_period, currency, reference) DO UPDATE
 SET reference_amount = EXCLUDED.reference_amount,
     mart_amount      = EXCLUDED.mart_amount,
@@ -713,6 +753,11 @@ SET reference_amount = EXCLUDED.reference_amount,
     difference_ratio = EXCLUDED.difference_ratio,
     within_tolerance = EXCLUDED.within_tolerance,
     run_id           = EXCLUDED.run_id,
+    assurance        = EXCLUDED.assurance,
+    period_basis     = EXCLUDED.period_basis,
+    cost_basis       = EXCLUDED.cost_basis,
+    tolerance_ratio  = EXCLUDED.tolerance_ratio,
+    tolerance_amount = EXCLUDED.tolerance_amount,
     checked_at       = now()
 `
 
@@ -727,6 +772,11 @@ type UpsertReconciliationParams struct {
 	DifferenceRatio *money.Decimal
 	WithinTolerance bool
 	RunID           string
+	Assurance       string
+	PeriodBasis     string
+	CostBasis       string
+	ToleranceRatio  *money.Decimal
+	ToleranceAmount *money.Decimal
 }
 
 // Reconciliation -----------------------------------------------------------
@@ -742,17 +792,24 @@ func (q *Queries) UpsertReconciliation(ctx context.Context, arg UpsertReconcilia
 		arg.DifferenceRatio,
 		arg.WithinTolerance,
 		arg.RunID,
+		arg.Assurance,
+		arg.PeriodBasis,
+		arg.CostBasis,
+		arg.ToleranceRatio,
+		arg.ToleranceAmount,
 	)
 	return err
 }
 
 const upsertSourcePartition = `-- name: UpsertSourcePartition :exec
-INSERT INTO ct.source_partitions (source_id, billing_period, execution_id, row_count, run_id)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO ct.source_partitions (source_id, billing_period, execution_id, row_count, run_id, snapshot_id)
+VALUES ($1, $2, $3, $4, $5,
+        $6)
 ON CONFLICT (tenant_id, source_id, billing_period) DO UPDATE
 SET execution_id = EXCLUDED.execution_id,
     row_count    = EXCLUDED.row_count,
     run_id       = EXCLUDED.run_id,
+    snapshot_id  = EXCLUDED.snapshot_id,
     processed_at = now()
 `
 
@@ -762,6 +819,7 @@ type UpsertSourcePartitionParams struct {
 	ExecutionID   string
 	RowCount      int64
 	RunID         string
+	SnapshotID    *string
 }
 
 func (q *Queries) UpsertSourcePartition(ctx context.Context, arg UpsertSourcePartitionParams) error {
@@ -771,6 +829,7 @@ func (q *Queries) UpsertSourcePartition(ctx context.Context, arg UpsertSourcePar
 		arg.ExecutionID,
 		arg.RowCount,
 		arg.RunID,
+		arg.SnapshotID,
 	)
 	return err
 }

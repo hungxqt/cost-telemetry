@@ -46,7 +46,7 @@ const DeliverKind = "notify.deliver"
 // EventTypes lists the event types a channel can subscribe to.
 var EventTypes = []string{
 	events.AnomalyDetected, events.BudgetThresholdCrossed, events.BudgetVersionApproved,
-	events.ApprovalRequested, events.ApprovalDecided, events.IngestRunFailed,
+	events.ApprovalRequested, events.ApprovalDecided, events.IngestRunFailed, events.SourceUnhealthy,
 	events.FindingsRefreshed, events.OwnerRequested, events.ActionApproved,
 	events.PeriodLocked, events.PeriodRestated, events.ReportReady,
 	events.TicketAssigned, events.TicketSLABreached, events.SavingsCheck,

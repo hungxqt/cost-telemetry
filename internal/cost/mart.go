@@ -4,24 +4,13 @@
 package cost
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"regexp"
-	"strings"
-	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/parquet-go/parquet-go"
-
-	"github.com/hungxqt/cost-telemetry/internal/db"
-	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
-	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
 
 // MartRow is one row of a gold mart_cost_daily file. DuckDB writes every
@@ -44,6 +33,10 @@ type MartRow struct {
 	EffectiveCost    *string `parquet:"effective_cost,optional"`
 	ListCost         *string `parquet:"list_cost,optional"`
 	LineItems        *int64  `parquet:"line_items,optional"`
+	Provider         *string `parquet:"provider,optional"`
+	ServiceCategory  *string `parquet:"service_category,optional"`
+	ResourceGroup    *string `parquet:"resource_group,optional"`
+	ChargeClass      *string `parquet:"charge_class,optional"`
 }
 
 // ReadMartFile calls fn for every row of a gold mart file.
@@ -70,121 +63,6 @@ func ReadMartFile(path string, fn func(MartRow) error) error {
 			return fmt.Errorf("cost: read %s: %w", path, err)
 		}
 	}
-}
-
-// LoadInput identifies the mart file of one billing period of one source.
-type LoadInput struct {
-	SourceID      string
-	BillingPeriod time.Time // first day of the month, UTC
-	RunID         string
-	MartPath      string
-	ExecutionID   string // source delivery, recorded as the watermark
-	SourceRows    int64
-}
-
-var martColumns = []string{
-	"source_id", "billing_period", "usage_date", "billing_account_id", "sub_account_id", "sub_account_name",
-	"service_code", "service_name", "region_id", "charge_category", "usage_type", "pricing_category",
-	"commitment_scope", "allocation_tags", "currency", "billed_cost", "effective_cost", "list_cost", "line_items", "run_id",
-}
-
-var currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
-
-// LoadPeriod replaces the mart rows of one billing period of one source with
-// the rows of in.MartPath and records the source watermark, in a single
-// transaction. Readers see either the old or the new period, never a mix.
-func LoadPeriod(ctx context.Context, pool *pgxpool.Pool, tenant tenancy.ID, in LoadInput) (int64, error) {
-	if in.BillingPeriod.Day() != 1 {
-		return 0, fmt.Errorf("cost: billing period %v is not the first day of a month", in.BillingPeriod)
-	}
-	var loaded int64
-	err := db.InTenantTx(ctx, pool, tenant, func(tx pgx.Tx) error {
-		// COPY FROM is not allowed on tables with row level security, so the
-		// rows go to a temporary table first and then through RLS with INSERT.
-		// INCLUDING DEFAULTS fills tenant_id from the transaction's tenant.
-		if _, err := tx.Exec(ctx, `CREATE TEMP TABLE mart_load (LIKE ct.mart_cost_daily INCLUDING DEFAULTS) ON COMMIT DROP`); err != nil {
-			return fmt.Errorf("create load table: %w", err)
-		}
-		rows, err := martRows(in)
-		if err != nil {
-			return err
-		}
-		n, err := tx.CopyFrom(ctx, pgx.Identifier{"mart_load"}, martColumns, pgx.CopyFromRows(rows))
-		if err != nil {
-			return fmt.Errorf("copy mart rows: %w", err)
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM ct.mart_cost_daily WHERE source_id = $1 AND billing_period = $2`,
-			in.SourceID, in.BillingPeriod); err != nil {
-			return fmt.Errorf("delete previous rows: %w", err)
-		}
-		cols := strings.Join(martColumns, ", ")
-		if _, err := tx.Exec(ctx, `INSERT INTO ct.mart_cost_daily (`+cols+`) SELECT `+cols+` FROM mart_load`); err != nil {
-			return fmt.Errorf("insert mart rows: %w", err)
-		}
-		loaded = n
-		return dbgen.New(tx).UpsertSourcePartition(ctx, dbgen.UpsertSourcePartitionParams{
-			SourceID: in.SourceID, BillingPeriod: in.BillingPeriod, ExecutionID: in.ExecutionID,
-			RowCount: in.SourceRows, RunID: in.RunID,
-		})
-	})
-	return loaded, err
-}
-
-// martRows reads and validates the mart file. A period of a cell is at most
-// a few hundred thousand rows, so it is held in memory for one COPY.
-func martRows(in LoadInput) ([][]any, error) {
-	var rows [][]any
-	err := ReadMartFile(in.MartPath, func(r MartRow) error {
-		row, err := toCopyRow(in, r)
-		if err != nil {
-			return fmt.Errorf("cost: mart row %d: %w", len(rows)+1, err)
-		}
-		rows = append(rows, row)
-		return nil
-	})
-	return rows, err
-}
-
-func toCopyRow(in LoadInput, r MartRow) ([]any, error) {
-	str := func(p *string) string {
-		if p == nil {
-			return ""
-		}
-		return *p
-	}
-	if r.UsageDate == nil {
-		return nil, errors.New("usage_date is null")
-	}
-	day, err := time.Parse("2006-01-02", *r.UsageDate)
-	if err != nil {
-		return nil, fmt.Errorf("usage_date %q: %w", *r.UsageDate, err)
-	}
-	currency := str(r.Currency)
-	if !currencyPattern.MatchString(currency) {
-		return nil, fmt.Errorf("invalid currency %q", currency)
-	}
-	if r.LineItems == nil || *r.LineItems <= 0 {
-		return nil, errors.New("line_items must be positive")
-	}
-	tags, err := NormalizeTags(str(r.AllocationTags))
-	if err != nil {
-		return nil, err
-	}
-	var amounts [3]pgtype.Numeric
-	for i, s := range []*string{r.BilledCost, r.EffectiveCost, r.ListCost} {
-		if s == nil {
-			return nil, errors.New("an amount is null")
-		}
-		if err := amounts[i].Scan(*s); err != nil {
-			return nil, fmt.Errorf("amount %q: %w", *s, err)
-		}
-	}
-	return []any{
-		in.SourceID, in.BillingPeriod, day, str(r.BillingAccountID), str(r.SubAccountID), str(r.SubAccountName),
-		str(r.ServiceCode), str(r.ServiceName), str(r.RegionID), str(r.ChargeCategory), str(r.UsageType),
-		str(r.PricingCategory), str(r.CommitmentScope), tags,
-		currency, amounts[0], amounts[1], amounts[2], *r.LineItems, in.RunID,
-	}, nil
 }
 
 // NormalizeTags drops null and empty values from a JSON object of tags and

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
@@ -83,3 +84,9 @@ func InTenantTx(ctx context.Context, pool *pgxpool.Pool, tenantID tenancy.ID, fn
 
 // IsNotFound reports whether err means a query returned no rows.
 func IsNotFound(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
+
+// IsUniqueViolation reports whether err is a unique constraint violation.
+func IsUniqueViolation(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "23505"
+}

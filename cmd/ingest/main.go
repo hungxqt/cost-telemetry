@@ -16,9 +16,15 @@
 //	ingest run    -tenant T                      all steps in this process
 //	ingest work                                  run ingest.start jobs (local)
 //	ingest source add  -tenant T -id ID -name N -export URI [-role-arn ARN] [-region R] [-tag-keys a,b]
-//	ingest source list -tenant T
+//	ingest source add  -tenant T -id ID -kind azure_focus -config azure.json
+//	ingest source add  -tenant T -id ID -kind gcp_focus -config gcp.json
+//	ingest source list|health -tenant T
 //	ingest source telemetry -tenant T -id ID -role-name NAME   (empty NAME removes it)
+//	ingest source reload -tenant T -id ID [-period YYYY-MM] -reason TEXT
+//	ingest source authority -tenant T -provider P -billing-account A [-sub-account S] -id ID -reason TEXT
+//	ingest check-source -tenant T -id ID [-run-id R]   connection test (also a Step Functions mode)
 //	ingest sample -out DIR -uri URI [-months 13] [-accounts 5] [-resources 40]
+//	ingest seed-sources -tenant T -dir DIR              synthetic AWS, Azure and GCP sources (local)
 package main
 
 import (
@@ -31,7 +37,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
@@ -49,6 +54,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/pipeline"
 	"github.com/hungxqt/cost-telemetry/internal/platform/app"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
+	"github.com/hungxqt/cost-telemetry/internal/sources"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 	"github.com/hungxqt/cost-telemetry/internal/transform"
 )
@@ -61,8 +67,10 @@ development and operations:
   check                    validate configuration, database, lake and DuckDB
   run -tenant T            run every step in this process
   work                     run ingest.start jobs from the queue (local)
-  source add|list          manage cost data sources of a tenant
+  source add|list|health|telemetry|reload|authority   manage cost data sources of a tenant
+  check-source -tenant T -id ID                        test the connection of a source
   sample                   write a synthetic Data Export (no customer data)
+  seed-sources -tenant T -dir DIR                      synthetic AWS, Azure and GCP sources (local only)
 `
 
 func main() {
@@ -82,7 +90,7 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 		return sample(rest, out)
 	}
 	switch cmd {
-	case "check", "run", "work", "source", "collect", "transform", "mart", "reconcile", "analyze", "fail":
+	case "check", "run", "work", "source", "seed-sources", "check-source", "collect", "transform", "mart", "reconcile", "analyze", "fail":
 	default:
 		_, _ = fmt.Fprint(errOut, usage)
 		return fmt.Errorf("unknown command %q", cmd)
@@ -108,12 +116,19 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 	if cmd == "source" {
 		return source(ctx, rt, pool, rest, out)
 	}
+	if cmd == "seed-sources" {
+		return seedSources(ctx, rt, pool, rest, out)
+	}
 
 	cfg, err := config.LoadIngest(lookup, rt.Base.Environment)
 	if err != nil {
 		return fmt.Errorf("load ingest configuration: %w", err)
 	}
-	p, closeFn, err := newPipeline(ctx, rt, pool, cfg)
+	fcfg, err := config.LoadFederation(lookup, rt.Base.Environment)
+	if err != nil {
+		return fmt.Errorf("load federation configuration: %w", err)
+	}
+	p, closeFn, err := newPipeline(ctx, rt, pool, cfg, fcfg)
 	if err != nil {
 		return err
 	}
@@ -124,6 +139,8 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 		return check(ctx, rt, p)
 	case "work":
 		return work(ctx, rt, pool, p)
+	case "check-source":
+		return checkSource(ctx, p, rest, out, errOut)
 	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(errOut)
@@ -176,7 +193,7 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 	return nil
 }
 
-func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg config.Ingest) (*pipeline.Pipeline, func(), error) {
+func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg config.Ingest, fcfg config.Federation) (*pipeline.Pipeline, func(), error) {
 	workDir := cfg.WorkDir
 	if workDir == "" {
 		workDir = filepath.Join(os.TempDir(), "ct-ingest")
@@ -205,12 +222,13 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 		return nil, nil, err
 	}
 
-	sources := pipeline.AWSSources{
-		Config: awsCfg, AllowFileSources: cfg.AllowFileSources, CostExplorerRegion: cfg.CostExplorerRegion,
+	adapters, awsAdapter, err := newAdapters(ctx, rt, awsCfg, cfg, fcfg)
+	if err != nil {
+		return nil, nil, err
 	}
 	detector := &anomaly.Detector{Pool: pool, Logger: rt.Logger,
 		CAD: func(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource) (anomaly.CADAPI, error) {
-			c, err := sources.CostExplorer(ctx, tenant, src)
+			c, err := awsAdapter.CostExplorer(ctx, tenant, src)
 			if c == nil || err != nil {
 				return nil, err
 			}
@@ -218,14 +236,14 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 		}}
 	optimizer := &optimize.Collector{Pool: pool, Logger: rt.Logger,
 		COH: func(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource) (optimize.COHAPI, error) {
-			c, err := sources.CostOptimizationHub(ctx, tenant, src)
+			c, err := awsAdapter.CostOptimizationHub(ctx, tenant, src)
 			if c == nil || err != nil {
 				return nil, err
 			}
 			return c, nil
 		},
 		CloudWatch: func(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource, account, region string) (optimize.CloudWatchAPI, error) {
-			c, err := sources.CloudWatch(ctx, tenant, src, account, region)
+			c, err := awsAdapter.CloudWatch(ctx, tenant, src, account, region)
 			if c == nil || err != nil {
 				return nil, err
 			}
@@ -233,7 +251,7 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 		}}
 	p := &pipeline.Pipeline{
 		Pool: pool, Lake: lakeStore, WorkDir: filepath.Join(workDir, "runs"), Logger: rt.Logger,
-		LookbackMonths: cfg.LookbackMonths, Sources: sources,
+		LookbackMonths: cfg.LookbackMonths, Adapters: adapters,
 		Analyzers: []pipeline.Analyzer{detector, &budget.Evaluator{Pool: pool, Logger: rt.Logger}, optimizer},
 	}
 	closeFn := func() {}
@@ -275,104 +293,12 @@ func work(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, p *pipeline.
 	r := &jobs.Runner{
 		Pool: pool, Logger: rt.Logger, Owner: "ingest-" + host, Concurrency: 1,
 		JobTimeout: 2 * time.Hour, LeaseDuration: 2 * time.Minute, PollInterval: 3 * time.Second,
-		Handlers: map[string]jobs.Handler{pipeline.JobKind: pipeline.JobHandler(pipeline.LocalStarter{Pipeline: p})},
+		Handlers: map[string]jobs.Handler{
+			pipeline.JobKind:     pipeline.JobHandler(pipeline.LocalStarter{Pipeline: p}),
+			sources.CheckJobKind: pipeline.CheckJobHandler(pipeline.LocalStarter{Pipeline: p}),
+		},
 	}
 	return r.Run(ctx)
-}
-
-func source(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, args []string, out io.Writer) error {
-	if len(args) == 0 || (args[0] != "add" && args[0] != "list" && args[0] != "telemetry") {
-		return errors.New("usage: ingest source add|list|telemetry -tenant <tenant> [flags]")
-	}
-	fs := flag.NewFlagSet("source "+args[0], flag.ContinueOnError)
-	tenantFlag := fs.String("tenant", "", "tenant ID")
-	id := fs.String("id", "", "source ID, for example payer-main")
-	name := fs.String("name", "", "display name")
-	export := fs.String("export", "", "Data Export URI: s3://<bucket>/<prefix>/<export-name>")
-	roleARN := fs.String("role-arn", "", "read-only role in the customer account")
-	region := fs.String("region", "", "Region of the export bucket")
-	tagKeys := fs.String("tag-keys", "", "comma-separated resource tag keys for the mart, for example user_project,user_team")
-	telemetryRole := fs.String("role-name", "", "telemetry: name of the read-only CloudWatch role in every workload account (StackSet)")
-	if err := fs.Parse(args[1:]); err != nil {
-		return err
-	}
-	tenant, err := tenancy.ParseID(*tenantFlag)
-	if err != nil {
-		return err
-	}
-	if args[0] == "telemetry" {
-		var name *string
-		if *telemetryRole != "" {
-			name = telemetryRole
-		}
-		return db.InTenant(ctx, pool, tenant, func(q *dbgen.Queries) error {
-			n, err := q.SetDataSourceTelemetryRole(ctx, dbgen.SetDataSourceTelemetryRoleParams{SourceID: *id, TelemetryRoleName: name})
-			if err != nil {
-				return err
-			}
-			if n == 0 {
-				return fmt.Errorf("source %s not found", *id)
-			}
-			_, err = fmt.Fprintf(out, "telemetry role of source %s set to %q\n", *id, *telemetryRole)
-			return err
-		})
-	}
-	if args[0] == "list" {
-		return db.InTenant(ctx, pool, tenant, func(q *dbgen.Queries) error {
-			rows, err := q.ListDataSources(ctx)
-			if err != nil {
-				return err
-			}
-			enc := json.NewEncoder(out)
-			enc.SetIndent("", "  ")
-			return enc.Encode(rows)
-		})
-	}
-	if *name == "" {
-		*name = *id
-	}
-	var role, bucketRegion *string
-	if *roleARN != "" {
-		role = roleARN
-	}
-	if *region != "" {
-		bucketRegion = region
-	}
-	if strings.HasPrefix(*export, "file://") && rt.Base.Environment != config.EnvLocal {
-		return errors.New("file:// sources are only allowed when CT_ENVIRONMENT=local")
-	}
-	var keys []string
-	for _, k := range strings.Split(*tagKeys, ",") {
-		if k = strings.TrimSpace(k); k != "" {
-			if !transform.TagKeyPattern.MatchString(k) {
-				return fmt.Errorf("invalid tag key %q", k)
-			}
-			keys = append(keys, k)
-		}
-	}
-	externalID := pipeline.NewExternalID()
-	err = db.InTenant(ctx, pool, tenant, func(q *dbgen.Queries) error {
-		if _, err := q.CreateDataSource(ctx, dbgen.CreateDataSourceParams{
-			SourceID: *id, Kind: "aws_cur2", DisplayName: *name, ExportUri: *export,
-			RoleArn: role, ExternalID: externalID, BucketRegion: bucketRegion,
-		}); err != nil {
-			return fmt.Errorf("create source: %w", err)
-		}
-		if len(keys) == 0 {
-			return nil
-		}
-		raw, err := json.Marshal(keys)
-		if err != nil {
-			return err
-		}
-		_, err = q.UpsertTenantSetting(ctx, dbgen.UpsertTenantSettingParams{Key: pipeline.TagKeysSetting, Value: raw})
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(out, "source %s created for tenant %s\nExternalId for the customer role template: %s\n", *id, tenant, externalID)
-	return err
 }
 
 func sample(args []string, out io.Writer) error {

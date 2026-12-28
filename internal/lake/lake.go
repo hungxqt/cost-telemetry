@@ -2,7 +2,7 @@
 // published (ADR-0004, docs/architecture.md §8):
 //
 //	tenants/<tenant_id>/
-//	  bronze/<source_id>/cur2/billing_period=YYYY-MM/<execution_id>/<file>
+//	  bronze/<source_id>/<format>/billing_period=YYYY-MM/<delivery_id>/<file>
 //	  gold/runs/<run_id>/<table>/source=<source_id>/billing_period=YYYY-MM/<file>
 //	  gold/runs/<run_id>/manifest.json
 //	  gold/CURRENT
@@ -58,6 +58,10 @@ type File struct {
 	SHA256            string `json:"sha256"`
 	SourceExecutionID string `json:"source_execution_id"`
 	RunID             string `json:"run_id"` // run that wrote the file
+	// SnapshotID and NormalizationVersion trace the file to the source
+	// snapshot and the SQL that produced it; empty for files written before.
+	SnapshotID           string `json:"snapshot_id,omitempty"`
+	NormalizationVersion string `json:"normalization_version,omitempty"`
 }
 
 func (f File) partition() string { return f.Table + "|" + f.SourceID + "|" + f.BillingPeriod }
@@ -134,9 +138,15 @@ func Segment(s string) string {
 	return "h-" + hex.EncodeToString(sum[:12])
 }
 
-// BronzeKey is the key of a copied source file.
+// BronzeKey is the key of a copied CUR 2.0 file.
 func BronzeKey(sourceID, period, executionID, name string) string {
-	return blob.Join("bronze", Segment(sourceID), "cur2", "billing_period="+period, Segment(executionID), Segment(name))
+	return BronzeKeyOf(sourceID, "cur2", period, executionID, name)
+}
+
+// BronzeKeyOf is the key of a copied source file of a given format, for
+// example "cur2", "azure-focus" or "gcp-focus".
+func BronzeKeyOf(sourceID, format, period, deliveryID, name string) string {
+	return blob.Join("bronze", Segment(sourceID), Segment(format), "billing_period="+period, Segment(deliveryID), Segment(name))
 }
 
 // GoldKey is the key of a gold file written by runID.

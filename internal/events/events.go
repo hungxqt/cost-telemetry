@@ -33,6 +33,7 @@ const (
 	ApprovalRequested      = "approval.requested"
 	ApprovalDecided        = "approval.decided"
 	IngestRunFailed        = "ingest.run_failed"
+	SourceUnhealthy        = "ingest.source_unhealthy"
 	NotificationTest       = "notification.test"
 	FindingsRefreshed      = "optimization.findings_refreshed"
 	OwnerRequested         = "optimization.owner_requested"

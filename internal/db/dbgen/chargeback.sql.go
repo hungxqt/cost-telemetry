@@ -735,7 +735,7 @@ func (q *Queries) NextPeriodVersion(ctx context.Context, billingPeriod time.Time
 }
 
 const periodReconciliation = `-- name: PeriodReconciliation :many
-SELECT tenant_id, source_id, billing_period, currency, reference, reference_amount, mart_amount, difference, difference_ratio, within_tolerance, run_id, checked_at FROM ct.cost_reconciliation WHERE billing_period = $1::date ORDER BY source_id, currency
+SELECT tenant_id, source_id, billing_period, currency, reference, reference_amount, mart_amount, difference, difference_ratio, within_tolerance, run_id, checked_at, assurance, period_basis, cost_basis, tolerance_ratio, tolerance_amount FROM ct.cost_reconciliation WHERE billing_period = $1::date ORDER BY source_id, currency
 `
 
 func (q *Queries) PeriodReconciliation(ctx context.Context, billingPeriod time.Time) ([]CtCostReconciliation, error) {
@@ -760,6 +760,11 @@ func (q *Queries) PeriodReconciliation(ctx context.Context, billingPeriod time.T
 			&i.WithinTolerance,
 			&i.RunID,
 			&i.CheckedAt,
+			&i.Assurance,
+			&i.PeriodBasis,
+			&i.CostBasis,
+			&i.ToleranceRatio,
+			&i.ToleranceAmount,
 		); err != nil {
 			return nil, err
 		}

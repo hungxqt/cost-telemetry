@@ -1,9 +1,11 @@
 -- Data sources -------------------------------------------------------------
 
 -- name: CreateDataSource :one
-INSERT INTO ct.data_sources (source_id, kind, display_name, export_uri, role_arn, external_id, bucket_region)
-VALUES (sqlc.arg(source_id), sqlc.arg(kind), sqlc.arg(display_name), sqlc.arg(export_uri),
-        sqlc.narg(role_arn), sqlc.arg(external_id), sqlc.narg(bucket_region))
+INSERT INTO ct.data_sources (source_id, kind, provider, display_name, export_uri, role_arn, external_id, bucket_region,
+                             federation_audience, location_key, scope_type, scope_id)
+VALUES (sqlc.arg(source_id), sqlc.arg(kind), sqlc.arg(provider), sqlc.arg(display_name), sqlc.arg(export_uri),
+        sqlc.narg(role_arn), sqlc.narg(external_id), sqlc.narg(bucket_region), sqlc.narg(federation_audience),
+        sqlc.narg(location_key), sqlc.arg(scope_type), sqlc.arg(scope_id))
 RETURNING *;
 
 -- name: GetDataSource :one
@@ -19,12 +21,14 @@ SELECT * FROM ct.data_sources WHERE enabled ORDER BY source_id;
 SELECT * FROM ct.source_partitions WHERE source_id = sqlc.arg(source_id) ORDER BY billing_period;
 
 -- name: UpsertSourcePartition :exec
-INSERT INTO ct.source_partitions (source_id, billing_period, execution_id, row_count, run_id)
-VALUES (sqlc.arg(source_id), sqlc.arg(billing_period), sqlc.arg(execution_id), sqlc.arg(row_count), sqlc.arg(run_id))
+INSERT INTO ct.source_partitions (source_id, billing_period, execution_id, row_count, run_id, snapshot_id)
+VALUES (sqlc.arg(source_id), sqlc.arg(billing_period), sqlc.arg(execution_id), sqlc.arg(row_count), sqlc.arg(run_id),
+        sqlc.narg(snapshot_id))
 ON CONFLICT (tenant_id, source_id, billing_period) DO UPDATE
 SET execution_id = EXCLUDED.execution_id,
     row_count    = EXCLUDED.row_count,
     run_id       = EXCLUDED.run_id,
+    snapshot_id  = EXCLUDED.snapshot_id,
     processed_at = now();
 
 -- Ingest runs --------------------------------------------------------------
@@ -44,7 +48,7 @@ WHERE run_id = sqlc.arg(run_id) AND status = 'running';
 
 -- name: FinishIngestRun :exec
 UPDATE ct.ingest_runs
-SET status = sqlc.arg(status), error = sqlc.narg(error), step = CASE WHEN sqlc.arg(status) = 'succeeded' THEN 'done' ELSE step END,
+SET status = sqlc.arg(status), error = sqlc.narg(error), step = CASE WHEN sqlc.arg(status) IN ('succeeded', 'partial') THEN 'done' ELSE step END,
     updated_at = now(), finished_at = now()
 WHERE run_id = sqlc.arg(run_id);
 
@@ -142,10 +146,12 @@ RETURNING status;
 
 -- name: UpsertReconciliation :exec
 INSERT INTO ct.cost_reconciliation (source_id, billing_period, currency, reference, reference_amount,
-                                    mart_amount, difference, difference_ratio, within_tolerance, run_id)
+                                    mart_amount, difference, difference_ratio, within_tolerance, run_id,
+                                    assurance, period_basis, cost_basis, tolerance_ratio, tolerance_amount)
 VALUES (sqlc.arg(source_id), sqlc.arg(billing_period), sqlc.arg(currency), sqlc.arg(reference),
         sqlc.arg(reference_amount), sqlc.arg(mart_amount), sqlc.arg(difference), sqlc.narg(difference_ratio),
-        sqlc.arg(within_tolerance), sqlc.arg(run_id))
+        sqlc.arg(within_tolerance), sqlc.arg(run_id), sqlc.arg(assurance), sqlc.arg(period_basis),
+        sqlc.arg(cost_basis), sqlc.narg(tolerance_ratio), sqlc.narg(tolerance_amount))
 ON CONFLICT (tenant_id, source_id, billing_period, currency, reference) DO UPDATE
 SET reference_amount = EXCLUDED.reference_amount,
     mart_amount      = EXCLUDED.mart_amount,
@@ -153,6 +159,11 @@ SET reference_amount = EXCLUDED.reference_amount,
     difference_ratio = EXCLUDED.difference_ratio,
     within_tolerance = EXCLUDED.within_tolerance,
     run_id           = EXCLUDED.run_id,
+    assurance        = EXCLUDED.assurance,
+    period_basis     = EXCLUDED.period_basis,
+    cost_basis       = EXCLUDED.cost_basis,
+    tolerance_ratio  = EXCLUDED.tolerance_ratio,
+    tolerance_amount = EXCLUDED.tolerance_amount,
     checked_at       = now();
 
 -- name: ListReconciliation :many

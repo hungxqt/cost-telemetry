@@ -17,11 +17,15 @@ import (
 // JobKind is the job that asks for a pipeline run, for example from the API.
 const JobKind = ingestctl.JobKind
 
-// StartInput is the input of the state machine execution.
+// StartInput is the input of the state machine execution. Mode "check"
+// tests the connection of SourceID instead of running the pipeline; it runs
+// in the same ingest task, with the same tenant isolation, as a run.
 type StartInput struct {
 	TenantID string `json:"tenant_id"`
 	RunID    string `json:"run_id"`
 	Trigger  string `json:"trigger"`
+	Mode     string `json:"mode"` // "run" or "check"
+	SourceID string `json:"source_id"`
 }
 
 // SFNAPI is the subset of the Step Functions client that is used.
@@ -42,7 +46,7 @@ func (s StepFunctionsStarter) Start(ctx context.Context, tenant tenancy.ID, runI
 	if !runIDPattern.MatchString(runID) {
 		return fmt.Errorf("pipeline: invalid run id %q", runID)
 	}
-	input, err := json.Marshal(StartInput{TenantID: tenant.String(), RunID: runID, Trigger: trigger})
+	input, err := json.Marshal(StartInput{TenantID: tenant.String(), RunID: runID, Trigger: trigger, Mode: "run"})
 	if err != nil {
 		return err
 	}
@@ -95,5 +99,51 @@ func JobHandler(s Starter) jobs.Handler {
 			return fmt.Errorf("%w; retrying later", err)
 		}
 		return err
+	}
+}
+
+// CheckStarter tests the connection of a source.
+type CheckStarter interface {
+	StartCheck(ctx context.Context, tenant tenancy.ID, runID, sourceID string) error
+}
+
+// StartCheck starts a "check" execution of the state machine.
+func (s StepFunctionsStarter) StartCheck(ctx context.Context, tenant tenancy.ID, runID, sourceID string) error {
+	if !runIDPattern.MatchString(runID) {
+		return fmt.Errorf("pipeline: invalid run id %q", runID)
+	}
+	input, err := json.Marshal(StartInput{TenantID: tenant.String(), RunID: runID, Trigger: "manual", Mode: "check", SourceID: sourceID})
+	if err != nil {
+		return err
+	}
+	_, err = s.Client.StartExecution(ctx, &sfn.StartExecutionInput{
+		StateMachineArn: aws.String(s.StateMachineARN), Name: aws.String(runID), Input: aws.String(string(input)),
+	})
+	if err != nil {
+		return fmt.Errorf("pipeline: start check execution: %w", err)
+	}
+	return nil
+}
+
+// StartCheck runs the connection test in the calling process.
+func (l LocalStarter) StartCheck(ctx context.Context, tenant tenancy.ID, runID, sourceID string) error {
+	_, err := l.Pipeline.CheckAndRecord(ctx, tenant, runID, sourceID)
+	return err
+}
+
+// CheckJobHandler returns the source.check handler.
+func CheckJobHandler(s CheckStarter) jobs.Handler {
+	return func(ctx context.Context, job jobs.Job) error {
+		tenant, err := tenancy.FromContext(ctx)
+		if err != nil {
+			return jobs.Permanent(err)
+		}
+		var p struct {
+			SourceID string `json:"source_id"`
+		}
+		if err := json.Unmarshal(job.Payload, &p); err != nil || p.SourceID == "" {
+			return jobs.Permanent(fmt.Errorf("decode payload: %v", err))
+		}
+		return s.StartCheck(ctx, tenant, "check-"+job.ID, p.SourceID)
 	}
 }

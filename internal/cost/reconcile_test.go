@@ -1,13 +1,7 @@
 package cost
 
 import (
-	"context"
 	"testing"
-	"time"
-
-	"github.com/aws/aws-sdk-go-v2/aws"
-	ce "github.com/aws/aws-sdk-go-v2/service/costexplorer"
-	cetypes "github.com/aws/aws-sdk-go-v2/service/costexplorer/types"
 
 	"github.com/hungxqt/cost-telemetry/internal/platform/money"
 )
@@ -40,34 +34,34 @@ func TestCompare(t *testing.T) {
 	}
 }
 
-type fakeCE struct{ pages []*ce.GetCostAndUsageOutput }
-
-func (f *fakeCE) GetCostAndUsage(_ context.Context, in *ce.GetCostAndUsageInput, _ ...func(*ce.Options)) (*ce.GetCostAndUsageOutput, error) {
-	if in.Granularity != cetypes.GranularityMonthly || in.Metrics[0] != "UnblendedCost" {
-		panic("unexpected request")
+func TestCompareWithinAmountTolerance(t *testing.T) {
+	amount := d("1.00")
+	got := CompareWithin(
+		map[string]map[string]money.Decimal{"2026-10": {"EUR": d("100.90")}, "2026-11": {"EUR": d("10")}},
+		map[string]map[string]money.Decimal{"2026-10": {"EUR": d("100.00")}, "2026-11": {"USD": d("10")}},
+		d("0.001"), &amount)
+	want := map[string]bool{"2026-10|EUR": true, "2026-11|EUR": false, "2026-11|USD": false}
+	if len(got) != 3 {
+		t.Fatalf("got %d results: %+v", len(got), got)
 	}
-	p := f.pages[0]
-	f.pages = f.pages[1:]
-	return p, nil
-}
-
-func TestCostExplorerParsesDecimalStrings(t *testing.T) {
-	result := func(start, amount string) cetypes.ResultByTime {
-		return cetypes.ResultByTime{
-			TimePeriod: &cetypes.DateInterval{Start: aws.String(start)},
-			Total:      map[string]cetypes.MetricValue{"UnblendedCost": {Amount: aws.String(amount), Unit: aws.String("USD")}},
+	for _, r := range got {
+		if r.WithinTolerance != want[r.Period+"|"+r.Currency] {
+			t.Errorf("%s %s: within = %v", r.Period, r.Currency, r.WithinTolerance)
 		}
 	}
-	f := &fakeCE{pages: []*ce.GetCostAndUsageOutput{
-		{ResultsByTime: []cetypes.ResultByTime{result("2026-10-01", "1234.5678901234")}, NextPageToken: aws.String("p2")},
-		{ResultsByTime: []cetypes.ResultByTime{result("2026-11-01", "0.1")}},
-	}}
-	got, err := CostExplorer{Client: f}.MonthlyTotals(context.Background(),
-		time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
-	if err != nil {
-		t.Fatal(err)
+}
+
+func TestOutcomeAndAssurance(t *testing.T) {
+	if Outcome(nil) != ReconNotReconciled {
+		t.Error("no compared period must not be a pass")
 	}
-	if got["2026-10"]["USD"].String() != "1234.5678901234" || got["2026-11"]["USD"].String() != "0.1" {
-		t.Errorf("totals = %v", got)
+	if Outcome([]ReconcileResult{{WithinTolerance: true}, {WithinTolerance: false}}) != ReconMismatch {
+		t.Error("one period outside the tolerance is a mismatch")
+	}
+	if Reconciled("same_origin", ReconPassed) || Reconciled("internal", ReconPassed) {
+		t.Error("a same-origin or internal check is never an independent reconciliation")
+	}
+	if !Reconciled("provider_api", ReconPassed) || Reconciled("provider_api", ReconMismatch) {
+		t.Error("provider API outcome is wrong")
 	}
 }

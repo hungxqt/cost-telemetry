@@ -36,7 +36,11 @@ SELECT
     CAST(sum(BilledCost) AS VARCHAR)                      AS billed_cost,
     CAST(sum(EffectiveCost) AS VARCHAR)                   AS effective_cost,
     CAST(sum(ListCost) AS VARCHAR)                        AS list_cost,
-    count(*)                                              AS line_items
+    count(*)                                              AS line_items,
+    'aws'                                                 AS provider,
+    coalesce(ServiceCategory, '')                         AS service_category,
+    ''                                                    AS resource_group,
+    ''                                                    AS charge_class
 FROM read_parquet({{focus}})
 GROUP BY ALL
 ORDER BY ALL

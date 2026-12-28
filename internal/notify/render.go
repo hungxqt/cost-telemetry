@@ -38,6 +38,7 @@ var titles = map[string]text{
 	events.ApprovalRequested:      {"Approval requested", "Có yêu cầu cần duyệt"},
 	events.ApprovalDecided:        {"Approval decided", "Yêu cầu đã được quyết định"},
 	events.IngestRunFailed:        {"Cost data refresh failed", "Cập nhật dữ liệu chi phí thất bại"},
+	events.SourceUnhealthy:        {"A cost data source needs attention", "Một nguồn dữ liệu chi phí cần xử lý"},
 	events.NotificationTest:       {"Test notification", "Thông báo thử"},
 	events.FindingsRefreshed:      {"New optimization findings", "Có đề xuất tối ưu mới"},
 	events.OwnerRequested:         {"Your answer is needed on an optimization finding", "Cần owner trả lời về một đề xuất tối ưu"},
@@ -91,6 +92,7 @@ var links = map[string]string{
 	events.ApprovalRequested:      "/#/admin",
 	events.ApprovalDecided:        "/#/admin",
 	events.IngestRunFailed:        "/",
+	events.SourceUnhealthy:        "/#/sources",
 	events.FindingsRefreshed:      "/#/optimization",
 	events.OwnerRequested:         "/#/optimization",
 	events.ActionApproved:         "/#/optimization",
@@ -190,6 +192,12 @@ func Render(e events.Envelope, locale, publicURL string) Message {
 		m.Summary = g("error")
 		add("run", g("run_id"))
 		add("error", g("error"))
+	case events.SourceUnhealthy:
+		m.Summary = g("source_id") + ": " + g("status") + " - " + g("message")
+		add("source", g("source_id"))
+		add("status", g("status"))
+		add("run", g("run_id"))
+		add("error", g("message"))
 	case events.FindingsRefreshed:
 		m.Summary = fmt.Sprintf("%s: +%s %s", g("source_id"), g("new_findings"), label("findings", locale))
 		add("findings", g("new_findings"))
