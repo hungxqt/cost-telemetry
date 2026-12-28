@@ -146,3 +146,6 @@ RETURNING *;
 DELETE FROM ct.adjustments a
 WHERE a.adjustment_id = sqlc.arg(adjustment_id) AND a.created_by = sqlc.arg(created_by)
   AND NOT EXISTS (SELECT 1 FROM ct.period_version_lines l WHERE l.tenant_id = a.tenant_id AND l.adjustment_id = a.adjustment_id);
+
+-- name: ListAllPeriodVersions :many
+SELECT billing_period, version FROM ct.period_versions ORDER BY billing_period, version;

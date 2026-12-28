@@ -884,3 +884,33 @@ func (s *Service) applyDecision(ctx context.Context, q *dbgen.Queries, actor ide
 			"content_hash": v.ContentHash}})
 	return err
 }
+
+// Check is the result of re-verifying stored data.
+type Check struct {
+	Checked int      `json:"checked"`
+	Failed  []string `json:"failed"`
+}
+
+// VerifyVersions recomputes the content hash of every version of a tenant,
+// for example after a restore (docs/runbooks/restore.md).
+func VerifyVersions(ctx context.Context, pool *pgxpool.Pool, tenant tenancy.ID) (Check, error) {
+	c := Check{Failed: []string{}}
+	err := db.InTenant(ctx, pool, tenant, func(q *dbgen.Queries) error {
+		all, err := q.ListAllPeriodVersions(ctx)
+		if err != nil {
+			return err
+		}
+		for _, v := range all {
+			d, err := loadVersion(ctx, q, v.BillingPeriod, v.Version)
+			if err != nil {
+				return err
+			}
+			c.Checked++
+			if !d.Verified {
+				c.Failed = append(c.Failed, fmt.Sprintf("%s/v%d", v.BillingPeriod.Format("2006-01"), v.Version))
+			}
+		}
+		return nil
+	})
+	return c, err
+}

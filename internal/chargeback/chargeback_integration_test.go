@@ -187,6 +187,14 @@ func TestCloseApproveRestateReproducesEveryVersion(t *testing.T) {
 	if err != nil || p.CurrentVersion == nil || *p.CurrentVersion != 2 || len(p.Drift) != 0 || len(p.Versions) != 2 {
 		t.Fatalf("after restatement = %+v, %v", p, err)
 	}
+	// A restore drill re-checks every version; a changed line is detected.
+	if c, err := chargeback.VerifyVersions(ctx, e.App, tenant); err != nil || c.Checked != 2 || len(c.Failed) != 0 {
+		t.Fatalf("verify = %+v, %v", c, err)
+	}
+	dbtest.ExecInTenant(t, e.Owner, tenant, `UPDATE ct.period_version_lines SET amount = amount + 1 WHERE version = 1 AND line_no = 1`)
+	if c, err := chargeback.VerifyVersions(ctx, e.App, tenant); err != nil || len(c.Failed) != 1 || c.Failed[0] != "2027-03/v1" {
+		t.Fatalf("tampered verify = %+v, %v", c, err)
+	}
 	entries, err := audit.Reader{Pool: e.App}.List(ctx, tenant, 0, "chargeback.", 50)
 	if err != nil || len(entries) < 9 {
 		t.Fatalf("audit = %d entries, %v", len(entries), err)

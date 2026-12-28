@@ -2,7 +2,7 @@
 
 Mục tiêu: chứng minh RPO ≤ 15 phút và RTO ≤ 4 giờ (NFR-REC, đề xuất) bằng số đo thật, và ghi kết quả.
 
-Chưa chạy lần nào: cần cell `stg` trên AWS.
+Chưa chạy lần nào trên AWS: cần cell `stg`. Ở local, đã thử khôi phục bằng `pg_dump`/`pg_restore` rồi chạy `migrate verify-integrity` (xem `docs/phase-7-report.md`).
 
 ## 1. Phạm vi
 
@@ -29,10 +29,15 @@ Chưa chạy lần nào: cần cell `stg` trên AWS.
    ```
 3. Kiểm tra trên bản khôi phục (task `migrate` trỏ vào endpoint mới, ghi đè `CT_MIGRATION_DATABASE_URL`):
    - `migrate status`: không có migration chờ;
-   - `migrate verify`: RLS đạt;
-   - chuỗi audit của từng tenant hợp lệ (`GET /api/v1/admin/audit/verify` trên một API trỏ vào bản khôi phục, hoặc so `last_hash` với bản xuất mới nhất trong bucket audit).
+   - `migrate verify-integrity`: in kết quả JSON cho từng tenant và thoát với mã khác 0 nếu có lỗi. Lệnh kiểm:
+     - RLS;
+     - chuỗi audit;
+     - mã băm nội dung của mọi version chargeback;
+     - SHA-256 của mọi file báo cáo;
+     - thời điểm của sự kiện audit cuối cùng (`latest_audit_event`, dùng cho RPO);
+   - so `audit.last_hash` với bản xuất mới nhất trong bucket audit.
 4. Đo:
-   - **RPO** = `T_restore` − thời điểm của giao dịch cuối cùng có trong bản khôi phục (xem `max(occurred_at)` của `ct.audit_events`).
+   - **RPO** = `T_restore` − thời điểm của giao dịch cuối cùng có trong bản khôi phục (`latest_audit_event` của `migrate verify-integrity`).
    - **RTO** = thời điểm bản khôi phục sẵn sàng phục vụ (bước 3 xong) − `T0`.
 5. Diễn tập chuyển ứng dụng (tuỳ chọn ở `stg`): đổi endpoint DB trong Terraform (đổi tên instance) hoặc tạm thời trỏ task definition vào endpoint mới, chạy smoke test, rồi trả lại.
 6. Xoá bản khôi phục:

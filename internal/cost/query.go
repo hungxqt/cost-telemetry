@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -42,6 +43,8 @@ type Result struct {
 // Service reads the cost mart of a tenant.
 type Service struct {
 	Pool *pgxpool.Pool
+	// Cache, when set, keeps query results until the tenant's mart changes.
+	Cache *Cache
 }
 
 // Query runs a semantic query in the tenant's context.
@@ -53,9 +56,15 @@ func (s *Service) Query(ctx context.Context, tenant tenancy.ID, q semantic.Query
 	if err := q.Normalize(); err != nil {
 		return Result{}, err
 	}
+	return cached(ctx, s, tenant, fmt.Sprintf("query|%s|%v", c.SQL, c.Args), func(ctx context.Context) (Result, error) {
+		return s.query(ctx, tenant, q, c)
+	})
+}
+
+func (s *Service) query(ctx context.Context, tenant tenancy.ID, q semantic.Query, c semantic.Compiled) (Result, error) {
 	res := Result{Query: q, Totals: map[string]money.Decimal{}, Series: []Series{}}
 	index := map[string]int{}
-	err = db.InTenantTx(ctx, s.Pool, tenant, func(tx pgx.Tx) error {
+	err := db.InTenantTx(ctx, s.Pool, tenant, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, c.SQL, c.Args...)
 		if err != nil {
 			return err
@@ -125,8 +134,14 @@ func (s *Service) DimensionValues(ctx context.Context, tenant tenancy.ID, dimens
 	if err != nil {
 		return nil, err
 	}
+	return cached(ctx, s, tenant, fmt.Sprintf("values|%s|%v", c.SQL, c.Args), func(ctx context.Context) ([]Value, error) {
+		return s.dimensionValues(ctx, tenant, c)
+	})
+}
+
+func (s *Service) dimensionValues(ctx context.Context, tenant tenancy.ID, c semantic.Compiled) ([]Value, error) {
 	out := []Value{}
-	err = db.InTenantTx(ctx, s.Pool, tenant, func(tx pgx.Tx) error {
+	err := db.InTenantTx(ctx, s.Pool, tenant, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, c.SQL, c.Args...)
 		if err != nil {
 			return err
@@ -197,15 +212,68 @@ var ErrNoData = errors.New("cost: no cost data for the month")
 // currency is empty, the currency with the largest amount is used.
 func (s *Service) Overview(ctx context.Context, tenant tenancy.ID, month time.Time, metric, currency string) (Overview, error) {
 	month = time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, time.UTC)
+	key := fmt.Sprintf("overview|%s|%s|%s", month.Format("2006-01"), metric, currency)
+	return cached(ctx, s, tenant, key, func(ctx context.Context) (Overview, error) {
+		return s.overview(ctx, tenant, month, metric, currency)
+	})
+}
+
+func (s *Service) overview(ctx context.Context, tenant tenancy.ID, month time.Time, metric, currency string) (Overview, error) {
 	next := month.AddDate(0, 1, 0)
 	prev := month.AddDate(0, -1, 0)
 	ov := Overview{Month: month.Format("2006-01"), Metric: metric, Daily: []Point{}, TopServices: []Item{},
 		TopAccounts: []Item{}, ByChargeCategory: []Item{}, Reconciliation: []ReconciliationItem{}, Currencies: []string{}}
 
-	daily, err := s.Query(ctx, tenant, semantic.Query{Metric: metric, Start: month, End: next, Granularity: semantic.Day})
-	if err != nil {
-		return Overview{}, err
+	// The parts are independent queries; running them at the same time keeps
+	// the latency of the overview close to that of its slowest query.
+	var (
+		daily, prevRes, services, accounts, categories Result
+		wg                                             sync.WaitGroup
+		mu                                             sync.Mutex
+		firstErr                                       error
+	)
+	run := func(fn func() error) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := fn(); err != nil {
+				mu.Lock()
+				if firstErr == nil {
+					firstErr = err
+				}
+				mu.Unlock()
+			}
+		}()
 	}
+	query := func(out *Result, q semantic.Query) {
+		run(func() error {
+			r, err := s.Query(ctx, tenant, q)
+			*out = r
+			return err
+		})
+	}
+	query(&daily, semantic.Query{Metric: metric, Start: month, End: next, Granularity: semantic.Day})
+	query(&prevRes, semantic.Query{Metric: metric, Start: prev, End: month, Granularity: semantic.Day})
+	for _, x := range []struct {
+		out   *Result
+		dim   string
+		limit int
+	}{{&services, "service", 5}, {&accounts, "account", 5}, {&categories, "charge_category", 10}} {
+		query(x.out, semantic.Query{Metric: metric, Start: month, End: next, Granularity: semantic.Total, GroupBy: []string{x.dim}, Limit: x.limit})
+	}
+	run(func() (err error) {
+		ov.Freshness, err = s.Freshness(ctx, tenant)
+		return err
+	})
+	run(func() (err error) {
+		ov.Reconciliation, err = s.Reconciliation(ctx, tenant, month.AddDate(0, -12, 0))
+		return err
+	})
+	wg.Wait()
+	if firstErr != nil {
+		return Overview{}, firstErr
+	}
+
 	ov.Metric = daily.Query.Metric
 	for c := range daily.Totals {
 		ov.Currencies = append(ov.Currencies, c)
@@ -231,11 +299,6 @@ func (s *Service) Overview(ctx context.Context, tenant tenancy.ID, month time.Ti
 			lastDay, _ = time.Parse("2006-01-02", sr.Points[n-1].Period)
 		}
 	}
-
-	prevRes, err := s.Query(ctx, tenant, semantic.Query{Metric: metric, Start: prev, End: month, Granularity: semantic.Day})
-	if err != nil {
-		return Overview{}, err
-	}
 	for _, sr := range prevRes.Series {
 		if sr.Currency != currency {
 			continue
@@ -248,13 +311,7 @@ func (s *Service) Overview(ctx context.Context, tenant tenancy.ID, month time.Ti
 			}
 		}
 	}
-
-	ranking := func(dim string, limit int) ([]Item, error) {
-		r, err := s.Query(ctx, tenant, semantic.Query{Metric: metric, Start: month, End: next,
-			Granularity: semantic.Total, GroupBy: []string{dim}, Limit: limit})
-		if err != nil {
-			return nil, err
-		}
+	ranking := func(r Result) []Item {
 		items := []Item{}
 		for _, sr := range r.Series {
 			if sr.Currency != currency {
@@ -266,54 +323,47 @@ func (s *Service) Overview(ctx context.Context, tenant tenancy.ID, month time.Ti
 			}
 			items = append(items, Item{Key: key, Amount: sr.Total})
 		}
-		return items, nil
+		return items
 	}
-	if ov.TopServices, err = ranking("service", 5); err != nil {
-		return Overview{}, err
-	}
-	if ov.TopAccounts, err = ranking("account", 5); err != nil {
-		return Overview{}, err
-	}
-	if ov.ByChargeCategory, err = ranking("charge_category", 10); err != nil {
-		return Overview{}, err
-	}
+	ov.TopServices, ov.TopAccounts, ov.ByChargeCategory = ranking(services), ranking(accounts), ranking(categories)
 	if err := s.accountNames(ctx, tenant, month, next, ov.TopAccounts); err != nil {
-		return Overview{}, err
-	}
-	if ov.Freshness, err = s.Freshness(ctx, tenant); err != nil {
-		return Overview{}, err
-	}
-	if ov.Reconciliation, err = s.Reconciliation(ctx, tenant, month.AddDate(0, -12, 0)); err != nil {
 		return Overview{}, err
 	}
 	return ov, nil
 }
-
 func (s *Service) accountNames(ctx context.Context, tenant tenancy.ID, start, end time.Time, items []Item) error {
 	if len(items) == 0 {
 		return nil
 	}
-	return db.InTenantTx(ctx, s.Pool, tenant, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT DISTINCT ON (sub_account_id) sub_account_id, sub_account_name
+	key := fmt.Sprintf("names|%s|%s", start.Format("2006-01-02"), end.Format("2006-01-02"))
+	names, err := cached(ctx, s, tenant, key, func(ctx context.Context) (map[string]string, error) {
+		names := map[string]string{}
+		err := db.InTenantTx(ctx, s.Pool, tenant, func(tx pgx.Tx) error {
+			rows, err := tx.Query(ctx, `SELECT DISTINCT ON (sub_account_id) sub_account_id, sub_account_name
 FROM ct.mart_cost_daily WHERE usage_date >= $1 AND usage_date < $2 AND sub_account_name <> ''
 ORDER BY sub_account_id, usage_date DESC`, start, end)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		names := map[string]string{}
-		for rows.Next() {
-			var id, name string
-			if err := rows.Scan(&id, &name); err != nil {
+			if err != nil {
 				return err
 			}
-			names[id] = name
-		}
-		for i := range items {
-			items[i].Label = names[items[i].Key]
-		}
-		return rows.Err()
+			defer rows.Close()
+			for rows.Next() {
+				var id, name string
+				if err := rows.Scan(&id, &name); err != nil {
+					return err
+				}
+				names[id] = name
+			}
+			return rows.Err()
+		})
+		return names, err
 	})
+	if err != nil {
+		return err
+	}
+	for i := range items {
+		items[i].Label = names[items[i].Key]
+	}
+	return nil
 }
 
 // Freshness reports the latest runs and the latest usage date in the mart.

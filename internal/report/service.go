@@ -2,6 +2,8 @@ package report
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -348,4 +350,40 @@ func (g *Generator) HandleSchedule(ctx context.Context, _ jobs.Job) error {
 		}
 		return enqueue(ctx, q, r.ReportID)
 	})
+}
+
+// Check is the result of re-verifying stored report files.
+type Check struct {
+	Checked int      `json:"checked"`
+	Failed  []string `json:"failed"`
+}
+
+// VerifyFiles recomputes the SHA-256 of every stored report file of a tenant.
+func VerifyFiles(ctx context.Context, pool *pgxpool.Pool, tenant tenancy.ID) (Check, error) {
+	c := Check{Failed: []string{}}
+	err := db.InTenant(ctx, pool, tenant, func(q *dbgen.Queries) error {
+		ids, err := q.ListReadyReportIDs(ctx)
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			files, err := q.ListReportFiles(ctx, id)
+			if err != nil {
+				return err
+			}
+			for _, f := range files {
+				full, err := q.GetReportFile(ctx, dbgen.GetReportFileParams{ReportID: id, Name: f.Name})
+				if err != nil {
+					return err
+				}
+				c.Checked++
+				sum := sha256.Sum256(full.Content)
+				if hex.EncodeToString(sum[:]) != full.Sha256 || int(full.SizeBytes) != len(full.Content) {
+					c.Failed = append(c.Failed, id+"/"+f.Name)
+				}
+			}
+		}
+		return nil
+	})
+	return c, err
 }

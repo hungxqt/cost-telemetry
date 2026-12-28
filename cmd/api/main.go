@@ -135,7 +135,7 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 		MaxBodyBytes: httpCfg.MaxBodyBytes,
 		HSTS:         httpCfg.HSTS,
 		Auth:         auth,
-		Cost:         &cost.Service{Pool: pool},
+		Cost:         &cost.Service{Pool: pool, Cache: cost.NewCache(1024)},
 		Ingest:       ingestctl.Control{Pool: pool},
 		Identity:     ids,
 		Audit:        audit.Reader{Pool: pool},

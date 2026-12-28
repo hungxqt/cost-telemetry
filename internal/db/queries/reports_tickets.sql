@@ -34,6 +34,12 @@ SELECT name, content_type, sha256, size_bytes FROM ct.report_files WHERE report_
 -- name: GetReportFile :one
 SELECT * FROM ct.report_files WHERE report_id = sqlc.arg(report_id) AND name = sqlc.arg(name);
 
+-- name: ListReadyReportIDs :many
+SELECT report_id FROM ct.reports WHERE status = 'ready' ORDER BY created_at, report_id;
+
+-- name: LatestAuditEventTime :one
+SELECT coalesce(max(occurred_at), 'epoch')::timestamptz FROM ct.audit_events;
+
 -- name: PeriodServiceTotals :many
 SELECT service_code, max(service_name)::text AS service_name, currency,
        sum(billed_cost)::numeric AS billed_cost, sum(effective_cost)::numeric AS effective_cost, sum(list_cost)::numeric AS list_cost

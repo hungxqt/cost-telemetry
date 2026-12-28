@@ -23,12 +23,15 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
+	"github.com/hungxqt/cost-telemetry/internal/audit"
+	"github.com/hungxqt/cost-telemetry/internal/chargeback"
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/identity"
 	"github.com/hungxqt/cost-telemetry/internal/platform/app"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 	"github.com/hungxqt/cost-telemetry/internal/rbac"
+	"github.com/hungxqt/cost-telemetry/internal/report"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
 
@@ -38,6 +41,9 @@ commands:
   up                                   apply pending migrations, then verify tenant isolation
   status                               list applied and pending migrations
   verify                               verify tenant isolation invariants only
+  verify-integrity [-tenant T]         verify tenant isolation, every audit chain, the content hash of every
+                                       chargeback version and the SHA-256 of every report file; prints the
+                                       latest audit event per tenant (RPO of a restore drill)
   down-to -version N -confirm          roll back to version N (refused in stg and prod)
   bootstrap-tenant -id ID -name NAME   create or rename a tenant (idempotent)
   bootstrap-roles                      create ct_owner, ct_app_rw and ct_app with the RDS master
@@ -67,7 +73,7 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 	}
 	cmd, cmdArgs := args[0], args[1:]
 	switch cmd {
-	case "up", "status", "verify", "down-to", "bootstrap-tenant", "bootstrap-roles", "bootstrap-admin", "configure-sso",
+	case "up", "status", "verify", "verify-integrity", "down-to", "bootstrap-tenant", "bootstrap-roles", "bootstrap-admin", "configure-sso",
 		"breakglass-issue", "breakglass-revoke":
 	default:
 		_, _ = fmt.Fprint(errOut, usage)
@@ -108,6 +114,8 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 		}
 		rt.Logger.InfoContext(ctx, "tenant isolation verified")
 		return nil
+	case "verify-integrity":
+		return verifyIntegrity(ctx, rt, pool, cmdArgs, out, errOut)
 	case "down-to":
 		return downTo(ctx, rt, pool, cmdArgs, errOut)
 	case "bootstrap-admin", "configure-sso":
@@ -370,5 +378,82 @@ func breakglass(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cmd st
 		return fmt.Errorf("store credentials in Secrets Manager: %w", err)
 	}
 	rt.Logger.InfoContext(ctx, "break-glass credentials stored", slog.String("secret_arn", *secretARN))
+	return nil
+}
+
+// tenantIntegrity is the result of verify-integrity for one tenant.
+type tenantIntegrity struct {
+	Tenant      string             `json:"tenant_id"`
+	Audit       audit.Verification `json:"audit"`
+	LatestEvent time.Time          `json:"latest_audit_event"`
+	Versions    chargeback.Check   `json:"chargeback_versions"`
+	Reports     report.Check       `json:"report_files"`
+	OK          bool               `json:"ok"`
+}
+
+// verifyIntegrity re-checks the data whose integrity is provable: after a
+// restore, or when tampering is suspected (docs/runbooks/restore.md).
+func verifyIntegrity(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, args []string, out, errOut io.Writer) error {
+	fs := flag.NewFlagSet("verify-integrity", flag.ContinueOnError)
+	fs.SetOutput(errOut)
+	only := fs.String("tenant", "", "tenant ID (default: every active tenant)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if err := db.VerifyTenantIsolation(ctx, pool); err != nil {
+		return err
+	}
+	var tenants []string
+	if *only != "" {
+		t, err := tenancy.ParseID(*only)
+		if err != nil {
+			return err
+		}
+		tenants = []string{t.String()}
+	} else {
+		var err error
+		if tenants, err = dbgen.New(pool).ListActiveTenantIDs(ctx); err != nil {
+			return err
+		}
+	}
+	results := []tenantIntegrity{}
+	failed := 0
+	for _, id := range tenants {
+		t := tenancy.ID(id)
+		r := tenantIntegrity{Tenant: id}
+		var err error
+		if r.Audit, err = audit.Verify(ctx, pool, t); err != nil {
+			return fmt.Errorf("tenant %s: audit: %w", id, err)
+		}
+		if err := db.InTenant(ctx, pool, t, func(q *dbgen.Queries) error {
+			r.LatestEvent, err = q.LatestAuditEventTime(ctx)
+			return err
+		}); err != nil {
+			return fmt.Errorf("tenant %s: %w", id, err)
+		}
+		if r.Versions, err = chargeback.VerifyVersions(ctx, pool, t); err != nil {
+			return fmt.Errorf("tenant %s: chargeback: %w", id, err)
+		}
+		if r.Reports, err = report.VerifyFiles(ctx, pool, t); err != nil {
+			return fmt.Errorf("tenant %s: reports: %w", id, err)
+		}
+		r.OK = r.Audit.Valid && len(r.Versions.Failed) == 0 && len(r.Reports.Failed) == 0
+		if !r.OK {
+			failed++
+			rt.Logger.ErrorContext(ctx, "integrity check failed", slog.String("tenant_id", id), slog.Bool("audit_valid", r.Audit.Valid),
+				slog.Int64("audit_broken_at", r.Audit.BrokenAt), slog.Any("versions_failed", r.Versions.Failed),
+				slog.Any("report_files_failed", r.Reports.Failed))
+		}
+		results = append(results, r)
+	}
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(results); err != nil {
+		return err
+	}
+	if failed > 0 {
+		return fmt.Errorf("integrity check failed for %d of %d tenants", failed, len(results))
+	}
+	rt.Logger.InfoContext(ctx, "integrity verified", slog.Int("tenants", len(results)))
 	return nil
 }

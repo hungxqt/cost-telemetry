@@ -35,3 +35,5 @@ coverage/
 .idea/
 .DS_Store
 Thumbs.db
+# Binaries built with 'go build' in the repository root
+/*.exe

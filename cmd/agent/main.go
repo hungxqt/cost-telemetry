@@ -104,7 +104,7 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, logOut io
 	agent := &assistant.Agent{
 		Model: assistant.NewBedrock(awsCfg, policy), Policy: policy, MaxRounds: aiCfg.MaxToolRounds,
 		Timeout: 90 * time.Second, Logger: rt.Logger,
-		Tools: assistant.NewToolbox(assistant.Services{Cost: &cost.Service{Pool: pool}, Anomalies: &anomaly.Service{Pool: pool},
+		Tools: assistant.NewToolbox(assistant.Services{Cost: &cost.Service{Pool: pool, Cache: cost.NewCache(256)}, Anomalies: &anomaly.Service{Pool: pool},
 			Budgets: &budget.Service{Pool: pool}, Findings: &optimize.Service{Pool: pool}}),
 	}
 	rt.Logger.InfoContext(ctx, "agent started",

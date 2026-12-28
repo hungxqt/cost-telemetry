@@ -80,6 +80,13 @@ func TestGenerateAndSchedule(t *testing.T) {
 			t.Errorf("%s: stored hash does not match", f.Name)
 		}
 	}
+	if c, err := report.VerifyFiles(ctx, e.App, tenant); err != nil || c.Checked != 3 || len(c.Failed) != 0 {
+		t.Fatalf("verify = %+v, %v", c, err)
+	}
+	dbtest.ExecInTenant(t, e.Owner, tenant, `UPDATE ct.report_files SET content = content || '\x00'::bytea WHERE name = 'report.pdf'`)
+	if c, err := report.VerifyFiles(ctx, e.App, tenant); err != nil || len(c.Failed) != 1 {
+		t.Fatalf("tampered verify = %+v, %v", c, err)
+	}
 	var events int
 	if err := db.InTenantTx(ctx, e.App, tenant, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT count(*) FROM ct.outbox_events WHERE event_type = 'report.ready'`).Scan(&events)

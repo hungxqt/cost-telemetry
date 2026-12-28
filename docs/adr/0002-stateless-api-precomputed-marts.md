@@ -43,3 +43,13 @@
 - **Semantic layer v1:** `internal/semantic` định nghĩa 3 metric (`billed_cost`, `effective_cost`, `list_cost`) và 9 chiều cột, cộng chiều `tag:<key>`. Mọi tên đều tra trong bảng cố định; giá trị lọc và tag key đi dưới dạng tham số SQL.
 - **ETag:** GET overview, catalog và dimension values có ETag mạnh và trả `304` khi khớp `If-None-Match`.
 - **COPY và RLS:** PostgreSQL không cho `COPY FROM` vào bảng có RLS, nên loader chép vào bảng tạm rồi `INSERT ... SELECT` qua policy.
+
+## Ghi chú triển khai (Giai đoạn 7)
+
+- Load test với 100 account × 13 tháng (1,59 triệu dòng mart) cho thấy mỗi lần mở màn Tổng quan chạy khoảng 8 truy vấn, mỗi truy vấn quét khoảng 120.000 dòng của tháng. Trước khi sửa, DB bão hoà ngay ở 5 request/giây: p95 khoảng 9 giây, và một lần mở màn Tổng quan khi không tải mất khoảng 0,6 giây.
+- Sửa:
+  - các truy vấn của màn Tổng quan chạy song song;
+  - kết quả truy vấn mart (truy vấn ngữ nghĩa, giá trị chiều, tên account, cả màn Tổng quan) được giữ trong bộ nhớ của từng task API (`internal/cost/cache.go`, tối đa 1.024 mục, 15 phút).
+- Khoá cache gồm tenant và **phiên bản dữ liệu** của tenant. Phiên bản lấy từ `ct.source_partitions` (đổi trong cùng transaction với mỗi lần nạp mart), `ct.ingest_runs` và `ct.cost_reconciliation`. Phiên bản được đọc lại tối đa 2 giây một lần, nên số mới hiện ra trong vòng 2 giây sau khi pipeline nạp xong.
+- API vẫn không giữ trạng thái: mất cache (khởi động lại, task khác) chỉ làm request đầu tiên chậm hơn. Mỗi khoá chỉ được tính một lần khi nhiều request đến cùng lúc.
+- Kết quả sau khi sửa: p95 5 ms ở 20 request/giây và 16 ms ở 100 request/giây (local); lần đọc lạnh p95 371 ms. Chi tiết ở `docs/phase-7-report.md`.

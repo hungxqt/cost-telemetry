@@ -400,6 +400,17 @@ func (q *Queries) InsertTicketEvent(ctx context.Context, arg InsertTicketEventPa
 	return err
 }
 
+const latestAuditEventTime = `-- name: LatestAuditEventTime :one
+SELECT coalesce(max(occurred_at), 'epoch')::timestamptz FROM ct.audit_events
+`
+
+func (q *Queries) LatestAuditEventTime(ctx context.Context) (time.Time, error) {
+	row := q.db.QueryRow(ctx, latestAuditEventTime)
+	var column_1 time.Time
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listChecklist = `-- name: ListChecklist :many
 SELECT tenant_id, ticket_id, item_no, text, done_by, done_at FROM ct.ticket_checklist WHERE ticket_id = $1 ORDER BY item_no
 `
@@ -505,6 +516,30 @@ func (q *Queries) ListFollowups(ctx context.Context, ticketID string) ([]CtTicke
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReadyReportIDs = `-- name: ListReadyReportIDs :many
+SELECT report_id FROM ct.reports WHERE status = 'ready' ORDER BY created_at, report_id
+`
+
+func (q *Queries) ListReadyReportIDs(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listReadyReportIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var report_id string
+		if err := rows.Scan(&report_id); err != nil {
+			return nil, err
+		}
+		items = append(items, report_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

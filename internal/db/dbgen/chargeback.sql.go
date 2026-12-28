@@ -438,6 +438,35 @@ func (q *Queries) ListAdjustments(ctx context.Context, billingPeriod time.Time) 
 	return items, nil
 }
 
+const listAllPeriodVersions = `-- name: ListAllPeriodVersions :many
+SELECT billing_period, version FROM ct.period_versions ORDER BY billing_period, version
+`
+
+type ListAllPeriodVersionsRow struct {
+	BillingPeriod time.Time
+	Version       int32
+}
+
+func (q *Queries) ListAllPeriodVersions(ctx context.Context) ([]ListAllPeriodVersionsRow, error) {
+	rows, err := q.db.Query(ctx, listAllPeriodVersions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAllPeriodVersionsRow{}
+	for rows.Next() {
+		var i ListAllPeriodVersionsRow
+		if err := rows.Scan(&i.BillingPeriod, &i.Version); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCostCenterMappings = `-- name: ListCostCenterMappings :many
 SELECT value, cost_center_id FROM ct.cost_center_mappings ORDER BY value
 `
