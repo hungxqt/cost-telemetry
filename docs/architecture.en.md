@@ -49,6 +49,7 @@ flowchart LR
     PG[("RDS PostgreSQL Multi-AZ<br/>marts · workflow · jobs · audit<br/>RLS per tenant")]
     BUS["EventBridge bus"]
     WORM[("S3 Object Lock<br/>audit archive")]
+    CWL["CloudWatch Logs"]
     SNS["SNS alarms"]
   end
   ALB --> API --> PG
@@ -60,7 +61,10 @@ flowchart LR
   ING --> PG
   WK -->|PutEvents| BUS
   WK -->|hourly export| WORM
-  CELL -.->|metric filters on alarm logs| SNS
+  API -.-> CWL
+  WK -.-> CWL
+  ING -.-> CWL
+  CWL -->|metric filters on alarm logs| SNS
 ```
 
 The API serves the single-page app from the same origin in every deployment model, under a strict Content Security Policy ([ADR-0007](adr/0007-frontend-static-spa.md)).

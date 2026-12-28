@@ -51,6 +51,7 @@ flowchart LR
     BUS["EventBridge bus<br/>tích hợp của khách"]
     CHAN["Kênh của tenant<br/>e-mail · webhook · Teams"]
     WORM[("S3 Object Lock<br/>bản sao audit")]
+    CWL["CloudWatch Logs"]
     SNS["SNS alarm"]
   end
   ALB --> API --> PG
@@ -64,7 +65,10 @@ flowchart LR
   WK -->|notify.deliver| CHAN
   WK -->|PutEvents| BUS
   WK -->|xuất mỗi giờ| WORM
-  CELL -.->|metric filter trên log alarm| SNS
+  API -.-> CWL
+  WK -.-> CWL
+  ING -.-> CWL
+  CWL -->|metric filter trên log alarm| SNS
 ```
 
 Ở mọi mô hình triển khai, ALB dẫn thẳng tới `cmd/api`, và `cmd/api` phục vụ cả file tĩnh của SPA với CSP chặt (ADR-0007).
