@@ -90,7 +90,7 @@ flowchart LR
     pg -.->|"hourly audit export"| worm[("S3 Object Lock")]
 ```
 
-One repository, one Go module, five entrypoints: `api`, `worker`, `ingest`, `agent`, `migrate`. Every deployment model uses the same Terraform module, `cell`. Details are in [docs/architecture.md](docs/architecture.md) and the [ADRs](docs/adr/README.md).
+One repository, one Go module, five entrypoints: `api`, `worker`, `ingest`, `agent`, `migrate`. Every deployment model uses the same Terraform module, `cell`. Details are in the English [architecture overview](docs/architecture.en.md); the full design documents and [ADRs](docs/adr/README.md) are in Vietnamese.
 
 ## Key design decisions
 
@@ -199,12 +199,13 @@ docs/                documentation in Vietnamese: requirements, architecture, AD
 
 ## Documentation
 
-The documents in `docs/` are written in Vietnamese.
+The [architecture overview](docs/architecture.en.md) is in English. The other documents in `docs/` are written in Vietnamese.
 
 | Document | Content |
 |---|---|
 | [requirements.md](docs/requirements.md) | Goals, users, features F01–F20, non-functional requirements |
-| [architecture.md](docs/architecture.md) | Components, main flows, multi-tenancy, data, security, operations |
+| [architecture.en.md](docs/architecture.en.md) | English overview: components, main flows, tenancy, data, security, operations, delivery |
+| [architecture.md](docs/architecture.md) | The full architecture document |
 | [adr/](docs/adr/README.md) | 13 architecture decision records |
 | [roadmap.md](docs/roadmap.md) | Phases, effort, risks |
 | [open-decisions.md](docs/open-decisions.md) | Settled and open decisions |
@@ -227,10 +228,10 @@ The documents in `docs/` are written in Vietnamese.
 
 - Do not put brand names, customer names or related identifiers in any file or path. CI checks this against a denylist kept outside the repository (`scripts/check-denylist.*`).
 - No real account IDs, Regions, domain names or secrets in the repository. Example files use `<...>` placeholders.
-- The README is in English (default) and Vietnamese; documents in `docs/` are in Vietnamese; code, comments, APIs, configuration, logs and commits are in English (D6).
+- The README is in English (default) and Vietnamese; `docs/architecture.en.md` is in English and the other documents in `docs/` are in Vietnamese; code, comments, APIs, configuration, logs and commits are in English (D6).
 - Every architecture decision is an ADR in `docs/adr/`. Infrastructure changes only through Terraform.
 - Money uses `money.Decimal` and `NUMERIC`, never binary floating point ([ADR-0011](docs/adr/0011-financial-numbers.md)).
 
 ## License
 
-All rights reserved. The repository has no `LICENSE` file: the source is public to read, but no permission is granted to use, modify or redistribute it.
+[MIT](LICENSE). The Noto Sans fonts embedded in `internal/report/fonts` are under the SIL Open Font License 1.1 ([OFL.txt](internal/report/fonts/OFL.txt)).

@@ -90,7 +90,7 @@ flowchart LR
     pg -.->|"audit export mỗi giờ"| worm[("S3 Object Lock")]
 ```
 
-Một repo, một module Go, năm entrypoint: `api`, `worker`, `ingest`, `agent`, `migrate`. Tất cả dùng chung một module Terraform `cell` cho mọi mô hình triển khai. Chi tiết ở [docs/architecture.md](docs/architecture.md) và các [ADR](docs/adr/README.md).
+Một repo, một module Go, năm entrypoint: `api`, `worker`, `ingest`, `agent`, `migrate`. Tất cả dùng chung một module Terraform `cell` cho mọi mô hình triển khai. Chi tiết ở [docs/architecture.md](docs/architecture.md) và các [ADR](docs/adr/README.md); bản tóm tắt tiếng Anh ở [docs/architecture.en.md](docs/architecture.en.md).
 
 ## Các quyết định thiết kế chính
 
@@ -203,6 +203,7 @@ docs/                tài liệu tiếng Việt: yêu cầu, kiến trúc, ADR, 
 |---|---|
 | [requirements.md](docs/requirements.md) | Mục tiêu, người dùng, chức năng F01–F20, yêu cầu phi chức năng |
 | [architecture.md](docs/architecture.md) | Thành phần, luồng chính, đa tenant, dữ liệu, bảo mật, vận hành |
+| [architecture.en.md](docs/architecture.en.md) | Bản tóm tắt kiến trúc bằng tiếng Anh |
 | [adr/](docs/adr/README.md) | 13 quyết định kiến trúc |
 | [roadmap.md](docs/roadmap.md) | Giai đoạn, effort, rủi ro |
 | [open-decisions.md](docs/open-decisions.md) | Quyết định đã chốt và còn mở |
@@ -225,10 +226,10 @@ docs/                tài liệu tiếng Việt: yêu cầu, kiến trúc, ADR, 
 
 - Không đưa tên thương hiệu, tên khách hàng hay định danh liên quan vào bất kỳ file hoặc đường dẫn nào. CI kiểm bằng danh sách từ cấm nằm ngoài repo (`scripts/check-denylist.*`).
 - Không có account ID, Region, tên miền hay secret thật trong repo. File mẫu dùng placeholder `<...>`.
-- README có bản tiếng Anh (mặc định) và tiếng Việt; tài liệu trong `docs/` viết bằng tiếng Việt; code, comment, API, cấu hình, log và commit bằng tiếng Anh (D6).
+- README có bản tiếng Anh (mặc định) và tiếng Việt; `docs/architecture.en.md` viết bằng tiếng Anh, các tài liệu khác trong `docs/` viết bằng tiếng Việt; code, comment, API, cấu hình, log và commit bằng tiếng Anh (D6).
 - Mỗi quyết định kiến trúc là một ADR trong `docs/adr/`. Hạ tầng chỉ thay đổi qua Terraform.
 - Số tài chính dùng `money.Decimal` và `NUMERIC`, không dùng số thực nhị phân ([ADR-0011](docs/adr/0011-financial-numbers.md)).
 
 ## Giấy phép
 
-Mọi quyền được bảo lưu. Repo không có file `LICENSE`: mã nguồn công khai để xem, nhưng không cấp quyền sử dụng, sửa đổi hay phân phối lại.
+[MIT](LICENSE). Font Noto Sans nhúng trong `internal/report/fonts` dùng giấy phép SIL Open Font License 1.1 ([OFL.txt](internal/report/fonts/OFL.txt)).
