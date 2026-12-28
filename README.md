@@ -36,7 +36,7 @@
 | **Normalization** | Converts CUR to FOCUS with SQL on DuckDB. Parquet lake with manifests; daily mart in PostgreSQL |
 | **Analysis** | Overview and Cost Explorer (group and filter by account, service, Region, tag); amounts are exact decimals |
 | **Budgets and anomalies** | Budget import from Excel, with versions and maker-checker approval. Custom anomaly rules combined with AWS Cost Anomaly Detection |
-| **Optimization** | Recommendations from Cost Optimization Hub with CloudWatch evidence, without double-counting savings. Owner questions, action approval, and a CSV hand-off to the customer's change process |
+| **Optimization** | Recommendations from Cost Optimization Hub with CloudWatch evidence, without double-counting savings. Commitment coverage of compute and database usage. Owner questions, action approval, and a CSV hand-off to the customer's change process |
 | **Chargeback** | Allocation by account or tag, invoice reconciliation, period close into immutable versions with content hashes, restatements, journals |
 | **Reports** | Monthly reports and chargeback statements as Excel, PDF (with Vietnamese text) and a ZIP evidence pack with a SHA-256 manifest |
 | **Tickets** | SLA by priority, a checklist before closing, result checks after D+1/D+7/D+30, rollback |
@@ -147,9 +147,12 @@ docker compose run --rm ingest-worker /usr/local/bin/ingest sample -out /data/ex
 docker compose run --rm ingest-worker /usr/local/bin/ingest source add -tenant demo -id sample \
   -export file:///data/exports/sample-cur -tag-keys user_project,user_environment
 docker compose run --rm ingest-worker /usr/local/bin/ingest run -tenant demo
+
+# Demo workflow data: users, cost centers, a closed and approved period, a budget, tickets, reports
+docker compose run --rm migrate /usr/local/bin/migrate seed-demo -tenant demo
 ```
 
-Open `http://localhost:8080`. In `local` mode, every request acts as one developer user with every permission. To try maker-checker with two real users (no identity provider needed), see the break-glass section of [docs/development.md](docs/development.md).
+On Linux and macOS, `make demo` runs all of the above. Open `http://localhost:8080`. In `local` mode, every request acts as one developer user with every permission. To try maker-checker with two real users (no identity provider needed), see the break-glass section of [docs/development.md](docs/development.md).
 
 For UI development with hot reload: `cd web && npm ci && npm run dev`, then open `http://localhost:5173`.
 

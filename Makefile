@@ -9,7 +9,7 @@ TF_MODULES   := infra/modules/cell infra/modules/github-oidc infra/modules/state
 TF_STACKS    := infra/stacks/cell infra/stacks/ci-access infra/stacks/state-backend
 
 .PHONY: all fmt fmt-check lint test test-integration build vuln sqlc sqlc-diff \
-        web-install web-check tf-check denylist check compose-up compose-down
+        web-install web-check tf-check denylist check compose-up compose-down demo
 
 all: check
 
@@ -58,6 +58,19 @@ denylist:
 	sh scripts/check-denylist.sh
 
 check: fmt-check lint test build sqlc-diff web-check tf-check
+
+# demo builds the images, loads 13 months of synthetic CUR 2.0 into the tenant
+# "demo" and adds the demo workflow data (users, chargeback, budget, tickets,
+# reports). Open http://localhost:8080 afterwards.
+COMPOSE := docker compose
+demo:
+	$(COMPOSE) up -d --build
+	$(COMPOSE) run --rm migrate /usr/local/bin/migrate bootstrap-tenant -id demo -name Demo
+	$(COMPOSE) run --rm ingest-worker /usr/local/bin/ingest sample -out /data/exports/sample-cur
+	$(COMPOSE) run --rm ingest-worker /usr/local/bin/ingest source add -tenant demo -id sample \
+	  -export file:///data/exports/sample-cur -tag-keys user_project,user_environment || true
+	$(COMPOSE) run --rm ingest-worker /usr/local/bin/ingest run -tenant demo
+	$(COMPOSE) run --rm migrate /usr/local/bin/migrate seed-demo -tenant demo
 
 compose-up:
 	docker compose up --build

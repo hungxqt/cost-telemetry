@@ -27,6 +27,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/chargeback"
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
+	"github.com/hungxqt/cost-telemetry/internal/demo"
 	"github.com/hungxqt/cost-telemetry/internal/identity"
 	"github.com/hungxqt/cost-telemetry/internal/platform/app"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
@@ -57,6 +58,10 @@ commands:
                                        issue time-limited password + TOTP credentials (ADR-0008);
                                        outside local they are written to the Secrets Manager secret
   breakglass-revoke -tenant T -email E revoke break-glass credentials and end the user's sessions
+  seed-demo -tenant T [-period YYYY-MM]
+                                       fill a tenant that has cost data with demo users, cost centers, a
+                                       closed and approved period, a budget, tickets and reports (local
+                                       and dev only; the default period is last month)
 `
 
 func main() {
@@ -74,7 +79,7 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 	cmd, cmdArgs := args[0], args[1:]
 	switch cmd {
 	case "up", "status", "verify", "verify-integrity", "down-to", "bootstrap-tenant", "bootstrap-roles", "bootstrap-admin", "configure-sso",
-		"breakglass-issue", "breakglass-revoke":
+		"breakglass-issue", "breakglass-revoke", "seed-demo":
 	default:
 		_, _ = fmt.Fprint(errOut, usage)
 		return fmt.Errorf("unknown command %q", cmd)
@@ -122,6 +127,8 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 		return tenantAdminCommand(ctx, rt, pool, cmd, cmdArgs, errOut)
 	case "breakglass-issue", "breakglass-revoke":
 		return breakglass(ctx, rt, pool, cmd, cmdArgs, lookup, out, errOut)
+	case "seed-demo":
+		return seedDemo(ctx, rt, pool, cmdArgs, out, errOut)
 	case "bootstrap-roles":
 		iam, err := db.BootstrapRoles(ctx, pool)
 		if err != nil {
@@ -379,6 +386,42 @@ func breakglass(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cmd st
 	}
 	rt.Logger.InfoContext(ctx, "break-glass credentials stored", slog.String("secret_arn", *secretARN))
 	return nil
+}
+
+// seedDemo writes demo workflow data into a tenant that already has cost
+// data (internal/demo). It is refused in stg and prod.
+func seedDemo(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, args []string, out, errOut io.Writer) error {
+	fs := flag.NewFlagSet("seed-demo", flag.ContinueOnError)
+	fs.SetOutput(errOut)
+	tenantFlag := fs.String("tenant", "", "tenant ID")
+	periodFlag := fs.String("period", "", "billing period to close, YYYY-MM (default: last month)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if env := rt.Base.Environment; env != config.EnvLocal && env != config.EnvDev {
+		return fmt.Errorf("seed-demo is allowed only with CT_ENVIRONMENT=local or dev, not %s", env)
+	}
+	tenant, err := tenancy.ParseID(*tenantFlag)
+	if err != nil {
+		return err
+	}
+	opts := demo.Options{Tenant: tenant, Logger: rt.Logger}
+	if *periodFlag != "" {
+		if opts.Period, err = time.Parse("2006-01", *periodFlag); err != nil {
+			return fmt.Errorf("-period must be YYYY-MM: %w", err)
+		}
+	}
+	res, err := demo.NewSeeder(pool, rt.Logger).Seed(ctx, opts)
+	if errors.Is(err, demo.ErrSeeded) {
+		rt.Logger.InfoContext(ctx, "demo data already present; nothing to do", slog.String("tenant_id", tenant.String()))
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(res)
 }
 
 // tenantIntegrity is the result of verify-integrity for one tenant.

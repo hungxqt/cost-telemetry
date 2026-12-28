@@ -25,7 +25,7 @@ Tiêu chí hoàn thành: "Khoá kỳ và restatement tái tạo đúng số củ
 | Ticket | Loại chung, hành động, anomaly; SLA theo P1–P4 (setting `tickets.sla`); checklist bắt buộc trước khi đóng; timeline; ticket hành động chỉ `resolved` sau khi hành động được ghi implemented; kiểm D+1/D+7/D+30; rollback ghi lại hành động | `internal/ticket` |
 | Worker | Job `report.generate`, `report.schedule` (mỗi giờ), `ticket.sla` (5 phút), `ticket.followup` (mỗi giờ) | `cmd/worker` |
 | Quyền | 10 permission mới: `chargeback:read/manage/approve`, `reports:read/create/schedule`, `tickets:read/manage/respond/configure` | `internal/rbac` |
-| API | 27 route mới | `internal/httpapi/phase6.go`, OpenAPI 0.7.0 |
+| API | 27 route mới | `internal/httpapi/chargeback.go`, `reports.go`, `tickets.go`; OpenAPI 0.7.0 |
 | Thông báo | 6 loại sự kiện mới, có bản tiếng Việt: khoá kỳ, restatement, báo cáo sẵn sàng, ticket được giao, quá hạn SLA, tiết kiệm thấp hơn dự kiến | `internal/events`, `internal/notify` |
 | SPA | Màn Chargeback, Báo cáo, Ticket | `web/src/pages` |
 | Tài liệu | ADR-0013; runbook khoá kỳ và báo cáo, runbook ticket | `docs/adr`, `docs/runbooks` |

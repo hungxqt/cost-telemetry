@@ -24,7 +24,7 @@ Phần code của Giai đoạn 3 đã xong và được kiểm ở local và CI.
 | Pipeline | Bước `analyze` sau `reconcile` (Step Functions và `ingest analyze`); lượt lỗi phát `ingest.run_failed` | `internal/pipeline`, `infra/modules/cell/pipeline.tf` |
 | Break-glass | Mật khẩu Argon2id + TOTP, có hạn ≤ 24 giờ, khoá sau 5 lần sai, phiên ≤ 1 giờ; `migrate breakglass-issue/-revoke`; credential ghi vào Secrets Manager ngoài local | `internal/identity/breakglass.go`, `cmd/migrate` |
 | Dọn dữ liệu | Job `maintenance.cleanup` mỗi giờ: phiên, login request, yêu cầu duyệt quá hạn, credential break-glass hết hạn, outbox quá 90 ngày | `cmd/worker` |
-| API | 17 route mới: ngân sách (6), anomaly (4), kênh thông báo (6), break-glass (1); 6 permission mới | `internal/httpapi/phase3.go`, OpenAPI 0.4.0 |
+| API | 17 route mới: ngân sách (6), anomaly (4), kênh thông báo (6), break-glass (1); 6 permission mới | `internal/httpapi/budgets.go`, `anomalies.go`, `notifications.go`, `breakglass.go`; OpenAPI 0.4.0 |
 | SPA | Màn Ngân sách, màn Bất thường, kênh thông báo trong màn Quản trị, form đăng nhập khẩn cấp `#/breakglass` | `web/src/pages` |
 | Terraform | EventBridge bus mã hoá bằng KMS của cell; secret break-glass; quyền SES, EventBridge, SMTP secret cho worker; endpoint `events` và `email` khi không có NAT; egress SMTP; 2 alarm mới; `ce:GetAnomalies` trong role của khách | `infra/modules/cell/notifications.tf`, `deploy/customer` |
 | Runbook | Thông báo và EventBridge; break-glass | `docs/runbooks` |

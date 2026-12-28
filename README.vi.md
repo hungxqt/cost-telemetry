@@ -36,7 +36,7 @@
 | **Chuẩn hoá** | Chuyển CUR sang FOCUS bằng SQL trên DuckDB. Lake Parquet có manifest; mart theo ngày trong PostgreSQL |
 | **Phân tích** | Tổng quan, Cost Explorer (nhóm và lọc theo account, dịch vụ, Region, tag), số tiền là decimal chính xác |
 | **Ngân sách và bất thường** | Import ngân sách từ Excel, có version và maker-checker. Kết hợp quy tắc anomaly riêng với AWS Cost Anomaly Detection |
-| **Tối ưu** | Đề xuất từ Cost Optimization Hub, có bằng chứng CloudWatch, không đếm trùng tiết kiệm. Hỏi owner, duyệt hành động, bàn giao CSV cho quy trình change của khách |
+| **Tối ưu** | Đề xuất từ Cost Optimization Hub, có bằng chứng CloudWatch, không đếm trùng tiết kiệm. Độ phủ cam kết của usage compute và database. Hỏi owner, duyệt hành động, bàn giao CSV cho quy trình change của khách |
 | **Chargeback** | Phân bổ theo account hoặc tag, đối soát hoá đơn, khoá kỳ thành version bất biến có mã băm, restatement, journal |
 | **Báo cáo** | Báo cáo tháng và bảng chargeback dạng Excel, PDF (tiếng Việt) và gói bằng chứng ZIP có manifest SHA-256 |
 | **Ticket** | SLA theo mức ưu tiên, checklist trước khi đóng, theo dõi kết quả sau D+1/D+7/D+30, rollback |
@@ -147,9 +147,12 @@ docker compose run --rm ingest-worker /usr/local/bin/ingest sample -out /data/ex
 docker compose run --rm ingest-worker /usr/local/bin/ingest source add -tenant demo -id sample \
   -export file:///data/exports/sample-cur -tag-keys user_project,user_environment
 docker compose run --rm ingest-worker /usr/local/bin/ingest run -tenant demo
+
+# Dữ liệu workflow mẫu: người dùng, cost center, kỳ đã khoá và duyệt, ngân sách, ticket, báo cáo
+docker compose run --rm migrate /usr/local/bin/migrate seed-demo -tenant demo
 ```
 
-Mở `http://localhost:8080`. Ở chế độ `local`, mọi request là một người dùng phát triển có mọi quyền. Muốn thử maker-checker với hai người dùng thật (không cần IdP), xem phần break-glass trong [docs/development.md](docs/development.md).
+Trên Linux và macOS, `make demo` chạy toàn bộ các lệnh trên. Mở `http://localhost:8080`. Ở chế độ `local`, mọi request là một người dùng phát triển có mọi quyền. Muốn thử maker-checker với hai người dùng thật (không cần IdP), xem phần break-glass trong [docs/development.md](docs/development.md).
 
 Phát triển giao diện với hot reload: `cd web && npm ci && npm run dev`, rồi mở `http://localhost:5173`.
 

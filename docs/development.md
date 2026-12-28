@@ -38,7 +38,17 @@ docker compose run --rm ingest-worker /usr/local/bin/ingest sample -out /data/ex
 docker compose run --rm ingest-worker /usr/local/bin/ingest source add -tenant demo -id sample \
   -export file:///data/exports/sample-cur -tag-keys user_project,user_environment
 docker compose run --rm ingest-worker /usr/local/bin/ingest run -tenant demo
+docker compose run --rm migrate /usr/local/bin/migrate seed-demo -tenant demo
 ```
+
+`seed-demo` (chỉ ở `local` và `dev`) thêm dữ liệu workflow cho kỳ của tháng trước, qua đúng các service của API nên mọi bước đều có audit và maker-checker:
+
+- bốn người dùng `@example.com`: hai `tenant_admin` (một người duyệt vai trò `approver` cho người kia tạo), một chuyên viên FinOps kiêm vận hành, một `approver`;
+- bốn cost center, ánh xạ phần lớn account (phần còn lại ở "Chưa phân bổ"), hoá đơn khớp với mart và một điều chỉnh;
+- kỳ được khoá và approver duyệt; ngân sách ba tháng được import, gửi duyệt và duyệt;
+- ba ticket và hai yêu cầu báo cáo tháng (worker sinh file).
+
+Chạy lại lệnh không thay đổi gì. Trên Linux và macOS, `make demo` chạy toàn bộ các bước trên.
 
 Sau đó mở SPA: `cd web && npm run dev`, rồi vào `http://localhost:5173` (Vite chuyển `/api` sang `localhost:8080`).
 
