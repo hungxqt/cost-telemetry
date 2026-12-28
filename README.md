@@ -1,6 +1,8 @@
 # Cost Telemetry
 
-**Nền tảng FinOps cho AWS, triển khai riêng cho từng khách: chi phí, bất thường, tối ưu, chargeback và báo cáo, với quyền chỉ đọc vào account của khách.**
+**English** · [Tiếng Việt](README.vi.md)
+
+**A FinOps platform for AWS, deployed separately for each customer: cost, anomalies, optimization, chargeback and reporting, with read-only access to the customer's accounts.**
 
 [![ci](https://github.com/hungxqt/cost-telemetry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hungxqt/cost-telemetry/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
@@ -10,100 +12,100 @@
 
 ---
 
-## Mục lục
+## Contents
 
-- [Sản phẩm làm gì](#sản-phẩm-làm-gì)
-- [Kiến trúc](#kiến-trúc)
-- [Trạng thái](#trạng-thái)
-- [Công nghệ](#công-nghệ)
-- [Chạy thử ở local](#chạy-thử-ở-local)
-- [Kiểm thử và chất lượng](#kiểm-thử-và-chất-lượng)
-- [Cấu trúc repo](#cấu-trúc-repo)
-- [Tài liệu](#tài-liệu)
-- [Bảo mật](#bảo-mật)
-- [Quy tắc đóng góp](#quy-tắc-đóng-góp)
-- [Giấy phép](#giấy-phép)
+- [What it does](#what-it-does)
+- [Architecture](#architecture)
+- [Status](#status)
+- [Technology](#technology)
+- [Run it locally](#run-it-locally)
+- [Testing and quality](#testing-and-quality)
+- [Repository layout](#repository-layout)
+- [Documentation](#documentation)
+- [Security](#security)
+- [Contribution rules](#contribution-rules)
+- [License](#license)
 
-## Sản phẩm làm gì
+## What it does
 
-| Khu vực | Chức năng |
+| Area | Capabilities |
 |---|---|
-| **Thu thập** | Đọc CUR 2.0 qua AWS Data Exports bằng role chỉ đọc có ExternalId riêng cho mỗi nguồn. Đối soát với Cost Explorer. Lấy tối đa 13 tháng |
-| **Chuẩn hoá** | Chuyển CUR sang FOCUS bằng SQL trên DuckDB. Lake Parquet có manifest; mart theo ngày trong PostgreSQL |
-| **Phân tích** | Tổng quan, Cost Explorer (nhóm và lọc theo account, dịch vụ, Region, tag), số tiền là decimal chính xác |
-| **Ngân sách và bất thường** | Import ngân sách từ Excel, có version và maker-checker. Kết hợp quy tắc anomaly riêng với AWS Cost Anomaly Detection |
-| **Tối ưu** | Đề xuất từ Cost Optimization Hub, có bằng chứng CloudWatch, không đếm trùng tiết kiệm. Hỏi owner, duyệt hành động, bàn giao CSV cho quy trình change của khách |
-| **Chargeback** | Phân bổ theo account hoặc tag, đối soát hoá đơn, khoá kỳ thành version bất biến có mã băm, restatement, journal |
-| **Báo cáo** | Báo cáo tháng và bảng chargeback dạng Excel, PDF (tiếng Việt) và gói bằng chứng ZIP có manifest SHA-256 |
-| **Ticket** | SLA theo mức ưu tiên, checklist trước khi đóng, theo dõi kết quả sau D+1/D+7/D+30, rollback |
-| **Thông báo** | E-mail (SES hoặc SMTP), webhook có ký HMAC, Microsoft Teams, EventBridge |
-| **Trợ lý AI** (tuỳ chọn) | Hỏi đáp trên Amazon Bedrock trong Region của cell. Mọi con số trong câu trả lời phải lấy từ kết quả tool. Có guardrail, trần số câu hỏi và trần chi phí |
-| **Quản trị và audit** | SSO OIDC, RBAC 6 vai trò, maker-checker, break-glass có thời hạn, audit hash chain có bản sao Object Lock |
+| **Collection** | Reads CUR 2.0 through AWS Data Exports with a read-only role and a separate ExternalId for each source. Reconciles with Cost Explorer. Up to 13 months of history |
+| **Normalization** | Converts CUR to FOCUS with SQL on DuckDB. Parquet lake with manifests; daily mart in PostgreSQL |
+| **Analysis** | Overview and Cost Explorer (group and filter by account, service, Region, tag); amounts are exact decimals |
+| **Budgets and anomalies** | Budget import from Excel, with versions and maker-checker approval. Custom anomaly rules combined with AWS Cost Anomaly Detection |
+| **Optimization** | Recommendations from Cost Optimization Hub with CloudWatch evidence, without double-counting savings. Owner questions, action approval, and a CSV hand-off to the customer's change process |
+| **Chargeback** | Allocation by account or tag, invoice reconciliation, period close into immutable versions with content hashes, restatements, journals |
+| **Reports** | Monthly reports and chargeback statements as Excel, PDF (with Vietnamese text) and a ZIP evidence pack with a SHA-256 manifest |
+| **Tickets** | SLA by priority, a checklist before closing, result checks after D+1/D+7/D+30, rollback |
+| **Notifications** | E-mail (SES or SMTP), HMAC-signed webhooks, Microsoft Teams, EventBridge |
+| **AI assistant** (optional) | Questions and answers on Amazon Bedrock in the cell's Region. Every number in an answer must come from a tool result. Guardrail, question limits and a cost cap |
+| **Administration and audit** | OIDC single sign-on, RBAC with 6 roles, maker-checker, time-limited break-glass access, an audit hash chain with an Object Lock copy |
 
-Sản phẩm **không bao giờ thay đổi tài nguyên của khách**. Mọi quyền vào account của khách là quyền chỉ đọc.
+The product **never changes customer resources**. All access to customer accounts is read-only.
 
-## Kiến trúc
+## Architecture
 
-Mỗi khách chạy trong một **cell** riêng: một VPC, một DB và một lake. Cell nằm trong account do nhà cung cấp quản lý (Dedicated Cell) hoặc trong account của chính khách (Customer-Hosted Cell, chạy được không cần Internet qua VPC endpoint). Tenant context và Row Level Security có sẵn từ đầu, để sau này có thể thêm Pooled Cell (nhiều tenant dùng chung) mà không phải viết lại.
+Each customer runs in its own **cell**: one VPC, one database and one data lake. A cell runs either in an account managed by the provider (Dedicated Cell) or in the customer's own account (Customer-Hosted Cell, which also works without Internet access through VPC endpoints). Tenant context and Row Level Security are built in from the start, so shared multi-tenant cells (Pooled Cell) can be added later without a rewrite.
 
 ```mermaid
 flowchart LR
-    user([Người dùng]) -->|HTTPS| waf[WAF + ALB]
+    user([Users]) -->|HTTPS| waf[WAF + ALB]
     waf --> api["api<br/>REST + SPA"]
-    api --> pg[("PostgreSQL<br/>mart, workflow, audit<br/>RLS theo tenant")]
-    worker["worker<br/>job, thông báo, báo cáo"] --> pg
+    api --> pg[("PostgreSQL<br/>mart, workflow, audit<br/>RLS per tenant")]
+    worker["worker<br/>jobs, notifications, reports"] --> pg
     sfn[Step Functions] --> ingest["ingest<br/>collect → transform (DuckDB)<br/>→ mart → reconcile → analyze"]
     ingest --> lake[("S3 lake<br/>bronze / gold")]
     ingest --> pg
-    ingest -->|"AssumeRole + ExternalId<br/>chỉ đọc"| customer[("Account AWS của khách<br/>CUR 2.0, Cost Explorer,<br/>Cost Optimization Hub, CloudWatch")]
-    agent["agent (tuỳ chọn)<br/>Bedrock Converse + tool"] --> pg
+    ingest -->|"AssumeRole + ExternalId<br/>read-only"| customer[("Customer AWS accounts<br/>CUR 2.0, Cost Explorer,<br/>Cost Optimization Hub, CloudWatch")]
+    agent["agent (optional)<br/>Bedrock Converse + tools"] --> pg
     agent -->|in-Region| bedrock[Amazon Bedrock]
-    worker --> notify([E-mail, webhook, Teams, EventBridge])
-    pg -.->|"audit export mỗi giờ"| worm[("S3 Object Lock")]
+    worker --> notify([E-mail, webhooks, Teams, EventBridge])
+    pg -.->|"hourly audit export"| worm[("S3 Object Lock")]
 ```
 
-Một repo, một module Go, năm entrypoint: `api`, `worker`, `ingest`, `agent`, `migrate`. Tất cả dùng chung một module Terraform `cell` cho mọi mô hình triển khai. Chi tiết ở [docs/architecture.md](docs/architecture.md) và các [ADR](docs/adr/README.md).
+One repository, one Go module, five entrypoints: `api`, `worker`, `ingest`, `agent`, `migrate`. Every deployment model uses the same Terraform module, `cell`. Details are in [docs/architecture.md](docs/architecture.md) and the [ADRs](docs/adr/README.md).
 
-## Trạng thái
+## Status
 
-Phần code của Giai đoạn 0–6 đã xong và được kiểm ở local và CI. Giai đoạn 7 (sẵn sàng production) đã làm xong phần không cần AWS. **Chưa có cell nào chạy trên AWS.**
+The code for phases 0–6 is complete and tested locally and in CI. For phase 7 (production readiness), the work that does not need AWS is done. **No cell runs on AWS yet.**
 
-| Giai đoạn | Nội dung | Báo cáo |
+| Phase | Scope | Report |
 |---|---|---|
-| 0. Nền móng | Khung repo, cấu hình, RLS, OpenAPI, CI/CD, Terraform nền | [phase-0](docs/phase-0-report.md) |
-| 1. Lát cắt đầu tiên | Collector CUR 2.0, transform FOCUS, mart, pipeline, Tổng quan và Cost Explorer | [phase-1](docs/phase-1-report.md) |
-| 2. Bảo mật và đóng gói cell | SSO, phiên, RBAC, maker-checker, audit hash chain, WAF, Customer-Hosted | [phase-2](docs/phase-2-report.md) |
-| 3. Ngân sách, anomaly, thông báo | Import Excel, quy tắc anomaly, outbox, kênh thông báo, break-glass | [phase-3](docs/phase-3-report.md) |
-| 4. Telemetry và tối ưu | Cost Optimization Hub, bằng chứng CloudWatch, workflow owner, hành động | [phase-4](docs/phase-4-report.md) |
-| 5. Trợ lý AI | Vòng lặp Converse, kiểm số, giới hạn, guardrail, bộ đánh giá | [phase-5](docs/phase-5-report.md) |
-| 6. Báo cáo, chargeback, ticket | PDF/Excel, gói bằng chứng, khoá kỳ, restatement, journal, SLA | [phase-6](docs/phase-6-report.md) |
-| 7. Sẵn sàng production | Load test, cache mart, kiểm toàn vẹn sau khôi phục, checklist NFR. Còn cần AWS: diễn tập DR, pentest, review chi phí | [phase-7](docs/phase-7-report.md), [checklist](docs/production-readiness.md) |
+| 0. Foundation | Repository skeleton, configuration, RLS, OpenAPI, CI/CD, base Terraform | [phase-0](docs/phase-0-report.md) |
+| 1. First slice | CUR 2.0 collector, FOCUS transform, mart, pipeline, Overview and Cost Explorer | [phase-1](docs/phase-1-report.md) |
+| 2. Security and cell packaging | SSO, sessions, RBAC, maker-checker, audit hash chain, WAF, Customer-Hosted | [phase-2](docs/phase-2-report.md) |
+| 3. Budgets, anomalies, notifications | Excel import, anomaly rules, outbox, notification channels, break-glass | [phase-3](docs/phase-3-report.md) |
+| 4. Telemetry and optimization | Cost Optimization Hub, CloudWatch evidence, owner workflow, actions | [phase-4](docs/phase-4-report.md) |
+| 5. AI assistant | Converse loop, number verification, limits, guardrail, evaluation set | [phase-5](docs/phase-5-report.md) |
+| 6. Reports, chargeback, tickets | PDF/Excel, evidence packs, period close, restatements, journals, SLA | [phase-6](docs/phase-6-report.md) |
+| 7. Production readiness | Load test, mart cache, integrity check after restore, NFR checklist. Still needs AWS: DR drill, pentest, cost review | [phase-7](docs/phase-7-report.md), [checklist](docs/production-readiness.md) |
 
-Số đo local (100 account × 13 tháng, 1,59 triệu dòng mart): một lượt ingest đầy đủ mất 98 giây. API đọc đạt p95 16 ms ở 100 request/giây khi đã có cache, và 371 ms khi chưa có cache.
+Local measurements (100 accounts × 13 months, 1.59 million mart rows): a full ingest run takes 98 seconds. API reads reach p95 16 ms at 100 requests per second once cached, and 371 ms before the cache is filled.
 
-## Công nghệ
+## Technology
 
-| Phần | Lựa chọn |
+| Part | Choice |
 |---|---|
-| Backend | Go là ngôn ngữ backend duy nhất ([ADR-0009](docs/adr/0009-language-and-runtime.md)). CGO chỉ dùng trong `ingest` (DuckDB) |
-| Database | PostgreSQL 18, pgx, sqlc, goose; Row Level Security cho mọi bảng của tenant |
-| Dữ liệu | Parquet trên S3; transform SQL trên DuckDB nhúng ([ADR-0004](docs/adr/0004-ingest-and-lake-format.md)) |
-| Hàng đợi | Job trên PostgreSQL (`FOR UPDATE SKIP LOCKED`) và Step Functions cho pipeline ([ADR-0003](docs/adr/0003-async-jobs-and-orchestration.md)) |
-| AI | Amazon Bedrock Converse với tool use, viết trực tiếp bằng Go; chỉ in-Region khi chưa có phê duyệt ([ADR-0006](docs/adr/0006-llm-access.md)) |
-| Báo cáo | excelize (Excel), maroto (PDF) với font Noto Sans nhúng sẵn ([ADR-0013](docs/adr/0013-reports-chargeback-tickets.md)) |
-| Frontend | React 19, TypeScript, Vite; SPA tĩnh do API phục vụ, type sinh từ OpenAPI |
-| Hạ tầng | Terraform (module `cell`, `github-oidc`, `customer-read-role`, `state-backend`); ECS Fargate, RDS, S3, KMS, WAF |
-| CI/CD | GitHub Actions với OIDC, action ghim theo SHA, image ghim theo digest |
+| Backend | Go is the only backend language ([ADR-0009](docs/adr/0009-language-and-runtime.md)). CGO only in `ingest` (DuckDB) |
+| Database | PostgreSQL 18, pgx, sqlc, goose; Row Level Security on every tenant table |
+| Data | Parquet on S3; SQL transforms on embedded DuckDB ([ADR-0004](docs/adr/0004-ingest-and-lake-format.md)) |
+| Queue | Jobs in PostgreSQL (`FOR UPDATE SKIP LOCKED`) and Step Functions for the pipeline ([ADR-0003](docs/adr/0003-async-jobs-and-orchestration.md)) |
+| AI | Amazon Bedrock Converse with tool use, written directly in Go; in-Region only unless approved ([ADR-0006](docs/adr/0006-llm-access.md)) |
+| Reports | excelize (Excel) and maroto (PDF) with embedded Noto Sans fonts ([ADR-0013](docs/adr/0013-reports-chargeback-tickets.md)) |
+| Frontend | React 19, TypeScript, Vite; a static SPA served by the API, with types generated from OpenAPI |
+| Infrastructure | Terraform (modules `cell`, `github-oidc`, `customer-read-role`, `state-backend`); ECS Fargate, RDS, S3, KMS, WAF |
+| CI/CD | GitHub Actions with OIDC, actions pinned by SHA, images pinned by digest |
 
-## Chạy thử ở local
+## Run it locally
 
-Cần Docker, Go 1.27 và Node.js. Không cần tài khoản AWS.
+You need Docker, Go 1.27 and Node.js. No AWS account is needed.
 
 ```sh
-cp .env.example .env          # thay các placeholder <...> bằng mật khẩu chỉ dùng local
+cp .env.example .env          # replace the <...> placeholders with local-only passwords
 docker compose up --build     # postgres, migrate, api, worker, ingest-worker
 
-# Tenant demo với 13 tháng CUR 2.0 giả
+# A demo tenant with 13 months of synthetic CUR 2.0 data
 docker compose run --rm migrate /usr/local/bin/migrate bootstrap-tenant -id demo -name Demo
 docker compose run --rm ingest-worker /usr/local/bin/ingest sample -out /data/exports/sample-cur
 docker compose run --rm ingest-worker /usr/local/bin/ingest source add -tenant demo -id sample \
@@ -111,86 +113,88 @@ docker compose run --rm ingest-worker /usr/local/bin/ingest source add -tenant d
 docker compose run --rm ingest-worker /usr/local/bin/ingest run -tenant demo
 ```
 
-Mở `http://localhost:8080`. Ở chế độ `local`, mọi request là một người dùng phát triển có mọi quyền. Muốn thử maker-checker với hai người dùng thật (không cần IdP), xem phần break-glass trong [docs/development.md](docs/development.md).
+Open `http://localhost:8080`. In `local` mode, every request acts as one developer user with every permission. To try maker-checker with two real users (no identity provider needed), see the break-glass section of [docs/development.md](docs/development.md).
 
-Phát triển giao diện với hot reload: `cd web && npm ci && npm run dev`, rồi mở `http://localhost:5173`.
+For UI development with hot reload: `cd web && npm ci && npm run dev`, then open `http://localhost:5173`.
 
-## Kiểm thử và chất lượng
+## Testing and quality
 
 ```sh
-make check              # gofmt, golangci-lint, unit test, build, sqlc diff, web, Terraform (golangci-lint chỉ chạy ở local)
-make test-integration   # test với PostgreSQL thật trong Docker (testcontainers)
+make check              # gofmt, golangci-lint, unit tests, build, sqlc diff, web, Terraform (golangci-lint runs locally only)
+make test-integration   # tests against a real PostgreSQL in Docker (testcontainers)
 go run ./tools/loadtest -month 2026-11 -rate 20 -duration 60s   # load test (docs/runbooks/load-test.md)
 ```
 
-CI chạy 11 job trên mỗi push và pull request:
-- Go: gofmt, vet, unit test, build có và không có CGO, govulncheck;
-- integration test trên PostgreSQL thật;
-- kiểm code sinh bởi sqlc;
-- web: type khớp OpenAPI, lint, typecheck, test, build, npm audit;
-- Terraform: fmt, validate, test với provider giả;
-- build image `backend` và `ingest`;
-- transform trên linux/arm64;
-- Trivy (lỗ hổng, secret, cấu hình);
+CI runs 11 jobs on every push and pull request:
+- Go: gofmt, vet, unit tests, builds with and without CGO, govulncheck;
+- integration tests on a real PostgreSQL;
+- a check that sqlc-generated code is up to date;
+- web: types match OpenAPI, lint, typecheck, tests, build, npm audit;
+- Terraform: fmt, validate, tests with a mocked provider;
+- builds of the `backend` and `ingest` images;
+- the transform on linux/arm64;
+- Trivy (vulnerabilities, secrets, misconfiguration);
 - actionlint;
-- denylist.
+- the denylist check.
 
-Một số kiểm tra kiến trúc chạy như test: cấm `float32`/`float64` cho tiền, giới hạn nơi được import DuckDB và Bedrock, route và OpenAPI phải khớp nhau.
+Some architecture rules run as tests: no `float32`/`float64` for money, limits on where DuckDB and Bedrock may be imported, and routes must match the OpenAPI file.
 
-## Cấu trúc repo
+## Repository layout
 
 ```text
-cmd/                 entrypoint: api, worker, ingest, agent, migrate
+cmd/                 entrypoints: api, worker, ingest, agent, migrate
 internal/
-  platform/          cấu hình, log, trace, HTTP server, money (decimal)
-  db/                migrations (goose), queries và code sinh (sqlc), RLS
-  httpapi/           route, quyền, middleware bảo mật
+  platform/          configuration, logging, tracing, HTTP server, money (decimal)
+  db/                migrations (goose), queries and generated code (sqlc), RLS
+  httpapi/           routes, permissions, security middleware
   identity/ oidcauth/ rbac/ audit/
   cur/ transform/ lake/ pipeline/ cost/ semantic/
   budget/ anomaly/ events/ notify/
   optimize/ chargeback/ report/ ticket/ assistant/
-  archtest/          test kiến trúc
-api/openapi/         hợp đồng HTTP dùng chung Go ↔ TypeScript
+  archtest/          architecture tests
+api/openapi/         HTTP contract shared by Go and TypeScript
 web/                 SPA (React + TypeScript)
 infra/modules/       cell, github-oidc, customer-read-role, state-backend
 infra/stacks/        state-backend, ci-access, cell
-deploy/customer/     template CloudFormation cho role chỉ đọc của khách
-tools/loadtest/      công cụ load test (không nằm trong image)
-docs/                tài liệu tiếng Việt: yêu cầu, kiến trúc, ADR, runbook, báo cáo
+deploy/customer/     CloudFormation templates for the customer's read-only roles
+tools/loadtest/      load test tool (not part of any image)
+docs/                documentation in Vietnamese: requirements, architecture, ADRs, runbooks, reports
 ```
 
-## Tài liệu
+## Documentation
 
-| Tài liệu | Nội dung |
+The documents in `docs/` are written in Vietnamese.
+
+| Document | Content |
 |---|---|
-| [requirements.md](docs/requirements.md) | Mục tiêu, người dùng, chức năng F01–F20, yêu cầu phi chức năng |
-| [architecture.md](docs/architecture.md) | Thành phần, luồng chính, đa tenant, dữ liệu, bảo mật, vận hành |
-| [adr/](docs/adr/README.md) | 13 quyết định kiến trúc |
-| [roadmap.md](docs/roadmap.md) | Giai đoạn, effort, rủi ro |
-| [open-decisions.md](docs/open-decisions.md) | Quyết định đã chốt và còn mở |
-| [development.md](docs/development.md) | Môi trường, chạy local, kiểm thử, cấu hình `CT_*`, triển khai lần đầu |
-| [production-readiness.md](docs/production-readiness.md) | Trạng thái từng NFR và bằng chứng |
-| [runbooks/](docs/runbooks) | SSO, thông báo, break-glass, trợ lý AI, khoá kỳ, ticket, load test, khôi phục, cài Customer-Hosted, sự cố bảo mật |
+| [requirements.md](docs/requirements.md) | Goals, users, features F01–F20, non-functional requirements |
+| [architecture.md](docs/architecture.md) | Components, main flows, multi-tenancy, data, security, operations |
+| [adr/](docs/adr/README.md) | 13 architecture decision records |
+| [roadmap.md](docs/roadmap.md) | Phases, effort, risks |
+| [open-decisions.md](docs/open-decisions.md) | Settled and open decisions |
+| [development.md](docs/development.md) | Environment, local runs, testing, `CT_*` configuration, first deployment |
+| [production-readiness.md](docs/production-readiness.md) | Status and evidence for each NFR |
+| [runbooks/](docs/runbooks) | SSO, notifications, break-glass, AI assistant, period close, tickets, load test, restore, Customer-Hosted install, security incidents |
 
-## Bảo mật
+## Security
 
-- Baseline ở [ADR-0008](docs/adr/0008-security-baseline.md):
-  - TLS 1.3 ở ALB, WAF, KMS key riêng cho mỗi cell, xác thực IAM vào RDS;
-  - không có ECS Exec, container chỉ đọc, image distroless ghim theo digest;
-  - quyền IAM tối thiểu cho từng task.
-- Chống CSRF, CSP chặt, cookie `Secure`/`HttpOnly`/`SameSite`. Mặc định từ chối với mọi route.
-- Webhook chỉ gửi tới host trong allow-list, không theo redirect.
-- Audit chỉ ghi thêm, có hash chain, bản sao WORM; `migrate verify-integrity` kiểm lại sau khi khôi phục.
-- Báo cáo lỗ hổng: xem [SECURITY.md](SECURITY.md). Không mở issue công khai cho lỗ hổng.
+- Baseline in [ADR-0008](docs/adr/0008-security-baseline.md):
+  - TLS 1.3 at the ALB, WAF, a KMS key per cell, IAM authentication to RDS;
+  - no ECS Exec, read-only containers, distroless images pinned by digest;
+  - least-privilege IAM for each task.
+- CSRF protection, a strict CSP, `Secure`/`HttpOnly`/`SameSite` cookies. Every route is denied by default.
+- Webhooks go only to allow-listed hosts and never follow redirects.
+- The audit log is append-only, hash-chained and copied to WORM storage; `migrate verify-integrity` re-checks it after a restore.
+- Reporting vulnerabilities: see [SECURITY.md](SECURITY.md). Do not open public issues for vulnerabilities.
 
-## Quy tắc đóng góp
+## Contribution rules
 
-- Không đưa tên thương hiệu, tên khách hàng hay định danh liên quan vào bất kỳ file hoặc đường dẫn nào. CI kiểm bằng danh sách từ cấm nằm ngoài repo (`scripts/check-denylist.*`).
-- Không có account ID, Region, tên miền hay secret thật trong repo. File mẫu dùng placeholder `<...>`.
-- Tài liệu viết bằng tiếng Việt; code, comment, API, cấu hình, log và commit bằng tiếng Anh (D6).
-- Mỗi quyết định kiến trúc là một ADR trong `docs/adr/`. Hạ tầng chỉ thay đổi qua Terraform.
-- Số tài chính dùng `money.Decimal` và `NUMERIC`, không dùng số thực nhị phân ([ADR-0011](docs/adr/0011-financial-numbers.md)).
+- Do not put brand names, customer names or related identifiers in any file or path. CI checks this against a denylist kept outside the repository (`scripts/check-denylist.*`).
+- No real account IDs, Regions, domain names or secrets in the repository. Example files use `<...>` placeholders.
+- The README is in English (default) and Vietnamese; documents in `docs/` are in Vietnamese; code, comments, APIs, configuration, logs and commits are in English (D6).
+- Every architecture decision is an ADR in `docs/adr/`. Infrastructure changes only through Terraform.
+- Money uses `money.Decimal` and `NUMERIC`, never binary floating point ([ADR-0011](docs/adr/0011-financial-numbers.md)).
 
-## Giấy phép
+## License
 
-Repo chưa có giấy phép. Khi chưa có file `LICENSE`, mọi quyền được bảo lưu: mã nguồn công khai để xem, nhưng chưa được cấp quyền sử dụng, sửa đổi hay phân phối lại.
+The repository has no license yet. Without a `LICENSE` file, all rights are reserved: the source is public to read, but no permission is granted to use, modify or redistribute it.
