@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cost Telemetry API
-  version: 0.8.0
+  version: 0.9.0
   description: |
     HTTP contract between the SPA and the Go API. Every operation declares
     x-ct-permission; the Go route table must match this file (contract test).
@@ -223,6 +223,295 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DimensionValues"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/cost/lineage:
+    get:
+      operationId: getCostLineage
+      summary: >-
+        The source snapshots behind the mart rows of one month: delivery, schema version, normalizer version
+        and run, so that any number on a dashboard can be traced to the export it came from.
+      x-ct-permission: "cost:read"
+      parameters:
+        - name: month
+          in: query
+          description: Month as YYYY-MM; defaults to the current month (UTC).
+          schema:
+            type: string
+            pattern: "^\\d{4}-(0[1-9]|1[0-2])$"
+      responses:
+        "200":
+          description: The snapshots, newest billing period first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Lineage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/providers:
+    get:
+      operationId: listProviders
+      summary: >-
+        Data providers (AWS, Azure, Google Cloud), what each one supports and why not, and the tenant's state
+        for each provider (not connected, ok, stale, failed...). Contains no source configuration.
+      x-ct-permission: "cost:read"
+      responses:
+        "200":
+          description: Providers and their state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/sources:
+    get:
+      operationId: listSources
+      summary: Cost data sources of the tenant with their health and reconciliation outcome.
+      x-ct-permission: "sources:read"
+      responses:
+        "200":
+          description: Sources.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      operationId: createSource
+      summary: >-
+        Add an AWS CUR 2.0, Azure FOCUS or Google Cloud FOCUS source. The server generates the ExternalId (AWS)
+        or the federation audience (Azure, Google Cloud) that the customer's template must trust. Local file
+        sources can only be added with the ingest CLI.
+      x-ct-permission: "sources:manage"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SourceInput"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Source"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: A source with this ID or export location exists.
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/sources/conflicts:
+    get:
+      operationId: listSourceConflicts
+      summary: >-
+        Billing scope cells that two sources both contain and that are therefore loaded from one source only,
+        with the scope authority rules that decide them.
+      x-ct-permission: "sources:read"
+      responses:
+        "200":
+          description: Conflicting cells and authority rules.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceConflicts"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/sources/authorities:
+    put:
+      operationId: setScopeAuthority
+      summary: >-
+        Name the authoritative source of a billing account or sub account. Every source of the provider is
+        reloaded so that the mart follows the rule. Audited.
+      x-ct-permission: "sources:manage"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthorityRule"
+      responses:
+        "204":
+          description: Recorded; a reload is queued.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/sources/{source_id}:
+    get:
+      operationId: getSource
+      summary: One source with its health and reconciliation outcome.
+      x-ct-permission: "sources:read"
+      parameters:
+        - $ref: "#/components/parameters/SourceID"
+      responses:
+        "200":
+          description: The source.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Source"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      operationId: updateSource
+      summary: Enable or disable a source. A disabled source is not read; its published data stays.
+      x-ct-permission: "sources:manage"
+      parameters:
+        - $ref: "#/components/parameters/SourceID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SourcePatch"
+      responses:
+        "200":
+          description: The source.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Source"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/sources/{source_id}/check:
+    post:
+      operationId: checkSource
+      summary: >-
+        Test the connection of a source in the tenant's ingest task: authenticate, list the export and read its
+        metadata, without loading cost rows. The result appears in the source health.
+      x-ct-permission: "ingest:run"
+      parameters:
+        - $ref: "#/components/parameters/SourceID"
+      responses:
+        "202":
+          description: The test is queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobAccepted"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/sources/{source_id}/reload:
+    post:
+      operationId: reloadSource
+      summary: >-
+        Collect a billing period (or every period of the lookback) again in the next run, even when the delivery
+        has not changed. Reloading the same delivery gives the same result. Audited.
+      x-ct-permission: "ingest:run"
+      parameters:
+        - $ref: "#/components/parameters/SourceID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReloadRequest"
+      responses:
+        "202":
+          description: The reload and a run are queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReloadAccepted"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/sources/{source_id}/snapshots:
+    get:
+      operationId: listSourceSnapshots
+      summary: Latest deliveries of a source with their status and data quality checks.
+      x-ct-permission: "sources:read"
+      parameters:
+        - $ref: "#/components/parameters/SourceID"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 24
+      responses:
+        "200":
+          description: Snapshots, newest billing period first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SnapshotList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/sources/{source_id}/coverage:
+    get:
+      operationId: getSourceCoverage
+      summary: Billing scope cells of a source and whether each one is published, shadowed or in conflict.
+      x-ct-permission: "sources:read"
+      parameters:
+        - $ref: "#/components/parameters/SourceID"
+        - name: from
+          in: query
+          description: First billing period, YYYY-MM; defaults to two months ago.
+          schema:
+            type: string
+            pattern: "^\\d{4}-(0[1-9]|1[0-2])$"
+      responses:
+        "200":
+          description: The cells.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CoverageCells"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2021,6 +2310,13 @@ paths:
                 $ref: "#/components/schemas/Problem"
 components:
   parameters:
+    SourceID:
+      name: source_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
     Period:
       name: period
       in: path
@@ -2111,6 +2407,486 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
   schemas:
+    ProviderName:
+      type: string
+      enum: [aws, azure, gcp]
+    CapabilitySupport:
+      type: object
+      required: [supported, detail]
+      properties:
+        supported:
+          type: boolean
+        detail:
+          type: string
+          description: What is used, or why the capability is not supported.
+        assurance:
+          type: string
+          enum: [invoice, provider_api, same_origin, internal]
+    ProviderDescriptor:
+      type: object
+      required: [name, display_name, kinds, schemas, capabilities]
+      properties:
+        name:
+          $ref: "#/components/schemas/ProviderName"
+        display_name:
+          type: string
+        kinds:
+          type: array
+          items:
+            type: string
+            enum: [aws_cur2, azure_focus, gcp_focus]
+        schemas:
+          type: array
+          description: Export schema versions that have a normalizer.
+          items:
+            type: string
+        capabilities:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/CapabilitySupport"
+    ProviderStatus:
+      type: object
+      required: [provider, display_name, status, sources, healthy, reconciliation, statuses, messages, capabilities, sources_detail]
+      properties:
+        provider:
+          $ref: "#/components/schemas/ProviderName"
+        display_name:
+          type: string
+        status:
+          type: string
+          description: >-
+            not_connected, ok, no_data, stale, partial, overlap_conflict, not_configured, unavailable,
+            schema_unsupported, policy_blocked, permission_denied or failed (the worst of the provider's sources).
+        sources:
+          type: integer
+        healthy:
+          type: integer
+        last_success_at:
+          type: string
+          format: date-time
+        data_through:
+          type: string
+          format: date
+        reconciliation:
+          type: string
+          enum: [reconciled, cross_checked, mismatch, not_reconciled, unsupported]
+        statuses:
+          type: object
+          additionalProperties:
+            type: integer
+        messages:
+          type: array
+          items:
+            type: string
+        capabilities:
+          type: object
+          additionalProperties:
+            type: boolean
+        sources_detail:
+          type: array
+          items:
+            type: object
+            required: [id, name, status]
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              status:
+                type: string
+              data_through:
+                type: string
+    ProviderList:
+      type: object
+      required: [providers, status]
+      properties:
+        providers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProviderDescriptor"
+        status:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProviderStatus"
+    SourceIdentity:
+      type: object
+      required: [method]
+      description: What the customer's side must trust. Never a secret.
+      properties:
+        method:
+          type: string
+          enum: [assume_role, workload_identity, local]
+        external_id:
+          type: string
+        issuer:
+          type: string
+        subject:
+          type: string
+        audience:
+          type: string
+    SourceHealth:
+      type: object
+      required: [status, consecutive_failures]
+      properties:
+        status:
+          type: string
+          description: >-
+            ok, no_data, stale, partial, overlap_conflict, not_configured, unavailable, schema_unsupported,
+            policy_blocked, permission_denied, failed or disabled.
+        reason_code:
+          type: string
+        message:
+          type: string
+        last_attempt_at:
+          type: string
+          format: date-time
+        last_success_at:
+          type: string
+          format: date-time
+        consecutive_failures:
+          type: integer
+        data_through:
+          type: string
+          format: date
+    SourceReconciliation:
+      type: object
+      required: [reference, assurance, status, reconciled, checked_at]
+      properties:
+        reference:
+          type: string
+        assurance:
+          type: string
+          enum: [invoice, provider_api, same_origin, internal]
+        status:
+          type: string
+          enum: [passed, mismatch, partial, not_reconciled, unsupported, permission_denied, failed]
+        reconciled:
+          type: boolean
+          description: True only when an independent reference (invoice or provider API) passed.
+        message:
+          type: string
+        checked_at:
+          type: string
+          format: date-time
+    Source:
+      type: object
+      required: [id, name, kind, provider, enabled, scope_type, scope_id, location, identity, health, reconciliation, created_at]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [aws_cur2, azure_focus, gcp_focus]
+        provider:
+          $ref: "#/components/schemas/ProviderName"
+        enabled:
+          type: boolean
+        scope_type:
+          type: string
+        scope_id:
+          type: string
+        location:
+          type: string
+        identity:
+          $ref: "#/components/schemas/SourceIdentity"
+        health:
+          $ref: "#/components/schemas/SourceHealth"
+        reconciliation:
+          type: array
+          items:
+            $ref: "#/components/schemas/SourceReconciliation"
+        created_at:
+          type: string
+          format: date-time
+    SourceList:
+      type: object
+      required: [sources]
+      properties:
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/Source"
+    SourceInput:
+      type: object
+      required: [id, kind]
+      properties:
+        id:
+          type: string
+          pattern: "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+        name:
+          type: string
+          maxLength: 200
+        kind:
+          type: string
+          enum: [aws_cur2, azure_focus, gcp_focus]
+        aws:
+          type: object
+          required: [export_uri, role_arn]
+          properties:
+            export_uri:
+              type: string
+              description: s3://<bucket>/<prefix>/<export-name>
+            role_arn:
+              type: string
+            region:
+              type: string
+            scope_type:
+              type: string
+              enum: [payer, linked_account]
+            scope_id:
+              type: string
+        azure:
+          type: object
+          required: [entra_tenant_id, client_id, storage_account, container, export_name, billing_scope, scope_type]
+          properties:
+            entra_tenant_id:
+              type: string
+            client_id:
+              type: string
+              description: Client ID of the user-assigned managed identity or app registration.
+            storage_account:
+              type: string
+            container:
+              type: string
+            root_path:
+              type: string
+            export_name:
+              type: string
+            billing_scope:
+              type: string
+              description: Resource ID of the export scope. Management groups are not supported for FOCUS exports.
+            scope_type:
+              type: string
+              enum: [billing_account, billing_profile, invoice_section, enrollment, department, enrollment_account, customer,
+                     subscription, resource_group]
+            reconcile:
+              type: boolean
+              description: Compare with the Cost Management Query API (needs Cost Management Reader).
+        gcp:
+          type: object
+          required: [billing_account_id, project_id, dataset_id, table_id, job_project_id, location, wif_provider]
+          properties:
+            billing_account_id:
+              type: string
+            project_id:
+              type: string
+            dataset_id:
+              type: string
+            table_id:
+              type: string
+            job_project_id:
+              type: string
+              description: Project that runs and pays for the BigQuery queries.
+            location:
+              type: string
+            wif_provider:
+              type: string
+            service_account:
+              type: string
+            max_bytes_billed:
+              type: integer
+              format: int64
+            standard_export_table:
+              type: string
+              description: project.dataset.table of the standard usage cost export, for a same-origin cross-check.
+    SourcePatch:
+      type: object
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+    JobAccepted:
+      type: object
+      required: [job_id]
+      properties:
+        job_id:
+          type: string
+    ReloadRequest:
+      type: object
+      required: [reason]
+      properties:
+        billing_period:
+          type: string
+          description: YYYY-MM; empty reloads every period of the lookback.
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 1000
+    ReloadAccepted:
+      type: object
+      required: [request_id]
+      properties:
+        request_id:
+          type: string
+    QualityCheck:
+      type: object
+      required: [name, status, detail]
+      properties:
+        name:
+          type: string
+        status:
+          type: string
+          enum: [pass, warn, fail]
+        detail:
+          type: string
+    Snapshot:
+      type: object
+      required: [id, billing_period, delivery_id, schema_version, normalization_version, format, status, file_count,
+                 byte_count, run_id, created_at, checks]
+      properties:
+        id:
+          type: string
+        billing_period:
+          type: string
+        delivery_id:
+          type: string
+        delivered_at:
+          type: string
+          format: date-time
+        schema_version:
+          type: string
+        normalization_version:
+          type: string
+        format:
+          type: string
+        status:
+          type: string
+          enum: [collected, published, rejected, superseded]
+        status_reason:
+          type: string
+        source_rows:
+          type: integer
+          format: int64
+        rows_read:
+          type: integer
+          format: int64
+        file_count:
+          type: integer
+        byte_count:
+          type: integer
+          format: int64
+        run_id:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        published_at:
+          type: string
+          format: date-time
+        checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/QualityCheck"
+    SnapshotList:
+      type: object
+      required: [snapshots]
+      properties:
+        snapshots:
+          type: array
+          items:
+            $ref: "#/components/schemas/Snapshot"
+    CoverageCell:
+      type: object
+      required: [billing_period, provider, billing_account_id, sub_account_id, currency, status, source_id, billed_cost, line_items]
+      properties:
+        billing_period:
+          type: string
+        provider:
+          $ref: "#/components/schemas/ProviderName"
+        billing_account_id:
+          type: string
+        sub_account_id:
+          type: string
+        currency:
+          type: string
+        status:
+          type: string
+          enum: [published, shadowed, conflict]
+        owner_source_id:
+          type: string
+          description: The source whose rows are in the mart, for shadowed and conflict cells.
+        source_id:
+          type: string
+        billed_cost:
+          $ref: "#/components/schemas/Decimal"
+        line_items:
+          type: integer
+          format: int64
+    CoverageCells:
+      type: object
+      required: [cells]
+      properties:
+        cells:
+          type: array
+          items:
+            $ref: "#/components/schemas/CoverageCell"
+    AuthorityRule:
+      type: object
+      required: [provider, billing_account_id, source_id, reason]
+      properties:
+        provider:
+          $ref: "#/components/schemas/ProviderName"
+        billing_account_id:
+          type: string
+        sub_account_id:
+          type: string
+          description: Empty for the whole billing account.
+        source_id:
+          type: string
+        reason:
+          type: string
+          minLength: 3
+          maxLength: 1000
+    SourceConflicts:
+      type: object
+      required: [conflicts, authorities]
+      properties:
+        conflicts:
+          type: array
+          items:
+            $ref: "#/components/schemas/CoverageCell"
+        authorities:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuthorityRule"
+    LineageItem:
+      type: object
+      required: [source_id, provider, billing_period, snapshot_id, delivery_id, schema_version, normalization_version, run_id, line_items]
+      properties:
+        source_id:
+          type: string
+        provider:
+          $ref: "#/components/schemas/ProviderName"
+        billing_period:
+          type: string
+        snapshot_id:
+          type: string
+        delivery_id:
+          type: string
+        schema_version:
+          type: string
+        normalization_version:
+          type: string
+        run_id:
+          type: string
+        published_at:
+          type: string
+          format: date-time
+        line_items:
+          type: integer
+          format: int64
+    Lineage:
+      type: object
+      required: [month, lineage]
+      properties:
+        month:
+          type: string
+        lineage:
+          type: array
+          items:
+            $ref: "#/components/schemas/LineageItem"
     Decimal:
       description: Exact decimal number as a string, never a binary float (ADR-0011).
       type: string
@@ -2244,6 +3020,17 @@ components:
           $ref: "#/components/schemas/Decimal"
         within_tolerance:
           type: boolean
+        assurance:
+          type: string
+          enum: [invoice, provider_api, same_origin, internal]
+          description: How independent the reference is from the export.
+        reconciled:
+          type: boolean
+          description: True only when within tolerance and the reference is independent (invoice or provider API).
+        cost_basis:
+          type: string
+        period_basis:
+          type: string
         checked_at:
           type: string
           format: date-time
@@ -3517,6 +4304,8 @@ components:
       type: object
       required: [amount, difference, within_tolerance]
       properties:
+        name: { type: string, description: "cost_explorer, azure_cost_query or gcp_standard_export" }
+        assurance: { type: string, enum: [provider_api, same_origin] }
         amount: { $ref: "#/components/schemas/Decimal" }
         difference: { $ref: "#/components/schemas/Decimal" }
         within_tolerance: { type: boolean }
@@ -3529,6 +4318,12 @@ components:
         currency: { type: string }
         mart_billed_cost: { $ref: "#/components/schemas/Decimal" }
         cost_explorer: { $ref: "#/components/schemas/ReconciliationReference" }
+        provider_api:
+          $ref: "#/components/schemas/ReconciliationReference"
+          description: An independent provider API (Cost Explorer, Azure Cost Management); decides when there is no invoice.
+        cross_check:
+          $ref: "#/components/schemas/ReconciliationReference"
+          description: A same-origin cross-check (GCP standard export); shown, never decides.
         invoice: { $ref: "#/components/schemas/ReconciliationReference" }
         ok: { type: boolean }
     PeriodVersion:

@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hungxqt/cost-telemetry/internal/audit"
+	"github.com/hungxqt/cost-telemetry/internal/blob"
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/ingestctl"
@@ -181,6 +182,15 @@ func invalid(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...))
 }
 
+func hasDotSegment(p string) bool {
+	for _, s := range strings.Split(p, "/") {
+		if s == "." || s == ".." {
+			return true
+		}
+	}
+	return false
+}
+
 // NewAudience returns a random federation audience.
 func NewAudience() string {
 	var b [16]byte
@@ -262,7 +272,7 @@ func (s *Service) validate(in CreateInput) (row, error) {
 			return r, invalid("storage_account and container must be valid Azure Storage names")
 		}
 		a.RootPath = strings.Trim(a.RootPath, "/")
-		if !rootPathPattern.MatchString(a.RootPath) || len(a.RootPath) > 512 {
+		if !rootPathPattern.MatchString(a.RootPath) || len(a.RootPath) > 512 || hasDotSegment(a.RootPath) {
 			return r, invalid("root_path must be a directory path without '..'")
 		}
 		if !exportNamePattern.MatchString(a.ExportName) {
@@ -284,7 +294,7 @@ func (s *Service) validate(in CreateInput) (row, error) {
 			if !s.AllowFileSources {
 				return r, invalid("local_dir is only allowed in the local environment")
 			}
-			p.ExportUri = "file://" + strings.TrimRight(a.LocalDir, "/")
+			p.ExportUri = blob.FileURI(strings.TrimRight(a.LocalDir, "/"))
 		} else {
 			aud := NewAudience()
 			p.FederationAudience = &aud
@@ -338,7 +348,7 @@ func (s *Service) validate(in CreateInput) (row, error) {
 			if !s.AllowFileSources {
 				return r, invalid("local_dir is only allowed in the local environment")
 			}
-			p.ExportUri = "file://" + strings.TrimRight(g.LocalDir, "/")
+			p.ExportUri = blob.FileURI(strings.TrimRight(g.LocalDir, "/"))
 		} else {
 			aud := NewAudience()
 			p.FederationAudience = &aud
@@ -665,7 +675,7 @@ func (s *Service) Snapshots(ctx context.Context, tenant tenancy.ID, id string, l
 		} else if err != nil {
 			return err
 		}
-		rows, err := q.ListSnapshots(ctx, dbgen.ListSnapshotsParams{SourceID: id, MaxRows: int32(min(max(limit, 1), 100))}) //nolint:gosec // bounded
+		rows, err := q.ListSnapshots(ctx, dbgen.ListSnapshotsParams{SourceID: id, MaxRows: int32(min(max(limit, 1), 100))})
 		if err != nil {
 			return err
 		}

@@ -37,6 +37,24 @@ var importRules = map[string][]string{
 	"github.com/hungxqt/cost-telemetry/internal/transform": {"cmd/ingest", "internal/pipeline"},
 	// Synthetic data is for development commands and tests, never for serving.
 	"github.com/hungxqt/cost-telemetry/internal/devdata": {"cmd/ingest"},
+	// Provider adapters are wired by the ingest entrypoint and the pipeline
+	// tests only. Business logic (mart, budgets, chargeback, reports,
+	// anomalies, assistant, API) works on the normalised mart and never
+	// imports a provider (ADR-0014). devdata writes GCP rows in the
+	// collector's own format.
+	"github.com/hungxqt/cost-telemetry/internal/provider/aws":   {"cmd/ingest"},
+	"github.com/hungxqt/cost-telemetry/internal/provider/azure": {"cmd/ingest"},
+	"github.com/hungxqt/cost-telemetry/internal/provider/gcp":   {"cmd/ingest", "internal/devdata"},
+	// Outbound identity federation issues credentials for customer clouds:
+	// only the ingest entrypoint and the provider adapters use it.
+	"github.com/hungxqt/cost-telemetry/internal/federation": {"cmd/ingest", "internal/provider/azure", "internal/provider/gcp"},
+	// AWS customer APIs used for cost data stay in the AWS adapter; the
+	// cell's own AWS services (S3 lake, EventBridge, SES, Secrets Manager,
+	// Step Functions, RDS) are hosting infrastructure and are not limited.
+	"github.com/aws/aws-sdk-go-v2/service/costexplorer/...":        {"internal/provider/aws", "internal/anomaly"},
+	"github.com/aws/aws-sdk-go-v2/service/costoptimizationhub/...": {"internal/provider/aws", "internal/optimize"},
+	"github.com/aws/aws-sdk-go-v2/credentials/stscreds":            {"internal/provider/aws"},
+	"github.com/aws/aws-sdk-go-v2/service/sts":                     {"internal/provider/aws", "internal/federation", "cmd/ingest"},
 	// The standard log package bypasses structured logging; use log/slog.
 	"log": {},
 }

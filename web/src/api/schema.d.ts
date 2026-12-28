@@ -157,6 +157,178 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cost/lineage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The source snapshots behind the mart rows of one month: delivery, schema version, normalizer version and run, so that any number on a dashboard can be traced to the export it came from. */
+        get: operations["getCostLineage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Data providers (AWS, Azure, Google Cloud), what each one supports and why not, and the tenant's state for each provider (not connected, ok, stale, failed...). Contains no source configuration. */
+        get: operations["listProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cost data sources of the tenant with their health and reconciliation outcome. */
+        get: operations["listSources"];
+        put?: never;
+        /** Add an AWS CUR 2.0, Azure FOCUS or Google Cloud FOCUS source. The server generates the ExternalId (AWS) or the federation audience (Azure, Google Cloud) that the customer's template must trust. Local file sources can only be added with the ingest CLI. */
+        post: operations["createSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Billing scope cells that two sources both contain and that are therefore loaded from one source only, with the scope authority rules that decide them. */
+        get: operations["listSourceConflicts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/authorities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Name the authoritative source of a billing account or sub account. Every source of the provider is reloaded so that the mart follows the rule. Audited. */
+        put: operations["setScopeAuthority"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/{source_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One source with its health and reconciliation outcome. */
+        get: operations["getSource"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Enable or disable a source. A disabled source is not read; its published data stays. */
+        patch: operations["updateSource"];
+        trace?: never;
+    };
+    "/api/v1/sources/{source_id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test the connection of a source in the tenant's ingest task: authenticate, list the export and read its metadata, without loading cost rows. The result appears in the source health. */
+        post: operations["checkSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/{source_id}/reload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Collect a billing period (or every period of the lookback) again in the next run, even when the delivery has not changed. Reloading the same delivery gives the same result. Audited. */
+        post: operations["reloadSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/{source_id}/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Latest deliveries of a source with their status and data quality checks. */
+        get: operations["listSourceSnapshots"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sources/{source_id}/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Billing scope cells of a source and whether each one is published, shadowed or in conflict. */
+        get: operations["getSourceCoverage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ingest/runs": {
         parameters: {
             query?: never;
@@ -1244,6 +1416,251 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        ProviderName: "aws" | "azure" | "gcp";
+        CapabilitySupport: {
+            supported: boolean;
+            /** @description What is used, or why the capability is not supported. */
+            detail: string;
+            /** @enum {string} */
+            assurance?: "invoice" | "provider_api" | "same_origin" | "internal";
+        };
+        ProviderDescriptor: {
+            name: components["schemas"]["ProviderName"];
+            display_name: string;
+            kinds: ("aws_cur2" | "azure_focus" | "gcp_focus")[];
+            /** @description Export schema versions that have a normalizer. */
+            schemas: string[];
+            capabilities: {
+                [key: string]: components["schemas"]["CapabilitySupport"];
+            };
+        };
+        ProviderStatus: {
+            provider: components["schemas"]["ProviderName"];
+            display_name: string;
+            /** @description not_connected, ok, no_data, stale, partial, overlap_conflict, not_configured, unavailable, schema_unsupported, policy_blocked, permission_denied or failed (the worst of the provider's sources). */
+            status: string;
+            sources: number;
+            healthy: number;
+            /** Format: date-time */
+            last_success_at?: string;
+            /** Format: date */
+            data_through?: string;
+            /** @enum {string} */
+            reconciliation: "reconciled" | "cross_checked" | "mismatch" | "not_reconciled" | "unsupported";
+            statuses: {
+                [key: string]: number;
+            };
+            messages: string[];
+            capabilities: {
+                [key: string]: boolean;
+            };
+            sources_detail: {
+                id: string;
+                name: string;
+                status: string;
+                data_through?: string;
+            }[];
+        };
+        ProviderList: {
+            providers: components["schemas"]["ProviderDescriptor"][];
+            status: components["schemas"]["ProviderStatus"][];
+        };
+        /** @description What the customer's side must trust. Never a secret. */
+        SourceIdentity: {
+            /** @enum {string} */
+            method: "assume_role" | "workload_identity" | "local";
+            external_id?: string;
+            issuer?: string;
+            subject?: string;
+            audience?: string;
+        };
+        SourceHealth: {
+            /** @description ok, no_data, stale, partial, overlap_conflict, not_configured, unavailable, schema_unsupported, policy_blocked, permission_denied, failed or disabled. */
+            status: string;
+            reason_code?: string;
+            message?: string;
+            /** Format: date-time */
+            last_attempt_at?: string;
+            /** Format: date-time */
+            last_success_at?: string;
+            consecutive_failures: number;
+            /** Format: date */
+            data_through?: string;
+        };
+        SourceReconciliation: {
+            reference: string;
+            /** @enum {string} */
+            assurance: "invoice" | "provider_api" | "same_origin" | "internal";
+            /** @enum {string} */
+            status: "passed" | "mismatch" | "partial" | "not_reconciled" | "unsupported" | "permission_denied" | "failed";
+            /** @description True only when an independent reference (invoice or provider API) passed. */
+            reconciled: boolean;
+            message?: string;
+            /** Format: date-time */
+            checked_at: string;
+        };
+        Source: {
+            id: string;
+            name: string;
+            /** @enum {string} */
+            kind: "aws_cur2" | "azure_focus" | "gcp_focus";
+            provider: components["schemas"]["ProviderName"];
+            enabled: boolean;
+            scope_type: string;
+            scope_id: string;
+            location: string;
+            identity: components["schemas"]["SourceIdentity"];
+            health: components["schemas"]["SourceHealth"];
+            reconciliation: components["schemas"]["SourceReconciliation"][];
+            /** Format: date-time */
+            created_at: string;
+        };
+        SourceList: {
+            sources: components["schemas"]["Source"][];
+        };
+        SourceInput: {
+            id: string;
+            name?: string;
+            /** @enum {string} */
+            kind: "aws_cur2" | "azure_focus" | "gcp_focus";
+            aws?: {
+                /** @description s3://<bucket>/<prefix>/<export-name> */
+                export_uri: string;
+                role_arn: string;
+                region?: string;
+                /** @enum {string} */
+                scope_type?: "payer" | "linked_account";
+                scope_id?: string;
+            };
+            azure?: {
+                entra_tenant_id: string;
+                /** @description Client ID of the user-assigned managed identity or app registration. */
+                client_id: string;
+                storage_account: string;
+                container: string;
+                root_path?: string;
+                export_name: string;
+                /** @description Resource ID of the export scope. Management groups are not supported for FOCUS exports. */
+                billing_scope: string;
+                /** @enum {string} */
+                scope_type: "billing_account" | "billing_profile" | "invoice_section" | "enrollment" | "department" | "enrollment_account" | "customer" | "subscription" | "resource_group";
+                /** @description Compare with the Cost Management Query API (needs Cost Management Reader). */
+                reconcile?: boolean;
+            };
+            gcp?: {
+                billing_account_id: string;
+                project_id: string;
+                dataset_id: string;
+                table_id: string;
+                /** @description Project that runs and pays for the BigQuery queries. */
+                job_project_id: string;
+                location: string;
+                wif_provider: string;
+                service_account?: string;
+                /** Format: int64 */
+                max_bytes_billed?: number;
+                /** @description project.dataset.table of the standard usage cost export, for a same-origin cross-check. */
+                standard_export_table?: string;
+            };
+        };
+        SourcePatch: {
+            enabled: boolean;
+        };
+        JobAccepted: {
+            job_id: string;
+        };
+        ReloadRequest: {
+            /** @description YYYY-MM; empty reloads every period of the lookback. */
+            billing_period?: string;
+            reason: string;
+        };
+        ReloadAccepted: {
+            request_id: string;
+        };
+        QualityCheck: {
+            name: string;
+            /** @enum {string} */
+            status: "pass" | "warn" | "fail";
+            detail: string;
+        };
+        Snapshot: {
+            id: string;
+            billing_period: string;
+            delivery_id: string;
+            /** Format: date-time */
+            delivered_at?: string;
+            schema_version: string;
+            normalization_version: string;
+            format: string;
+            /** @enum {string} */
+            status: "collected" | "published" | "rejected" | "superseded";
+            status_reason?: string;
+            /** Format: int64 */
+            source_rows?: number;
+            /** Format: int64 */
+            rows_read?: number;
+            file_count: number;
+            /** Format: int64 */
+            byte_count: number;
+            run_id: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            published_at?: string;
+            checks: components["schemas"]["QualityCheck"][];
+        };
+        SnapshotList: {
+            snapshots: components["schemas"]["Snapshot"][];
+        };
+        CoverageCell: {
+            billing_period: string;
+            provider: components["schemas"]["ProviderName"];
+            billing_account_id: string;
+            sub_account_id: string;
+            currency: string;
+            /** @enum {string} */
+            status: "published" | "shadowed" | "conflict";
+            /** @description The source whose rows are in the mart, for shadowed and conflict cells. */
+            owner_source_id?: string;
+            source_id: string;
+            billed_cost: components["schemas"]["Decimal"];
+            /** Format: int64 */
+            line_items: number;
+        };
+        CoverageCells: {
+            cells: components["schemas"]["CoverageCell"][];
+        };
+        AuthorityRule: {
+            provider: components["schemas"]["ProviderName"];
+            billing_account_id: string;
+            /** @description Empty for the whole billing account. */
+            sub_account_id?: string;
+            source_id: string;
+            reason: string;
+        };
+        SourceConflicts: {
+            conflicts: components["schemas"]["CoverageCell"][];
+            authorities: components["schemas"]["AuthorityRule"][];
+        };
+        LineageItem: {
+            source_id: string;
+            provider: components["schemas"]["ProviderName"];
+            billing_period: string;
+            snapshot_id: string;
+            delivery_id: string;
+            schema_version: string;
+            normalization_version: string;
+            run_id: string;
+            /** Format: date-time */
+            published_at?: string;
+            /** Format: int64 */
+            line_items: number;
+        };
+        Lineage: {
+            month: string;
+            lineage: components["schemas"]["LineageItem"][];
+        };
         /** @description Exact decimal number as a string, never a binary float (ADR-0011). */
         Decimal: string;
         CommitmentCoverage: {
@@ -1311,6 +1728,15 @@ export interface components {
             mart_amount: components["schemas"]["Decimal"];
             difference_ratio?: components["schemas"]["Decimal"];
             within_tolerance: boolean;
+            /**
+             * @description How independent the reference is from the export.
+             * @enum {string}
+             */
+            assurance?: "invoice" | "provider_api" | "same_origin" | "internal";
+            /** @description True only when within tolerance and the reference is independent (invoice or provider API). */
+            reconciled?: boolean;
+            cost_basis?: string;
+            period_basis?: string;
             /** Format: date-time */
             checked_at: string;
         };
@@ -1940,6 +2366,10 @@ export interface components {
             total: components["schemas"]["Decimal"];
         };
         ReconciliationReference: {
+            /** @description cost_explorer, azure_cost_query or gcp_standard_export */
+            name?: string;
+            /** @enum {string} */
+            assurance?: "provider_api" | "same_origin";
             amount: components["schemas"]["Decimal"];
             difference: components["schemas"]["Decimal"];
             within_tolerance: boolean;
@@ -1950,6 +2380,10 @@ export interface components {
             currency: string;
             mart_billed_cost: components["schemas"]["Decimal"];
             cost_explorer?: components["schemas"]["ReconciliationReference"];
+            /** @description An independent provider API (Cost Explorer, Azure Cost Management); decides when there is no invoice. */
+            provider_api?: components["schemas"]["ReconciliationReference"];
+            /** @description A same-origin cross-check (GCP standard export); shown, never decides. */
+            cross_check?: components["schemas"]["ReconciliationReference"];
             invoice?: components["schemas"]["ReconciliationReference"];
             ok: boolean;
         };
@@ -2250,6 +2684,7 @@ export interface components {
         };
     };
     parameters: {
+        SourceID: string;
         /** @description Billing period, YYYY-MM. */
         Period: string;
         Version: number;
@@ -2511,6 +2946,326 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DimensionValues"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getCostLineage: {
+        parameters: {
+            query?: {
+                /** @description Month as YYYY-MM; defaults to the current month (UTC). */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The snapshots, newest billing period first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lineage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Providers and their state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sources. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceInput"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description A source with this ID or export location exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSourceConflicts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Conflicting cells and authority rules. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceConflicts"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    setScopeAuthority: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthorityRule"];
+            };
+        };
+        responses: {
+            /** @description Recorded; a reload is queued. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: components["parameters"]["SourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The source. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: components["parameters"]["SourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourcePatch"];
+            };
+        };
+        responses: {
+            /** @description The source. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    checkSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: components["parameters"]["SourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The test is queued. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAccepted"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    reloadSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: components["parameters"]["SourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReloadRequest"];
+            };
+        };
+        responses: {
+            /** @description The reload and a run are queued. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReloadAccepted"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listSourceSnapshots: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                source_id: components["parameters"]["SourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Snapshots, newest billing period first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getSourceCoverage: {
+        parameters: {
+            query?: {
+                /** @description First billing period, YYYY-MM; defaults to two months ago. */
+                from?: string;
+            };
+            header?: never;
+            path: {
+                source_id: components["parameters"]["SourceID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cells. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoverageCells"];
                 };
             };
             400: components["responses"]["BadRequest"];

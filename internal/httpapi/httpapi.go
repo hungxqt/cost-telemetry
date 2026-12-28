@@ -67,6 +67,8 @@ type Deps struct {
 	Chargeback ChargebackService
 	Reports    ReportService
 	Tickets    TicketService
+	// Cost data sources of every provider; nil hides the routes' data.
+	Sources SourceService
 	// SPA, when set, is served for GET requests outside /api/ (ADR-0007).
 	SPA fs.FS
 }
@@ -91,6 +93,7 @@ func Routes(d Deps) []Route {
 	cb := chargebackHandlers{serviceBase: base, chargeback: d.Chargeback}
 	rp := reportHandlers{serviceBase: base, reports: d.Reports}
 	tk := ticketHandlers{serviceBase: base, tickets: d.Tickets}
+	sr := sourceHandlers{serviceBase: base, sources: d.Sources}
 	routes := []Route{
 		{Method: http.MethodGet, Path: "/healthz", Permission: PermissionPublic, Handler: healthz},
 		{Method: http.MethodGet, Path: "/readyz", Permission: PermissionPublic, Handler: readyz(d.Logger, d.DB)},
@@ -101,6 +104,18 @@ func Routes(d Deps) []Route {
 		{Method: http.MethodGet, Path: "/api/v1/cost/coverage", Permission: PermissionCostRead, Handler: c.coverage},
 		{Method: http.MethodPost, Path: "/api/v1/cost/query", Permission: PermissionCostRead, Handler: c.query},
 		{Method: http.MethodGet, Path: "/api/v1/cost/dimensions/{dimension}/values", Permission: PermissionCostRead, Handler: c.dimensionValues},
+		{Method: http.MethodGet, Path: "/api/v1/cost/lineage", Permission: PermissionCostRead, Handler: sr.lineage},
+		{Method: http.MethodGet, Path: "/api/v1/providers", Permission: PermissionCostRead, Handler: sr.providers},
+		{Method: http.MethodGet, Path: "/api/v1/sources", Permission: PermissionSourcesRead, Handler: sr.listSources},
+		{Method: http.MethodPost, Path: "/api/v1/sources", Permission: PermissionSourcesManage, Handler: sr.createSource},
+		{Method: http.MethodGet, Path: "/api/v1/sources/conflicts", Permission: PermissionSourcesRead, Handler: sr.conflicts},
+		{Method: http.MethodPut, Path: "/api/v1/sources/authorities", Permission: PermissionSourcesManage, Handler: sr.setAuthority},
+		{Method: http.MethodGet, Path: "/api/v1/sources/{source_id}", Permission: PermissionSourcesRead, Handler: sr.getSource},
+		{Method: http.MethodPatch, Path: "/api/v1/sources/{source_id}", Permission: PermissionSourcesManage, Handler: sr.updateSource},
+		{Method: http.MethodPost, Path: "/api/v1/sources/{source_id}/check", Permission: PermissionIngestRun, Handler: sr.checkSource},
+		{Method: http.MethodPost, Path: "/api/v1/sources/{source_id}/reload", Permission: PermissionIngestRun, Handler: sr.reloadSource},
+		{Method: http.MethodGet, Path: "/api/v1/sources/{source_id}/snapshots", Permission: PermissionSourcesRead, Handler: sr.snapshots},
+		{Method: http.MethodGet, Path: "/api/v1/sources/{source_id}/coverage", Permission: PermissionSourcesRead, Handler: sr.coverage},
 		{Method: http.MethodGet, Path: "/api/v1/ingest/runs", Permission: PermissionIngestRead, Handler: c.listRuns},
 		{Method: http.MethodPost, Path: "/api/v1/ingest/runs", Permission: PermissionIngestRun, Handler: c.requestRun},
 		{Method: http.MethodGet, Path: "/api/v1/auth/login", Permission: PermissionPublic, Handler: a.login},

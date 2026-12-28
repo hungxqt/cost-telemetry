@@ -396,7 +396,7 @@ func WriteAzureFOCUS(o FOCUSOptions) ([]FOCUSSummary, error) {
 		next := period.AddDate(0, 1, 0)
 		folder := period.Format("20060102") + "-" + next.AddDate(0, 0, -1).Format("20060102")
 		for run := 0; run < 2; run++ {
-			runID := fmt.Sprintf("%08x-0000-4000-8000-%012x", o.Seed&0xffffffff, uint64(i*2+run+1)) //nolint:gosec // demo IDs
+			runID := fmt.Sprintf("%08x-0000-4000-8000-%012x", o.Seed&0xffffffff, uint64(i*2+run+1))
 			data := rows[period]
 			if run == 0 {
 				data = data[:len(data)/2] // an older, smaller run of the month

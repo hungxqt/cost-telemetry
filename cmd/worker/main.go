@@ -50,6 +50,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 	"github.com/hungxqt/cost-telemetry/internal/report"
 	"github.com/hungxqt/cost-telemetry/internal/secretref"
+	"github.com/hungxqt/cost-telemetry/internal/sources"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 	"github.com/hungxqt/cost-telemetry/internal/ticket"
 )
@@ -117,9 +118,10 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 		if err != nil {
 			return err
 		}
-		handlers[pipeline.JobKind] = pipeline.JobHandler(pipeline.StepFunctionsStarter{
-			Client: sfn.NewFromConfig(c), StateMachineARN: wcfg.PipelineStateMachine,
-		})
+		starter := pipeline.StepFunctionsStarter{Client: sfn.NewFromConfig(c), StateMachineARN: wcfg.PipelineStateMachine}
+		handlers[pipeline.JobKind] = pipeline.JobHandler(starter)
+		// Connection tests run in the ingest task of the tenant, like a run.
+		handlers[sources.CheckJobKind] = pipeline.CheckJobHandler(starter)
 	}
 	if wcfg.AuditArchiveURI != "" {
 		archive, err := openArchive(wcfg.AuditArchiveURI, rt.Base.Environment, loadAWS)

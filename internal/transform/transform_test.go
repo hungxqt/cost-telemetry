@@ -3,7 +3,10 @@ package transform
 import (
 	"strings"
 	"testing"
+
 	"time"
+
+	"github.com/hungxqt/cost-telemetry/internal/provider"
 )
 
 func mustPeriod(t *testing.T, s string) time.Time {
@@ -68,5 +71,81 @@ func TestInputValidation(t *testing.T) {
 func TestRenderFailsOnUnfilledPlaceholder(t *testing.T) {
 	if _, err := render("cur_mart.sql", map[string]string{"focus": "'x'"}); err == nil {
 		t.Error("render must fail when a placeholder is left")
+	}
+}
+
+// A placeholder in a SQL comment would be replaced by multi-line SQL and
+// break the statement; placeholders belong in code only.
+func TestSQLCommentsHaveNoPlaceholders(t *testing.T) {
+	entries, err := sqlFiles.ReadDir("sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		b, err := sqlFiles.ReadFile("sql/" + e.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			if c := strings.Index(line, "--"); c >= 0 && strings.Contains(line[c:], "{{") {
+				t.Errorf("%s:%d: placeholder in a comment", e.Name(), i+1)
+			}
+		}
+	}
+}
+
+func TestSupportedSchemas(t *testing.T) {
+	for _, d := range provider.All() {
+		for _, k := range d.Kinds {
+			for _, s := range d.Schemas {
+				if !Supported(k, s) {
+					t.Errorf("%s declares schema %s but has no normalizer", k, s)
+				}
+			}
+		}
+	}
+	if Supported(provider.KindAzureFOCUS, "focus-9.9") || Supported(provider.KindAWSCUR2, "focus-1.0") {
+		t.Error("an unknown schema must not be supported")
+	}
+}
+
+func TestCategoryCaseQuotesValues(t *testing.T) {
+	expr := categoryCase("ServiceName", map[string]string{"It's": "Compute"})
+	if !strings.Contains(expr, "'It''s'") {
+		t.Errorf("value not quoted: %s", expr)
+	}
+	if AWSServiceCategory("AmazonEC2") != "Compute" || AWSServiceCategory("SomethingNew") != "" {
+		t.Error("AWS service category mapping is wrong")
+	}
+}
+
+func TestProjectionSubstitutesOptionalColumns(t *testing.T) {
+	cols := []column{{"BilledCost", "VARCHAR", true}, {"Tags", "VARCHAR", false}}
+	proj, missing := projection(cols, map[string]bool{"billedcost": true})
+	if len(missing) != 0 || !strings.Contains(proj, `CAST("BilledCost" AS VARCHAR)`) || !strings.Contains(proj, `CAST(NULL AS VARCHAR) AS "Tags"`) {
+		t.Errorf("projection = %s, missing %v", proj, missing)
+	}
+	if _, missing := projection(cols, map[string]bool{"tags": true}); len(missing) != 1 || missing[0] != "BilledCost" {
+		t.Errorf("missing = %v", missing)
+	}
+}
+
+func TestFOCUSInputValidation(t *testing.T) {
+	ok := Input{Files: []string{"a"}, BillingPeriod: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), OutDir: "o", Format: provider.FormatCSVGzip}
+	if err := ok.validate(); err != nil {
+		t.Fatal(err)
+	}
+	bad := ok
+	bad.Format = "xlsx"
+	if bad.validate() == nil {
+		t.Error("unknown format accepted")
+	}
+	bad = ok
+	bad.BillingPeriod = time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
+	if bad.validate() == nil {
+		t.Error("billing period not on the first day accepted")
+	}
+	if s, _ := provider.StatusOf(errSchema(provider.KindAzureFOCUS, "focus-9.9")); s != provider.StatusSchema {
+		t.Errorf("errSchema status = %s", s)
 	}
 }

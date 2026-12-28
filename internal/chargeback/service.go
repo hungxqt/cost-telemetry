@@ -342,8 +342,10 @@ func (s *Service) DeleteAdjustment(ctx context.Context, tenant tenancy.ID, actor
 
 // ---------------------------------------------------------------- snapshot
 
-// Reference is an independent amount the mart is compared with.
+// Reference is an amount the mart is compared with.
 type Reference struct {
+	Name            string        `json:"name,omitempty"`      // cost_explorer, azure_cost_query, gcp_standard_export
+	Assurance       string        `json:"assurance,omitempty"` // provider_api or same_origin
 	Amount          money.Decimal `json:"amount"`
 	Difference      money.Decimal `json:"difference"` // mart − reference
 	WithinTolerance bool          `json:"within_tolerance"`
@@ -351,12 +353,17 @@ type Reference struct {
 }
 
 // Reconciliation of one source and currency. An entered invoice decides;
-// without one, the Cost Explorer comparison of the pipeline decides.
+// without one, the provider API comparison of the pipeline (Cost Explorer,
+// Azure Cost Management) decides. A same-origin cross-check (the GCP
+// standard export) is shown but never decides: without an independent
+// reference the period is unreconciled and closing it needs a reason.
 type Reconciliation struct {
 	SourceID     string        `json:"source_id"`
 	Currency     string        `json:"currency"`
 	MartBilled   money.Decimal `json:"mart_billed_cost"`
-	CostExplorer *Reference    `json:"cost_explorer,omitempty"`
+	CostExplorer *Reference    `json:"cost_explorer,omitempty"` // kept for versions closed before multi-cloud support
+	ProviderAPI  *Reference    `json:"provider_api,omitempty"`
+	CrossCheck   *Reference    `json:"cross_check,omitempty"`
 	Invoice      *Reference    `json:"invoice,omitempty"`
 	OK           bool          `json:"ok"`
 }
@@ -448,8 +455,18 @@ func (s *Service) snapshot(ctx context.Context, q *dbgen.Queries, period time.Ti
 		r := Reconciliation{SourceID: t.SourceID, Currency: t.Currency, MartBilled: t.BilledCost}
 		sn.runs[t.SourceID] = t.RunID
 		for _, c := range ce {
-			if c.SourceID == t.SourceID && c.Currency == t.Currency {
-				r.CostExplorer = &Reference{Amount: c.ReferenceAmount, Difference: c.Difference, WithinTolerance: c.WithinTolerance}
+			if c.SourceID != t.SourceID || c.Currency != t.Currency {
+				continue
+			}
+			ref := &Reference{Name: c.Reference, Assurance: c.Assurance, Amount: c.ReferenceAmount, Difference: c.Difference,
+				WithinTolerance: c.WithinTolerance}
+			switch {
+			case c.Assurance == "provider_api" && c.Reference == "cost_explorer":
+				r.CostExplorer, r.ProviderAPI = ref, ref
+			case c.Assurance == "provider_api":
+				r.ProviderAPI = ref
+			default:
+				r.CrossCheck = ref
 			}
 		}
 		for _, i := range inv {
@@ -461,8 +478,8 @@ func (s *Service) snapshot(ctx context.Context, q *dbgen.Queries, period time.Ti
 		switch {
 		case r.Invoice != nil:
 			r.OK = r.Invoice.WithinTolerance
-		case r.CostExplorer != nil:
-			r.OK = r.CostExplorer.WithinTolerance
+		case r.ProviderAPI != nil:
+			r.OK = r.ProviderAPI.WithinTolerance
 		}
 		sn.recon = append(sn.recon, r)
 	}

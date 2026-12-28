@@ -107,6 +107,16 @@ func ParseLocation(raw string) (Location, error) {
 	}
 }
 
+// FileURI returns the file:// URI of an absolute local directory, also for
+// Windows paths such as C:\dir (file:///C:/dir).
+func FileURI(dir string) string {
+	p := strings.ReplaceAll(dir, "\\", "/")
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return "file://" + p
+}
+
 // String formats the location as a URI.
 func (l Location) String() string {
 	if l.Scheme == "s3" {

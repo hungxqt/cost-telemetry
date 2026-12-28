@@ -197,7 +197,7 @@ func source(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, args []str
 		if *cfgFile == "" {
 			return errors.New("-config is required for azure_focus and gcp_focus sources")
 		}
-		raw, err := os.ReadFile(*cfgFile)
+		raw, err := os.ReadFile(*cfgFile) //nolint:gosec // the operator names the configuration file
 		if err != nil {
 			return err
 		}

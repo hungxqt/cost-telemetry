@@ -51,6 +51,11 @@ const (
 	TicketsManage     Permission = "tickets:manage"
 	TicketsRespond    Permission = "tickets:respond"
 	TicketsConfigure  Permission = "tickets:configure"
+	// Cost data sources: their configuration, health, snapshots and coverage
+	// (read), and adding or changing sources and scope authority (manage).
+	// Reloads and connection tests need ingest:run.
+	SourcesRead   Permission = "sources:read"
+	SourcesManage Permission = "sources:manage"
 )
 
 // Role is a role of a tenant user.
@@ -77,13 +82,15 @@ var matrix = map[Role][]Permission{
 	Viewer: {CostRead, BudgetsRead, AnomaliesRead, FindingsRead, ChargebackRead, ReportsRead, TicketsRead},
 	FinOpsAnalyst: {CostRead, IngestRead, IngestRun, BudgetsRead, BudgetsImport, AnomaliesRead, AnomaliesManage,
 		FindingsRead, FindingsManage, FindingsRespond, ActionsPropose, ChargebackRead, ChargebackManage, ReportsRead,
-		ReportsCreate, TicketsRead, TicketsManage, TicketsRespond},
+		ReportsCreate, TicketsRead, TicketsManage, TicketsRespond, SourcesRead},
 	AppOwner: {CostRead, BudgetsRead, AnomaliesRead, FindingsRead, FindingsRespond, ReportsRead, TicketsRead, TicketsRespond},
 	Approver: {CostRead, ApprovalsRead, ApprovalsDecide, BudgetsRead, BudgetsApprove, AnomaliesRead, FindingsRead, ActionsApprove,
 		ChargebackRead, ChargebackApprove, ReportsRead, ReportsCreate, TicketsRead},
-	Operations: {CostRead, IngestRead, AnomaliesRead, FindingsRead, ActionsImplement, ReportsRead, TicketsRead, TicketsManage, TicketsRespond},
+	Operations: {CostRead, IngestRead, AnomaliesRead, FindingsRead, ActionsImplement, ReportsRead, TicketsRead, TicketsManage, TicketsRespond,
+		SourcesRead},
 	TenantAdmin: {CostRead, IngestRead, IngestRun, UsersRead, UsersManage, ApprovalsRead, ApprovalsDecide, AuditRead,
-		BudgetsRead, AnomaliesRead, NotificationsManage, FindingsRead, ChargebackRead, ReportsRead, ReportsSchedule, TicketsRead, TicketsConfigure},
+		BudgetsRead, AnomaliesRead, NotificationsManage, FindingsRead, ChargebackRead, ReportsRead, ReportsSchedule, TicketsRead, TicketsConfigure,
+		SourcesRead, SourcesManage},
 }
 
 // Privileged reports whether granting or revoking r needs a second person

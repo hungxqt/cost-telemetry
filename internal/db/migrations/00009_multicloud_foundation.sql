@@ -70,7 +70,7 @@ CREATE TABLE ct.data_source_azure (
     storage_account    text NOT NULL CHECK (storage_account ~ '^[a-z0-9]{3,24}$'),
     container          text NOT NULL CHECK (container ~ '^[a-z0-9]([a-z0-9-]{1,61}[a-z0-9])?$'),
     -- Directory of the export inside the container, without leading or trailing slash.
-    root_path          text NOT NULL DEFAULT '' CHECK (root_path ~ '^([A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)?$' AND length(root_path) <= 512),
+    root_path          text NOT NULL DEFAULT '' CHECK (root_path ~ '^([A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*)?$' AND root_path !~ '(^|/)\.\.?(/|$)' AND length(root_path) <= 512),
     export_name        text NOT NULL CHECK (export_name ~ '^[A-Za-z0-9_-]{1,64}$'),
     -- Resource ID of the export's billing scope, also used by the Cost
     -- Management Query API for reconciliation.

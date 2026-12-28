@@ -16,9 +16,9 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
+	"github.com/hungxqt/cost-telemetry/internal/blob"
 	"github.com/hungxqt/cost-telemetry/internal/cost"
 	"github.com/hungxqt/cost-telemetry/internal/federation"
 	"github.com/hungxqt/cost-telemetry/internal/platform/money"
@@ -79,7 +79,11 @@ func (a Adapter) Collector(_ context.Context, src provider.Source) (provider.Col
 		if !a.AllowFileSources {
 			return nil, provider.Errorf(provider.StatusPolicyBlocked, "file_source", "file:// data sources are only allowed in the local environment")
 		}
-		return &localCollector{dir: strings.TrimPrefix(src.Row.ExportUri, "file://")}, nil
+		loc, err := blob.ParseLocation(src.Row.ExportUri)
+		if err != nil || loc.Scheme != "file" {
+			return nil, provider.Errorf(provider.StatusNotConfigured, "export_uri", "gcp: invalid local export URI")
+		}
+		return &localCollector{dir: loc.Path}, nil
 	}
 	table := "`" + src.GCP.ProjectID + "." + src.GCP.DatasetID + "." + src.GCP.TableID + "`"
 	return &collector{bq: a.bigQuery(src), table: table, rowsPerFile: a.RowsPerFile, logger: a.Logger, sourceID: src.Row.SourceID}, nil

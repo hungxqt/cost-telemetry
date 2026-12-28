@@ -141,8 +141,11 @@ func CheckJobHandler(s CheckStarter) jobs.Handler {
 		var p struct {
 			SourceID string `json:"source_id"`
 		}
-		if err := json.Unmarshal(job.Payload, &p); err != nil || p.SourceID == "" {
-			return jobs.Permanent(fmt.Errorf("decode payload: %v", err))
+		if err := json.Unmarshal(job.Payload, &p); err != nil {
+			return jobs.Permanent(fmt.Errorf("decode payload: %w", err))
+		}
+		if p.SourceID == "" {
+			return jobs.Permanent(errors.New("the payload has no source_id"))
 		}
 		return s.StartCheck(ctx, tenant, "check-"+job.ID, p.SourceID)
 	}

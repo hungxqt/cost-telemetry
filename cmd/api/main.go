@@ -29,6 +29,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/platform/httpserver"
 	"github.com/hungxqt/cost-telemetry/internal/platform/money"
 	"github.com/hungxqt/cost-telemetry/internal/report"
+	"github.com/hungxqt/cost-telemetry/internal/sources"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 	"github.com/hungxqt/cost-telemetry/internal/ticket"
 	webui "github.com/hungxqt/cost-telemetry/web"
@@ -82,6 +83,10 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 			return err
 		}
 		aiLimits.TenantMonthlyBudget = &b
+	}
+	fedCfg, err := config.LoadFederation(lookup, rt.Base.Environment)
+	if err != nil {
+		return fmt.Errorf("load federation configuration: %w", err)
 	}
 	pool, err := db.Open(ctx, dbCfg, "ct-api")
 	if err != nil {
@@ -152,7 +157,11 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 		Chargeback:   charges,
 		Reports:      &report.Service{Pool: pool},
 		Tickets:      &ticket.Service{Pool: pool, Actions: optimizer, Logger: rt.Logger},
-		SPA:          webui.FS(),
+		// The API never reads customer data: it records sources and requests;
+		// the ingest tasks read them. File sources are a CLI-only feature.
+		Sources: &sources.Service{Pool: pool, Logger: rt.Logger, Federation: sources.Federation{
+			Issuer: fedCfg.Issuer, SubjectTemplate: fedCfg.SubjectTemplate, Isolation: fedCfg.Isolation}},
+		SPA: webui.FS(),
 	})
 	if err != nil {
 		return err

@@ -185,6 +185,10 @@ type ReconciliationItem struct {
 	MartAmount      money.Decimal  `json:"mart_amount"`
 	DifferenceRatio *money.Decimal `json:"difference_ratio,omitempty"`
 	WithinTolerance bool           `json:"within_tolerance"`
+	Assurance       string         `json:"assurance"`
+	Reconciled      bool           `json:"reconciled"` // within tolerance of an independent reference
+	CostBasis       string         `json:"cost_basis"`
+	PeriodBasis     string         `json:"period_basis"`
 	CheckedAt       time.Time      `json:"checked_at"`
 }
 
@@ -412,6 +416,8 @@ func (s *Service) Reconciliation(ctx context.Context, tenant tenancy.ID, from ti
 				SourceID: r.SourceID, BillingPeriod: r.BillingPeriod.Format("2006-01"), Currency: r.Currency,
 				Reference: r.Reference, ReferenceAmount: r.ReferenceAmount, MartAmount: r.MartAmount,
 				DifferenceRatio: r.DifferenceRatio, WithinTolerance: r.WithinTolerance, CheckedAt: r.CheckedAt,
+				Assurance: r.Assurance, Reconciled: r.WithinTolerance && Reconciled(r.Assurance, ReconPassed),
+				CostBasis: r.CostBasis, PeriodBasis: r.PeriodBasis,
 			})
 		}
 		return nil
