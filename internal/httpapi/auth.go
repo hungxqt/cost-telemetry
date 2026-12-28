@@ -39,6 +39,16 @@ const (
 
 	PermissionAssistantUse   = rbac.AssistantUse
 	PermissionAssistantUsage = rbac.AssistantUsage
+
+	PermissionChargebackRead   = rbac.ChargebackRead
+	PermissionChargebackManage = rbac.ChargebackManage
+	PermissionReportsRead      = rbac.ReportsRead
+	PermissionReportsCreate    = rbac.ReportsCreate
+	PermissionReportsSchedule  = rbac.ReportsSchedule
+	PermissionTicketsRead      = rbac.TicketsRead
+	PermissionTicketsManage    = rbac.TicketsManage
+	PermissionTicketsRespond   = rbac.TicketsRespond
+	PermissionTicketsConfigure = rbac.TicketsConfigure
 )
 
 // SessionCookie is the name of the session cookie.

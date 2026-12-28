@@ -1,6 +1,6 @@
 # ---------------------------------------------------------------- AI assistant
 #
-# Phase 5 (ADR-0006, D3): cmd/agent answers questions with Amazon Bedrock
+# ADR-0006, D3: cmd/agent answers questions with Amazon Bedrock
 # Converse in the cell's Region. Off by default; core FinOps features never
 # depend on it. A Bedrock guardrail filters input and output, and the task
 # role may invoke only the configured model.

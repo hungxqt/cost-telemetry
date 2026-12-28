@@ -100,7 +100,7 @@ variable "runtime" {
 }
 
 variable "notifications" {
-  description = "Optional notification settings passed to the cell module (Phase 3): email_transport (none, ses, smtp), email_from, ses_identity_arn, ses_configuration_set, smtp_address, smtp_port, smtp_cidrs, smtp_username, smtp_password_secret_arn, webhook_hosts, event_bus_enabled, breakglass_enabled."
+  description = "Optional notification settings passed to the cell module: email_transport (none, ses, smtp), email_from, ses_identity_arn, ses_configuration_set, smtp_address, smtp_port, smtp_cidrs, smtp_username, smtp_password_secret_arn, webhook_hosts, event_bus_enabled, breakglass_enabled."
   type = object({
     email_transport          = optional(string, "none")
     email_from               = optional(string, "")
@@ -119,7 +119,7 @@ variable "notifications" {
 }
 
 variable "ai" {
-  description = "Optional AI assistant settings passed to the cell module (Phase 5, D3): enabled, model_id (in-Region model ID or ARN), cross_region_approval_ref, guardrail_enabled, price_input_per_mtok, price_output_per_mtok, user_daily_questions, tenant_monthly_budget."
+  description = "Optional AI assistant settings passed to the cell module (D3): enabled, model_id (in-Region model ID or ARN), cross_region_approval_ref, guardrail_enabled, price_input_per_mtok, price_output_per_mtok, user_daily_questions, tenant_monthly_budget."
   type = object({
     enabled                   = optional(bool, false)
     model_id                  = optional(string, "")

@@ -2,7 +2,7 @@
 
 Một cell là một bộ hạ tầng đầy đủ của Cost Telemetry. Module này dùng chung cho cả ba mô hình triển khai: Dedicated Cell, Pooled Cell và Customer-Hosted Cell (ADR-0001). Khác biệt giữa các mô hình nằm ở biến đầu vào, không nằm ở mã nguồn.
 
-## Đã có (Giai đoạn 0)
+## Tài nguyên nền
 
 | Thành phần | Baseline bảo mật |
 |---|---|
@@ -14,12 +14,16 @@ Một cell là một bộ hạ tầng đầy đủ của Cost Telemetry. Module 
 
 Ở `stg` và `prod`, validation chặn `allow_destroy = true` và `audit_retention_days < 365`.
 
-## Thêm ở Giai đoạn 1
+## Runtime
 
-- Mạng: dùng VPC có sẵn hoặc tạo mới; VPC endpoint cho S3, STS, ECR, CloudWatch Logs, Secrets Manager, Step Functions, Bedrock Runtime. Thiết kế này không cần NAT Gateway.
-- RDS PostgreSQL Multi-AZ (PITR ≥ 14 ngày, deletion protection), secret và xoay vòng.
-- ECS cluster, task definition cho `api`, `worker`, `agent`, `ingest`, `migrate`; ALB HTTPS + WAF.
-- Step Functions, EventBridge Scheduler, alarm.
+- Mạng (`network.tf`): dùng VPC có sẵn hoặc tạo mới; VPC endpoint cho S3, STS, ECR, CloudWatch Logs, Secrets Manager, Step Functions, Bedrock Runtime. Thiết kế này không cần NAT Gateway.
+- RDS PostgreSQL Multi-AZ (`database.tf`): PITR ≥ 14 ngày, deletion protection, secret và xoay vòng.
+- ECS cluster, task definition cho `api`, `worker`, `agent`, `ingest`, `migrate` (`compute.tf`); ALB HTTPS (`alb.tf`).
+- Step Functions và EventBridge Scheduler cho pipeline (`pipeline.tf`).
+- WAF regional trước ALB và access log của ALB (`edge.tf`).
+- Alarm, SNS mã hoá KMS và dashboard của cell (`monitoring.tf`).
+- EventBridge bus và e-mail qua SES (`notifications.tf`), bật theo biến.
+- Trợ lý AI với Bedrock và guardrail (`ai.tf`), mặc định tắt.
 
 ## Biến chính
 

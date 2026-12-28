@@ -1,5 +1,5 @@
-# Inputs of the phase 1 runtime: network, database, compute, load balancer and
-# the ingest pipeline.
+# Inputs of the runtime: network, database, compute, load balancer and the
+# ingest pipeline.
 
 variable "vpc_cidr" {
   description = "CIDR block of the cell VPC. Choose one that does not overlap networks the cell must reach."
@@ -201,7 +201,7 @@ variable "cost_explorer_region" {
   default     = "us-east-1"
 }
 
-# --- Phase 2: identity, edge and monitoring
+# --- Identity, edge and monitoring
 
 variable "domain_name" {
   description = "Host name users open, for example cost.example.com; must match certificate_arn. The OIDC redirect URI is https://<domain_name>/api/v1/auth/callback."
@@ -240,7 +240,7 @@ variable "alarm_emails" {
   type        = list(string)
   default     = []
 }
-# --- Phase 3: notifications, event bus, break-glass
+# --- Notifications, event bus, break-glass
 
 variable "notify_email_transport" {
   description = "How notification e-mail is sent: none, ses (SES API with the worker's role; the \"email\" endpoint without NAT) or smtp (a relay, for example the customer's)."

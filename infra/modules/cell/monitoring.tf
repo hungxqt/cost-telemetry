@@ -1,4 +1,4 @@
-# ---------------------------------------------------------------- Monitoring (phase 2)
+# ---------------------------------------------------------------- Monitoring
 #
 # Application events that need a person are logged with an "alarm" field
 # (for example alarm=login_failure). Metric filters count them; alarms notify

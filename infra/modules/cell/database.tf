@@ -82,7 +82,7 @@ locals {
   db_host     = aws_db_instance.this.address
   db_user_arn = "arn:${local.partition}:rds-db:${local.region}:${local.account_id}:dbuser:${aws_db_instance.this.resource_id}"
   # IAM authentication requires TLS. Certificate verification needs the RDS CA
-  # bundle in the images (phase 2, ADR-0008).
+  # bundle in the images (ADR-0008).
   app_db_url       = "postgres://ct_app@${local.db_host}:5432/${local.db_name}?sslmode=require"
   owner_db_url     = "postgres://ct_owner@${local.db_host}:5432/${local.db_name}?sslmode=require"
   bootstrap_db_url = "postgres://ct_admin@${local.db_host}:5432/${local.db_name}?sslmode=require"

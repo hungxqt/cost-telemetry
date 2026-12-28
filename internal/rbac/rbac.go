@@ -23,24 +23,24 @@ const (
 	ApprovalsRead   Permission = "approvals:read"
 	ApprovalsDecide Permission = "approvals:decide"
 	AuditRead       Permission = "audit:read"
-	// Phase 3: budgets, anomalies and notifications.
+	// Budgets, anomalies and notifications.
 	BudgetsRead         Permission = "budgets:read"
 	BudgetsImport       Permission = "budgets:import"
 	BudgetsApprove      Permission = "budgets:approve"
 	AnomaliesRead       Permission = "anomalies:read"
 	AnomaliesManage     Permission = "anomalies:manage"
 	NotificationsManage Permission = "notifications:manage"
-	// Phase 4: optimization findings, the owner workflow and actions.
+	// Optimization findings, the owner workflow and actions.
 	FindingsRead     Permission = "findings:read"
 	FindingsManage   Permission = "findings:manage"
 	FindingsRespond  Permission = "findings:respond"
 	ActionsPropose   Permission = "actions:propose"
 	ActionsApprove   Permission = "actions:approve"
 	ActionsImplement Permission = "actions:implement"
-	// Phase 5: the AI assistant. Its tools still check the permissions above.
+	// The AI assistant. Its tools still check the permissions above.
 	AssistantUse   Permission = "assistant:use"
 	AssistantUsage Permission = "assistant:usage"
-	// Phase 6: chargeback and period close, reports, tickets.
+	// Chargeback and period close, reports, tickets.
 	ChargebackRead    Permission = "chargeback:read"
 	ChargebackManage  Permission = "chargeback:manage"
 	ChargebackApprove Permission = "chargeback:approve"

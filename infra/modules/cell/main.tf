@@ -1,7 +1,8 @@
 # Cell module: encryption key, lake and audit buckets, container repositories
-# and log groups (this file); network.tf, database.tf, compute.tf, alb.tf and
-# pipeline.tf hold the runtime added in phase 1. WAF, access logs and CloudFront
-# arrive in phase 2 (see README.md).
+# and log groups (this file). network.tf, database.tf, compute.tf, alb.tf and
+# pipeline.tf hold the runtime; edge.tf the WAF and access logs; monitoring.tf
+# alarms and the dashboard; notifications.tf the event bus and e-mail; ai.tf the
+# optional assistant (see README.md).
 
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}

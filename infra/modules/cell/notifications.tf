@@ -1,6 +1,6 @@
 # ---------------------------------------------------------------- Events and notifications
 #
-# Phase 3 (ADR-0003 §2): business events leave PostgreSQL through the outbox.
+# ADR-0003 §2: business events leave PostgreSQL through the outbox.
 # The worker delivers them to the tenants' notification channels (e-mail,
 # webhook, Teams) and, when enabled, publishes them to this cell's EventBridge
 # bus, where rules can forward them to a customer's ITSM or another account.

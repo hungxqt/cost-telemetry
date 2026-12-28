@@ -1,4 +1,4 @@
-# ---------------------------------------------------------------- Edge (phase 2)
+# ---------------------------------------------------------------- Edge
 #
 # WAF (regional) in front of the load balancer, with AWS managed rules, a
 # per-IP rate limit and full logging; load balancer access logs in their own

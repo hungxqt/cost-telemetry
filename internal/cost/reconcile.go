@@ -18,7 +18,7 @@ import (
 )
 
 // Tolerance is the accepted difference between the mart and the reference
-// for a billing period: 0.5% (phase 1 exit criterion).
+// for a billing period: 0.5%.
 var Tolerance = money.Decimal{}.Add(mustParse("0.005"))
 
 func mustParse(s string) money.Decimal {

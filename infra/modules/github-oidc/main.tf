@@ -68,7 +68,7 @@ variable "state_key_prefix" {
 }
 
 variable "deploy_policy_arns" {
-  description = "Managed policies granting the deploy role its resource permissions. Defined per deployment in phase 1."
+  description = "Managed policies granting the deploy role its resource permissions, defined per deployment."
   type        = list(string)
   default     = []
 }

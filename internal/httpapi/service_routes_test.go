@@ -10,10 +10,10 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/rbac"
 )
 
-// TestPhase6RoutesCheckPermissionsFirst covers the permission matrix of the
+// TestServiceRoutesCheckPermissionsFirst covers the permission matrix of the
 // chargeback, report and ticket routes; the services are not configured, so
 // every allowed request ends in not_configured.
-func TestPhase6RoutesCheckPermissionsFirst(t *testing.T) {
+func TestServiceRoutesCheckPermissionsFirst(t *testing.T) {
 	var logs bytes.Buffer
 	d, fi := sessionDeps(&logs)
 	fi.sessions["analyst"] = &identity.Session{Tenant: "tenant-a", UserID: "analyst-1", Roles: []rbac.Role{rbac.FinOpsAnalyst}}

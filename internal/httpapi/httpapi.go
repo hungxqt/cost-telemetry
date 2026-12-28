@@ -54,16 +54,16 @@ type Deps struct {
 	Identity IdentityService
 	Audit    AuditReader
 	Login    AuthConfig
-	// Phase 3: budgets, anomalies, notification channels, break-glass sign-in.
+	// Budgets, anomalies, notification channels and break-glass sign-in.
 	Budgets       BudgetService
 	Anomalies     AnomalyService
 	Notifications NotificationService
 	Breakglass    BreakglassService // nil disables break-glass sign-in
-	// Phase 4: optimization findings, owner workflow and actions.
+	// Optimization findings, owner workflow and actions.
 	Optimization OptimizationService
-	// Phase 5: the AI assistant; nil or disabled hides it.
+	// The AI assistant; nil or disabled hides it.
 	Assistant AssistantService
-	// Phase 6: chargeback and period close, reports, tickets.
+	// Chargeback and period close, reports, tickets.
 	Chargeback ChargebackService
 	Reports    ReportService
 	Tickets    TicketService
@@ -81,11 +81,16 @@ func NewHandler(d Deps) (http.Handler, error) {
 func Routes(d Deps) []Route {
 	c := costHandlers{logger: d.Logger, cost: d.Cost, ingest: d.Ingest}
 	a := adminHandlers{logger: d.Logger, identity: d.Identity, audit: d.Audit, auth: d.Login}
-	p := phase3Handlers{logger: d.Logger, budgets: d.Budgets, anomalies: d.Anomalies, channels: d.Notifications,
-		breakglass: d.Breakglass, auth: d.Login}
+	base := serviceBase{logger: d.Logger}
+	b := budgetHandlers{serviceBase: base, budgets: d.Budgets}
+	an := anomalyHandlers{serviceBase: base, anomalies: d.Anomalies}
+	ch := channelHandlers{serviceBase: base, channels: d.Notifications}
+	bg := breakglassHandlers{serviceBase: base, breakglass: d.Breakglass, auth: d.Login}
 	o := optimizationHandlers{logger: d.Logger, svc: d.Optimization}
 	ai := assistantHandlers{logger: d.Logger, svc: d.Assistant}
-	p6 := phase6Handlers{logger: d.Logger, chargeback: d.Chargeback, reports: d.Reports, tickets: d.Tickets}
+	cb := chargebackHandlers{serviceBase: base, chargeback: d.Chargeback}
+	rp := reportHandlers{serviceBase: base, reports: d.Reports}
+	tk := ticketHandlers{serviceBase: base, tickets: d.Tickets}
 	routes := []Route{
 		{Method: http.MethodGet, Path: "/healthz", Permission: PermissionPublic, Handler: healthz},
 		{Method: http.MethodGet, Path: "/readyz", Permission: PermissionPublic, Handler: readyz(d.Logger, d.DB)},
@@ -109,23 +114,23 @@ func Routes(d Deps) []Route {
 		{Method: http.MethodPost, Path: "/api/v1/approvals/{request_id}/decision", Permission: PermissionApprovalsDecide, Handler: a.decide},
 		{Method: http.MethodGet, Path: "/api/v1/admin/audit", Permission: PermissionAuditRead, Handler: a.listAudit},
 		{Method: http.MethodGet, Path: "/api/v1/admin/audit/verify", Permission: PermissionAuditRead, Handler: a.verifyAudit},
-		{Method: http.MethodPost, Path: "/api/v1/auth/breakglass", Permission: PermissionPublic, Handler: p.breakglassLogin},
-		{Method: http.MethodGet, Path: "/api/v1/budgets/template", Permission: PermissionBudgetsRead, Handler: p.budgetTemplate},
-		{Method: http.MethodGet, Path: "/api/v1/budgets/versions", Permission: PermissionBudgetsRead, Handler: p.listBudgetVersions},
-		{Method: http.MethodPost, Path: "/api/v1/budgets/versions", Permission: PermissionBudgetsImport, Handler: p.importBudget},
-		{Method: http.MethodGet, Path: "/api/v1/budgets/versions/{version_id}", Permission: PermissionBudgetsRead, Handler: p.getBudgetVersion},
-		{Method: http.MethodPost, Path: "/api/v1/budgets/versions/{version_id}/submit", Permission: PermissionBudgetsImport, Handler: p.submitBudget},
-		{Method: http.MethodGet, Path: "/api/v1/budgets/status", Permission: PermissionBudgetsRead, Handler: p.budgetStatus},
-		{Method: http.MethodGet, Path: "/api/v1/anomalies", Permission: PermissionAnomaliesRead, Handler: p.listAnomalies},
-		{Method: http.MethodPost, Path: "/api/v1/anomalies/{anomaly_id}/status", Permission: PermissionAnomaliesManage, Handler: p.setAnomalyStatus},
-		{Method: http.MethodGet, Path: "/api/v1/anomalies/rules", Permission: PermissionAnomaliesRead, Handler: p.anomalyRules},
-		{Method: http.MethodPut, Path: "/api/v1/anomalies/rules", Permission: PermissionAnomaliesManage, Handler: p.setAnomalyRules},
-		{Method: http.MethodGet, Path: "/api/v1/admin/notification-channels", Permission: PermissionNotificationsManage, Handler: p.listChannels},
-		{Method: http.MethodPost, Path: "/api/v1/admin/notification-channels", Permission: PermissionNotificationsManage, Handler: p.createChannel},
-		{Method: http.MethodPatch, Path: "/api/v1/admin/notification-channels/{channel_id}", Permission: PermissionNotificationsManage, Handler: p.updateChannel},
-		{Method: http.MethodDelete, Path: "/api/v1/admin/notification-channels/{channel_id}", Permission: PermissionNotificationsManage, Handler: p.deleteChannel},
-		{Method: http.MethodPost, Path: "/api/v1/admin/notification-channels/{channel_id}/test", Permission: PermissionNotificationsManage, Handler: p.testChannel},
-		{Method: http.MethodGet, Path: "/api/v1/admin/notification-deliveries", Permission: PermissionNotificationsManage, Handler: p.listDeliveries},
+		{Method: http.MethodPost, Path: "/api/v1/auth/breakglass", Permission: PermissionPublic, Handler: bg.breakglassLogin},
+		{Method: http.MethodGet, Path: "/api/v1/budgets/template", Permission: PermissionBudgetsRead, Handler: b.budgetTemplate},
+		{Method: http.MethodGet, Path: "/api/v1/budgets/versions", Permission: PermissionBudgetsRead, Handler: b.listBudgetVersions},
+		{Method: http.MethodPost, Path: "/api/v1/budgets/versions", Permission: PermissionBudgetsImport, Handler: b.importBudget},
+		{Method: http.MethodGet, Path: "/api/v1/budgets/versions/{version_id}", Permission: PermissionBudgetsRead, Handler: b.getBudgetVersion},
+		{Method: http.MethodPost, Path: "/api/v1/budgets/versions/{version_id}/submit", Permission: PermissionBudgetsImport, Handler: b.submitBudget},
+		{Method: http.MethodGet, Path: "/api/v1/budgets/status", Permission: PermissionBudgetsRead, Handler: b.budgetStatus},
+		{Method: http.MethodGet, Path: "/api/v1/anomalies", Permission: PermissionAnomaliesRead, Handler: an.listAnomalies},
+		{Method: http.MethodPost, Path: "/api/v1/anomalies/{anomaly_id}/status", Permission: PermissionAnomaliesManage, Handler: an.setAnomalyStatus},
+		{Method: http.MethodGet, Path: "/api/v1/anomalies/rules", Permission: PermissionAnomaliesRead, Handler: an.anomalyRules},
+		{Method: http.MethodPut, Path: "/api/v1/anomalies/rules", Permission: PermissionAnomaliesManage, Handler: an.setAnomalyRules},
+		{Method: http.MethodGet, Path: "/api/v1/admin/notification-channels", Permission: PermissionNotificationsManage, Handler: ch.listChannels},
+		{Method: http.MethodPost, Path: "/api/v1/admin/notification-channels", Permission: PermissionNotificationsManage, Handler: ch.createChannel},
+		{Method: http.MethodPatch, Path: "/api/v1/admin/notification-channels/{channel_id}", Permission: PermissionNotificationsManage, Handler: ch.updateChannel},
+		{Method: http.MethodDelete, Path: "/api/v1/admin/notification-channels/{channel_id}", Permission: PermissionNotificationsManage, Handler: ch.deleteChannel},
+		{Method: http.MethodPost, Path: "/api/v1/admin/notification-channels/{channel_id}/test", Permission: PermissionNotificationsManage, Handler: ch.testChannel},
+		{Method: http.MethodGet, Path: "/api/v1/admin/notification-deliveries", Permission: PermissionNotificationsManage, Handler: ch.listDeliveries},
 		{Method: http.MethodGet, Path: "/api/v1/optimization/summary", Permission: PermissionFindingsRead, Handler: o.summary},
 		{Method: http.MethodGet, Path: "/api/v1/optimization/findings", Permission: PermissionFindingsRead, Handler: o.listFindings},
 		{Method: http.MethodGet, Path: "/api/v1/optimization/findings/{finding_id}", Permission: PermissionFindingsRead, Handler: o.getFinding},
@@ -143,8 +148,35 @@ func Routes(d Deps) []Route {
 		{Method: http.MethodGet, Path: "/api/v1/assistant/conversations", Permission: PermissionAssistantUse, Handler: ai.conversations},
 		{Method: http.MethodGet, Path: "/api/v1/assistant/conversations/{conversation_id}", Permission: PermissionAssistantUse, Handler: ai.conversation},
 		{Method: http.MethodGet, Path: "/api/v1/admin/assistant/usage", Permission: PermissionAssistantUsage, Handler: ai.usage},
+		{Method: http.MethodGet, Path: "/api/v1/chargeback/cost-centers", Permission: PermissionChargebackRead, Handler: cb.listCostCenters},
+		{Method: http.MethodPut, Path: "/api/v1/chargeback/cost-centers/{cost_center_id}", Permission: PermissionChargebackManage, Handler: cb.saveCostCenter},
+		{Method: http.MethodGet, Path: "/api/v1/chargeback/mapping", Permission: PermissionChargebackRead, Handler: cb.getMapping},
+		{Method: http.MethodPut, Path: "/api/v1/chargeback/mapping", Permission: PermissionChargebackManage, Handler: cb.setMapping},
+		{Method: http.MethodGet, Path: "/api/v1/chargeback/periods", Permission: PermissionChargebackRead, Handler: cb.listPeriods},
+		{Method: http.MethodGet, Path: "/api/v1/chargeback/periods/{period}", Permission: PermissionChargebackRead, Handler: cb.getPeriod},
+		{Method: http.MethodPost, Path: "/api/v1/chargeback/periods/{period}/versions", Permission: PermissionChargebackManage, Handler: cb.requestVersion},
+		{Method: http.MethodGet, Path: "/api/v1/chargeback/periods/{period}/versions/{version}", Permission: PermissionChargebackRead, Handler: cb.getVersion},
+		{Method: http.MethodGet, Path: "/api/v1/chargeback/periods/{period}/versions/{version}/journal", Permission: PermissionChargebackRead, Handler: cb.journal},
+		{Method: http.MethodPost, Path: "/api/v1/chargeback/periods/{period}/adjustments", Permission: PermissionChargebackManage, Handler: cb.addAdjustment},
+		{Method: http.MethodDelete, Path: "/api/v1/chargeback/adjustments/{adjustment_id}", Permission: PermissionChargebackManage, Handler: cb.deleteAdjustment},
+		{Method: http.MethodPut, Path: "/api/v1/chargeback/periods/{period}/invoices", Permission: PermissionChargebackManage, Handler: cb.saveInvoice},
+		{Method: http.MethodDelete, Path: "/api/v1/chargeback/periods/{period}/invoices/{source_id}/{invoice_ref}", Permission: PermissionChargebackManage, Handler: cb.deleteInvoice},
+		{Method: http.MethodGet, Path: "/api/v1/reports", Permission: PermissionReportsRead, Handler: rp.listReports},
+		{Method: http.MethodPost, Path: "/api/v1/reports", Permission: PermissionReportsCreate, Handler: rp.requestReport},
+		{Method: http.MethodGet, Path: "/api/v1/reports/{report_id}", Permission: PermissionReportsRead, Handler: rp.getReport},
+		{Method: http.MethodGet, Path: "/api/v1/reports/{report_id}/files/{name}", Permission: PermissionReportsRead, Handler: rp.reportFile},
+		{Method: http.MethodGet, Path: "/api/v1/admin/reports/schedule", Permission: PermissionReportsSchedule, Handler: rp.getReportSchedule},
+		{Method: http.MethodPut, Path: "/api/v1/admin/reports/schedule", Permission: PermissionReportsSchedule, Handler: rp.setReportSchedule},
+		{Method: http.MethodGet, Path: "/api/v1/tickets", Permission: PermissionTicketsRead, Handler: tk.listTickets},
+		{Method: http.MethodPost, Path: "/api/v1/tickets", Permission: PermissionTicketsManage, Handler: tk.createTicket},
+		{Method: http.MethodGet, Path: "/api/v1/tickets/sla", Permission: PermissionTicketsRead, Handler: tk.getSLA},
+		{Method: http.MethodPut, Path: "/api/v1/admin/tickets/sla", Permission: PermissionTicketsConfigure, Handler: tk.setSLA},
+		{Method: http.MethodGet, Path: "/api/v1/tickets/{ticket_id}", Permission: PermissionTicketsRead, Handler: tk.getTicket},
+		{Method: http.MethodPatch, Path: "/api/v1/tickets/{ticket_id}", Permission: PermissionTicketsRespond, Handler: tk.updateTicket},
+		{Method: http.MethodPut, Path: "/api/v1/tickets/{ticket_id}/checklist/{item_no}", Permission: PermissionTicketsRespond, Handler: tk.setChecklistItem},
+		{Method: http.MethodPost, Path: "/api/v1/tickets/{ticket_id}/rollback", Permission: PermissionTicketsManage, Handler: tk.rollbackTicket},
 	}
-	return append(routes, phase6Routes(p6)...)
+	return routes
 }
 
 func newHandler(d Deps, routes []Route) (http.Handler, error) {

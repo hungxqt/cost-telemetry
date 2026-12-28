@@ -13,8 +13,8 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
 
-// Cache keeps results of mart queries in the API process (Phase 7, load
-// test). The mart changes only when the pipeline loads a period, and every
+// Cache keeps results of mart queries in the API process (measured in
+// docs/runbooks/load-test.md). The mart changes only when the pipeline loads a period, and every
 // load updates ct.source_partitions in the same transaction; runs and
 // reconciliation results have their own timestamps. A key that contains the
 // tenant's data version built from these therefore never returns stale
