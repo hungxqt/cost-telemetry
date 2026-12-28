@@ -21,7 +21,7 @@ type fakeCost struct {
 	query  semantic.Query
 }
 
-func (f *fakeCost) Overview(_ context.Context, tenant tenancy.ID, month time.Time, metric, currency string) (cost.Overview, error) {
+func (f *fakeCost) Overview(_ context.Context, tenant tenancy.ID, month time.Time, metric, currency, _ string) (cost.Overview, error) {
 	f.tenant = tenant
 	if month.Year() == 2000 {
 		return cost.Overview{}, cost.ErrNoData

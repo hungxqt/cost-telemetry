@@ -98,10 +98,17 @@ paths:
             $ref: "#/components/schemas/Metric"
         - name: currency
           in: query
-          description: Currency code; defaults to the currency with the largest amount.
+          description: >-
+            Currency code; defaults to the currency with the largest amount. Amounts of different currencies are
+            never added: the overview shows one currency and lists the others.
           schema:
             type: string
             pattern: "^[A-Z]{3}$"
+        - name: provider
+          in: query
+          description: Limit the overview to one data provider; every provider by default.
+          schema:
+            $ref: "#/components/schemas/ProviderName"
       responses:
         "200":
           description: The overview.
@@ -2904,14 +2911,17 @@ components:
             $ref: "#/components/schemas/ScopeCoverage"
     ScopeCoverage:
       type: object
-      required: [scope, currency, eligible_list_cost, covered_list_cost, on_demand_cost]
+      required: [provider, scope, currency, eligible_list_cost, covered_list_cost, on_demand_cost]
       properties:
+        provider:
+          $ref: "#/components/schemas/ProviderName"
         scope:
           type: string
           enum: [compute, database]
           description: >-
-            compute: EC2 instance hours, Fargate and Lambda duration; database: RDS, ElastiCache, Redshift and
-            OpenSearch instances.
+            AWS compute: EC2 instance hours, Fargate and Lambda duration; AWS database: RDS, ElastiCache, Redshift
+            and OpenSearch instances; Azure compute: Virtual Machines. Google Cloud has no coverage: its FOCUS
+            export has no commitment columns.
         currency:
           type: string
         eligible_list_cost:
@@ -3036,11 +3046,23 @@ components:
           format: date-time
     Overview:
       type: object
-      required: [month, metric, currency, currencies, month_to_date, previous_month_same_period, previous_month,
-                 daily, top_services, top_accounts, by_charge_category, freshness, reconciliation]
+      required: [month, provider, metric, currency, currencies, month_to_date, previous_month_same_period, previous_month,
+                 daily, top_services, top_accounts, by_charge_category, by_provider, by_service_category, freshness, reconciliation]
       properties:
         month:
           type: string
+        provider:
+          type: string
+          description: The provider filter; empty for every provider.
+        by_provider:
+          type: array
+          items:
+            $ref: "#/components/schemas/Item"
+        by_service_category:
+          type: array
+          description: FOCUS service categories; an empty key is unclassified.
+          items:
+            $ref: "#/components/schemas/Item"
         metric:
           $ref: "#/components/schemas/Metric"
         currency:
@@ -3554,6 +3576,13 @@ components:
               $ref: "#/components/schemas/Decimal"
             forecast:
               $ref: "#/components/schemas/Decimal"
+            other_currencies:
+              type: object
+              description: >-
+                Cost of the line's scope in currencies other than the budget's. Never converted and never counted
+                in actual.
+              additionalProperties:
+                $ref: "#/components/schemas/Decimal"
     BudgetStatus:
       type: object
       required: [month, lines]
@@ -3604,15 +3633,21 @@ components:
           $ref: "#/components/schemas/Decimal"
     Anomaly:
       type: object
-      required: [anomaly_id, source, source_key, dimension, value, usage_date, currency, metric, expected, actual, impact, severity, contributors, status, first_detected_at, last_detected_at]
+      required: [anomaly_id, source, source_key, provider, dimension, value, usage_date, currency, metric, expected, actual, impact, severity, contributors, status, first_detected_at, last_detected_at]
       properties:
         anomaly_id:
           type: string
         source:
           type: string
           enum: [rule, aws_cad]
+          description: rule is the internal detection on the normalised mart (every provider); aws_cad is AWS Cost Anomaly Detection.
         source_key:
           type: string
+        provider:
+          $ref: "#/components/schemas/ProviderName"
+        duplicate_of:
+          type: string
+          description: Set when another detector reported the same day and value first; no second alert was sent.
         dimension:
           type: string
         value:
@@ -3873,10 +3908,15 @@ components:
                 $ref: "#/components/schemas/Decimal"
     Finding:
       type: object
-      required: [finding_id, recommendation_id, category, account_id, region, resource_id, resource_type, action_type, current_summary, recommended_summary, currency, monthly_cost, monthly_savings, implementation_effort, restart_needed, rollback_possible, origin, counted, owner, classification, verification, evidence, status, tags, first_seen_at]
+      required: [finding_id, provider, source, recommendation_id, category, account_id, region, resource_id, resource_type, action_type, current_summary, recommended_summary, currency, monthly_cost, monthly_savings, implementation_effort, restart_needed, rollback_possible, origin, counted, owner, classification, verification, evidence, status, tags, first_seen_at]
       properties:
         finding_id:
           type: string
+        provider:
+          $ref: "#/components/schemas/ProviderName"
+        source:
+          type: string
+          enum: [aws_coh, azure_advisor, gcp_recommender]
         recommendation_id:
           type: string
         category:

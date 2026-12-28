@@ -3,12 +3,12 @@
 -- name: UpsertFinding :one
 -- Refreshes a recommendation. Workflow fields (status, owner response) are
 -- kept; xmax = 0 tells a new row from an update.
-INSERT INTO ct.findings (source, source_id, recommendation_id, resource_key, category, account_id, region, resource_id,
+INSERT INTO ct.findings (source, provider, source_id, recommendation_id, resource_key, category, account_id, region, resource_id,
                          resource_arn, resource_type, action_type, current_summary, recommended_summary,
                          recommended_resource_type, currency, monthly_cost, monthly_savings, savings_percent,
                          implementation_effort, restart_needed, rollback_possible, lookback_days, tags, origin,
                          source_refreshed_at, owner_value, owner_user_id)
-VALUES (sqlc.arg(source), sqlc.arg(source_id), sqlc.arg(recommendation_id), sqlc.arg(resource_key), sqlc.arg(category),
+VALUES (sqlc.arg(source), sqlc.arg(provider), sqlc.arg(source_id), sqlc.arg(recommendation_id), sqlc.arg(resource_key), sqlc.arg(category),
         sqlc.arg(account_id), sqlc.arg(region), sqlc.arg(resource_id), sqlc.arg(resource_arn), sqlc.arg(resource_type),
         sqlc.arg(action_type), sqlc.arg(current_summary), sqlc.arg(recommended_summary),
         sqlc.arg(recommended_resource_type), sqlc.arg(currency), sqlc.arg(monthly_cost), sqlc.arg(monthly_savings),

@@ -14,14 +14,15 @@ import { ExplorerPage } from './pages/ExplorerPage'
 import { OptimizationPage } from './pages/OptimizationPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { ReportsPage } from './pages/ReportsPage'
+import { SourcesPage } from './pages/SourcesPage'
 import { TicketsPage } from './pages/TicketsPage'
 
-type Page = 'overview' | 'explorer' | 'budgets' | 'anomalies' | 'optimization' | 'chargeback' | 'reports' | 'tickets' | 'assistant' | 'admin' | 'breakglass'
+type Page = 'overview' | 'explorer' | 'budgets' | 'anomalies' | 'optimization' | 'chargeback' | 'reports' | 'tickets' | 'assistant' | 'sources' | 'admin' | 'breakglass'
 type Theme = 'light' | 'dark'
 
 type Session = { kind: 'loading' } | { kind: 'signed-in'; me: Me } | { kind: 'anonymous' } | { kind: 'error' }
 
-const pages: readonly Page[] = ['overview', 'explorer', 'budgets', 'anomalies', 'optimization', 'chargeback', 'reports', 'tickets', 'assistant', 'admin', 'breakglass']
+const pages: readonly Page[] = ['overview', 'explorer', 'budgets', 'anomalies', 'optimization', 'chargeback', 'reports', 'tickets', 'assistant', 'sources', 'admin', 'breakglass']
 
 function pageFromHash(): Page {
   const name = window.location.hash.replace(/^#\/?/, '')
@@ -68,7 +69,10 @@ const navigation: readonly NavGroup[] = [
   },
   {
     label: 'navGroupSystem',
-    items: [{ page: 'admin', href: '#/admin', label: 'navAdmin', icon: 'admin', visible: (p) => p.some((x) => adminPermissions.includes(x)) }],
+    items: [
+      { page: 'sources', href: '#/sources', label: 'navSources', icon: 'cloud', visible: has('cost:read') },
+      { page: 'admin', href: '#/admin', label: 'navAdmin', icon: 'admin', visible: (p) => p.some((x) => adminPermissions.includes(x)) },
+    ],
   },
 ]
 
@@ -318,6 +322,7 @@ export function App() {
           {page === 'reports' && <ReportsPage locale={locale} t={t} permissions={permissions} />}
           {page === 'tickets' && <TicketsPage locale={locale} t={t} permissions={permissions} userID={me.user_id} />}
           {page === 'assistant' && <AssistantPage t={t} />}
+          {page === 'sources' && <SourcesPage locale={locale} t={t} permissions={permissions} />}
           {page === 'admin' && canAdmin && <AdminPage locale={locale} t={t} permissions={permissions} userID={me.user_id} />}
         </main>
       </div>

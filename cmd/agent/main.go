@@ -31,6 +31,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 	"github.com/hungxqt/cost-telemetry/internal/platform/money"
 	"github.com/hungxqt/cost-telemetry/internal/rbac"
+	"github.com/hungxqt/cost-telemetry/internal/sources"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
 
@@ -105,6 +106,7 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, logOut io
 		Model: assistant.NewBedrock(awsCfg, policy), Policy: policy, MaxRounds: aiCfg.MaxToolRounds,
 		Timeout: 90 * time.Second, Logger: rt.Logger,
 		Tools: assistant.NewToolbox(assistant.Services{Cost: &cost.Service{Pool: pool, Cache: cost.NewCache(256)}, Anomalies: &anomaly.Service{Pool: pool},
+			Sources: &sources.Service{Pool: pool},
 			Budgets: &budget.Service{Pool: pool}, Findings: &optimize.Service{Pool: pool}}),
 	}
 	rt.Logger.InfoContext(ctx, "agent started",

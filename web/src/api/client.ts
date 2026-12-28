@@ -70,6 +70,18 @@ export type Ticket = Schemas['Ticket']
 export type TicketInput = Schemas['TicketInput']
 export type TicketUpdate = Schemas['TicketUpdate']
 export type SlaTargets = Schemas['SlaTargets']
+export type ProviderName = Schemas['ProviderName']
+export type ProviderList = Schemas['ProviderList']
+export type ProviderStatus = Schemas['ProviderStatus']
+export type ProviderDescriptor = Schemas['ProviderDescriptor']
+export type Source = Schemas['Source']
+export type SourceList = Schemas['SourceList']
+export type SourceInput = Schemas['SourceInput']
+export type SnapshotList = Schemas['SnapshotList']
+export type CoverageCells = Schemas['CoverageCells']
+export type SourceConflicts = Schemas['SourceConflicts']
+export type AuthorityRule = Schemas['AuthorityRule']
+export type Lineage = Schemas['Lineage']
 
 // ApiError carries the RFC 9457 problem returned by the API.
 export class ApiError extends Error {
@@ -136,9 +148,55 @@ export function getMe(signal?: AbortSignal): Promise<Me> {
   return request('GET', '/api/v1/me', undefined, signal)
 }
 
-export function getOverview(month: string, metric: Metric, signal?: AbortSignal): Promise<Overview> {
+export function getOverview(month: string, metric: Metric, signal?: AbortSignal, provider = '', currency = ''): Promise<Overview> {
   const q = new URLSearchParams({ month, metric })
+  if (provider) q.set('provider', provider)
+  if (currency) q.set('currency', currency)
   return request('GET', `/api/v1/cost/overview?${q.toString()}`, undefined, signal)
+}
+
+export function getProviders(signal?: AbortSignal): Promise<ProviderList> {
+  return request('GET', '/api/v1/providers', undefined, signal)
+}
+
+export function listSources(signal?: AbortSignal): Promise<SourceList> {
+  return request('GET', '/api/v1/sources', undefined, signal)
+}
+
+export function createSource(input: SourceInput): Promise<Source> {
+  return request('POST', '/api/v1/sources', input)
+}
+
+export function setSourceEnabled(id: string, enabled: boolean): Promise<Source> {
+  return request('PATCH', `/api/v1/sources/${encodeURIComponent(id)}`, { enabled })
+}
+
+export function checkSource(id: string): Promise<{ job_id: string }> {
+  return request('POST', `/api/v1/sources/${encodeURIComponent(id)}/check`)
+}
+
+export function reloadSource(id: string, reason: string, billingPeriod = ''): Promise<{ request_id: string }> {
+  return request('POST', `/api/v1/sources/${encodeURIComponent(id)}/reload`, { reason, billing_period: billingPeriod })
+}
+
+export function listSnapshots(id: string, signal?: AbortSignal): Promise<SnapshotList> {
+  return request('GET', `/api/v1/sources/${encodeURIComponent(id)}/snapshots?limit=12`, undefined, signal)
+}
+
+export function getSourceCoverage(id: string, signal?: AbortSignal): Promise<CoverageCells> {
+  return request('GET', `/api/v1/sources/${encodeURIComponent(id)}/coverage`, undefined, signal)
+}
+
+export function getConflicts(signal?: AbortSignal): Promise<SourceConflicts> {
+  return request('GET', '/api/v1/sources/conflicts', undefined, signal)
+}
+
+export function setAuthority(rule: AuthorityRule): Promise<void> {
+  return request('PUT', '/api/v1/sources/authorities', rule)
+}
+
+export function getLineage(month: string, signal?: AbortSignal): Promise<Lineage> {
+  return request('GET', `/api/v1/cost/lineage?${new URLSearchParams({ month }).toString()}`, undefined, signal)
 }
 
 export function getCoverage(month: string, signal?: AbortSignal): Promise<CommitmentCoverage> {

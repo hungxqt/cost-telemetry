@@ -123,38 +123,45 @@ func (d *Detector) EvaluateRules(ctx context.Context, tenant tenancy.ID) (int, e
 		if err != nil {
 			return err
 		}
-		var latest *time.Time
-		if err := tx.QueryRow(ctx, `SELECT max(usage_date) FROM ct.mart_cost_daily WHERE charge_category = 'Usage'`).Scan(&latest); err != nil {
+		// Each provider is evaluated on its own days: exports arrive at
+		// different times, so the latest day of one provider says nothing
+		// about another. The latest day of a provider is incomplete.
+		latest, err := latestUsageDays(ctx, tx)
+		if err != nil {
 			return err
 		}
-		if latest == nil {
-			return nil
-		}
-		to := latest.AddDate(0, 0, -1)
-		from := to.AddDate(0, 0, -(evalDays - 1))
-		for _, rule := range rules {
-			if !rule.Enabled {
-				continue
-			}
-			points, err := readPoints(ctx, tx, rule.Metric, rule.Dimension, from.AddDate(0, 0, -rule.BaselineDays), to, []semantic.Filter{usageOnly})
-			if err != nil {
-				return err
-			}
-			for _, f := range Detect(rule, points, from, to) {
-				contrib, err := d.contributors(ctx, tx, f)
+		for _, pl := range latest {
+			to := pl.day.AddDate(0, 0, -1)
+			from := to.AddDate(0, 0, -(evalDays - 1))
+			byProvider := semantic.Filter{Dimension: "provider", Values: []string{pl.provider}}
+			for _, rule := range rules {
+				if !rule.Enabled {
+					continue
+				}
+				points, err := readPoints(ctx, tx, rule.Metric, rule.Dimension, from.AddDate(0, 0, -rule.BaselineDays), to,
+					[]semantic.Filter{usageOnly, byProvider})
 				if err != nil {
 					return err
 				}
-				isNew, err := record(ctx, q, recordInput{
-					Source: SourceRule, Key: rule.ID, Dimension: rule.Dimension, Value: f.Value, Date: f.Date,
-					Currency: f.Currency, Metric: rule.Metric, Expected: f.Expected, Actual: f.Actual, Impact: f.Impact,
-					Percent: f.ImpactPercent, Severity: f.Severity, Contributors: contrib,
-				})
-				if err != nil {
-					return err
+				if !enoughHistory(points, from.AddDate(0, 0, -rule.BaselineDays), from) {
+					continue
 				}
-				if isNew {
-					created++
+				for _, f := range Detect(rule, points, from, to) {
+					contrib, err := d.contributors(ctx, tx, f, byProvider)
+					if err != nil {
+						return err
+					}
+					isNew, err := record(ctx, q, recordInput{
+						Source: SourceRule, Key: rule.ID, Provider: pl.provider, Dimension: rule.Dimension, Value: f.Value, Date: f.Date,
+						Currency: f.Currency, Metric: rule.Metric, Expected: f.Expected, Actual: f.Actual, Impact: f.Impact,
+						Percent: f.ImpactPercent, Severity: f.Severity, Contributors: contrib,
+					})
+					if err != nil {
+						return err
+					}
+					if isNew {
+						created++
+					}
 				}
 			}
 		}
@@ -179,9 +186,9 @@ func readPoints(ctx context.Context, tx pgx.Tx, metric, dimension string, from, 
 	return out, nil
 }
 
-func (d *Detector) contributors(ctx context.Context, tx pgx.Tx, f Finding) ([]Contributor, error) {
+func (d *Detector) contributors(ctx context.Context, tx pgx.Tx, f Finding, extra ...semantic.Filter) ([]Contributor, error) {
 	dim := contributorDimension(f.Rule.Dimension)
-	filters := []semantic.Filter{usageOnly}
+	filters := append([]semantic.Filter{usageOnly}, extra...)
 	if f.Rule.Dimension != "" {
 		filters = append(filters, semantic.Filter{Dimension: f.Rule.Dimension, Values: []string{f.Value}})
 	}
@@ -193,13 +200,14 @@ func (d *Detector) contributors(ctx context.Context, tx pgx.Tx, f Finding) ([]Co
 }
 
 type recordInput struct {
-	Source, Key, Dimension, Value string
-	Date                          time.Time
-	Currency, Metric              string
-	Expected, Actual, Impact      money.Decimal
-	Percent                       *money.Decimal
-	Severity                      string
-	Contributors                  []Contributor
+	Source, Key, Provider    string
+	Dimension, Value         string
+	Date                     time.Time
+	Currency, Metric         string
+	Expected, Actual, Impact money.Decimal
+	Percent                  *money.Decimal
+	Severity                 string
+	Contributors             []Contributor
 }
 
 // record inserts a new anomaly, or updates the measures of a known one. It
@@ -219,7 +227,10 @@ func record(ctx context.Context, q *dbgen.Queries, in recordInput) (bool, error)
 		p := in.Percent.Round(4, money.HalfEven)
 		pct = &p
 	}
-	existing, err := q.GetAnomalyByKey(ctx, dbgen.GetAnomalyByKeyParams{Source: in.Source, SourceKey: in.Key,
+	if in.Provider == "" {
+		in.Provider = "aws"
+	}
+	existing, err := q.GetAnomalyByKey(ctx, dbgen.GetAnomalyByKeyParams{Source: in.Source, SourceKey: in.Key, Provider: in.Provider,
 		DimensionValue: in.Value, UsageDate: in.Date, Currency: in.Currency})
 	var id string
 	escalated := false
@@ -236,15 +247,31 @@ func record(ctx context.Context, q *dbgen.Queries, in recordInput) (bool, error)
 			ActualAmount: actual, ImpactAmount: impact, ImpactPercent: pct, Severity: severity, Contributors: contrib}); err != nil {
 			return false, err
 		}
-		if !escalated {
+		if !escalated || existing.DuplicateOf != nil {
 			return false, nil
 		}
 	case db.IsNotFound(err):
-		id, err = q.InsertAnomaly(ctx, dbgen.InsertAnomalyParams{Source: in.Source, SourceKey: in.Key, Dimension: in.Dimension,
-			DimensionValue: in.Value, UsageDate: in.Date, Currency: in.Currency, Metric: in.Metric, ExpectedAmount: expected,
-			ActualAmount: actual, ImpactAmount: impact, ImpactPercent: pct, Severity: in.Severity, Contributors: contrib})
+		// Another detector (a rule, or the provider's own detection) may
+		// already have reported this day and value: link instead of a
+		// second alert.
+		var dup *string
+		same, ferr := q.FindSameAnomaly(ctx, dbgen.FindSameAnomalyParams{Provider: in.Provider, UsageDate: in.Date,
+			Currency: in.Currency, DimensionValue: in.Value, Source: in.Source, SourceKey: in.Key})
+		switch {
+		case ferr == nil:
+			dup = &same
+		case !db.IsNotFound(ferr):
+			return false, ferr
+		}
+		id, err = q.InsertAnomaly(ctx, dbgen.InsertAnomalyParams{Source: in.Source, SourceKey: in.Key, Provider: in.Provider,
+			Dimension: in.Dimension, DimensionValue: in.Value, UsageDate: in.Date, Currency: in.Currency, Metric: in.Metric,
+			ExpectedAmount: expected, ActualAmount: actual, ImpactAmount: impact, ImpactPercent: pct, Severity: in.Severity,
+			Contributors: contrib, DuplicateOf: dup})
 		if err != nil {
 			return false, err
+		}
+		if dup != nil {
+			return false, nil
 		}
 	default:
 		return false, err
@@ -255,7 +282,7 @@ func record(ctx context.Context, q *dbgen.Queries, in recordInput) (bool, error)
 	}
 	_, err = events.Emit(ctx, q, events.Event{Type: events.AnomalyDetected, Severity: in.Severity, SubjectType: "anomaly", SubjectID: id,
 		Payload: map[string]any{
-			"anomaly_id": id, "source": in.Source, "rule_id": in.Key, "dimension": in.Dimension, "value": in.Value,
+			"anomaly_id": id, "source": in.Source, "rule_id": in.Key, "provider": in.Provider, "dimension": in.Dimension, "value": in.Value,
 			"usage_date": in.Date.Format("2006-01-02"), "currency": in.Currency, "metric": in.Metric,
 			"expected": expected.Round(2, money.HalfEven), "actual": actual.Round(2, money.HalfEven),
 			"impact": impact.Round(2, money.HalfEven), "impact_percent": pct, "escalated": escalated, "contributors": top,
@@ -345,7 +372,7 @@ func fromCAD(a cetypes.Anomaly, critical money.Decimal) (recordInput, bool) {
 		p := shortest(strconv.FormatFloat(*a.Impact.TotalImpactPercentage, 'g', -1, 64))
 		pct = &p
 	}
-	rec := recordInput{Source: SourceCAD, Key: id, Dimension: "monitor", Value: aws.ToString(a.DimensionValue), Date: date,
+	rec := recordInput{Source: SourceCAD, Key: id, Provider: "aws", Dimension: "monitor", Value: aws.ToString(a.DimensionValue), Date: date,
 		Currency: "USD", Metric: "billed_cost", Expected: expected, Actual: actual, Impact: impact, Percent: pct,
 		Severity: SeverityWarning, Contributors: []Contributor{}}
 	if len(a.RootCauses) > 0 && aws.ToString(a.RootCauses[0].Service) != "" {
@@ -378,3 +405,41 @@ func fromCAD(a cetypes.Anomaly, critical money.Decimal) (recordInput, bool) {
 
 // ErrNotFound is returned for an unknown anomaly.
 var ErrNotFound = errors.New("anomaly: not found")
+
+type providerDay struct {
+	provider string
+	day      time.Time
+}
+
+// latestUsageDays returns the latest usage day of each provider in the mart.
+func latestUsageDays(ctx context.Context, tx pgx.Tx) ([]providerDay, error) {
+	rows, err := tx.Query(ctx, `SELECT provider, max(usage_date) FROM ct.mart_cost_daily
+WHERE charge_category = 'Usage' GROUP BY provider ORDER BY provider`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []providerDay
+	for rows.Next() {
+		var p providerDay
+		if err := rows.Scan(&p.provider, &p.day); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// enoughHistory reports whether the provider has data on at least half of
+// the baseline days: a provider connected yesterday has no baseline, and
+// every day would look like a spike.
+func enoughHistory(points []Point, from, to time.Time) bool {
+	days := map[time.Time]bool{}
+	for _, p := range points {
+		if !p.Date.Before(from) && p.Date.Before(to) {
+			days[p.Date] = true
+		}
+	}
+	need := int(to.Sub(from).Hours()/24) / 2
+	return len(days) >= max(need, 1)
+}

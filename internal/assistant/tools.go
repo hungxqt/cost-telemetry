@@ -15,6 +15,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/platform/money"
 	"github.com/hungxqt/cost-telemetry/internal/rbac"
 	"github.com/hungxqt/cost-telemetry/internal/semantic"
+	"github.com/hungxqt/cost-telemetry/internal/sources"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
 
@@ -120,6 +121,7 @@ type Services struct {
 	Anomalies *anomaly.Service
 	Budgets   *budget.Service
 	Findings  *optimize.Service
+	Sources   *sources.Service // data provider status; nil hides data_status
 }
 
 type costQueryInput struct {
@@ -414,6 +416,34 @@ func NewToolbox(s Services) *Toolbox {
 			}
 			return map[string]any{"summary": summary, "findings": out}, nil
 		}})
+	if s.Sources != nil {
+		b.Add(Tool{Name: "data_status", Permission: rbac.CostRead,
+			Description: "Which clouds (aws, azure, gcp) have cost data, up to which date, whether the data is current, and " +
+				"whether it was reconciled with an independent reference. Call it to state the providers and data dates an " +
+				"answer covers, and before saying a provider has no cost (it may not be connected).",
+			Schema: object(map[string]any{}),
+			Run: func(ctx context.Context, tc ToolContext, _ json.RawMessage) (any, error) {
+				st, err := s.Sources.Providers(ctx, tc.Tenant)
+				if err != nil {
+					return nil, err
+				}
+				type row struct {
+					Provider       string          `json:"provider"`
+					Status         string          `json:"status"`
+					Sources        int             `json:"sources"`
+					DataThrough    string          `json:"data_through,omitempty"`
+					LastSuccess    *time.Time      `json:"last_success_at,omitempty"`
+					Reconciliation string          `json:"reconciliation"`
+					Capabilities   map[string]bool `json:"capabilities"`
+				}
+				out := make([]row, 0, len(st))
+				for _, p := range st {
+					out = append(out, row{Provider: p.Provider, Status: p.Status, Sources: p.Sources, DataThrough: p.DataThrough,
+						LastSuccess: p.LastSuccess, Reconciliation: p.Reconciled, Capabilities: p.Capability})
+				}
+				return map[string]any{"providers": out, "note": "not_connected means no source: never report its cost as zero"}, nil
+			}})
+	}
 	return b
 }
 

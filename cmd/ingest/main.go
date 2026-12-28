@@ -54,6 +54,9 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/pipeline"
 	"github.com/hungxqt/cost-telemetry/internal/platform/app"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
+	"github.com/hungxqt/cost-telemetry/internal/provider"
+	"github.com/hungxqt/cost-telemetry/internal/provider/azure"
+	"github.com/hungxqt/cost-telemetry/internal/provider/gcp"
 	"github.com/hungxqt/cost-telemetry/internal/sources"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 	"github.com/hungxqt/cost-telemetry/internal/transform"
@@ -222,10 +225,11 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 		return nil, nil, err
 	}
 
-	adapters, awsAdapter, err := newAdapters(ctx, rt, awsCfg, cfg, fcfg)
+	set, err := newAdapters(ctx, rt, awsCfg, cfg, fcfg)
 	if err != nil {
 		return nil, nil, err
 	}
+	awsAdapter := set.aws
 	detector := &anomaly.Detector{Pool: pool, Logger: rt.Logger,
 		CAD: func(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource) (anomaly.CADAPI, error) {
 			c, err := awsAdapter.CostExplorer(ctx, tenant, src)
@@ -235,6 +239,14 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 			return c, nil
 		}}
 	optimizer := &optimize.Collector{Pool: pool, Logger: rt.Logger,
+		Recommenders: map[provider.Name]optimize.Recommender{
+			provider.Azure: azure.Advisor{Adapter: set.azure},
+			provider.GCP:   gcp.Recommender{Adapter: set.gcp, Regions: projectRegions(pool)},
+		},
+		Metrics: map[provider.Name]optimize.MetricsReader{
+			provider.Azure: azure.Monitor{Adapter: set.azure},
+			provider.GCP:   gcp.Monitoring{Adapter: set.gcp},
+		},
 		COH: func(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource) (optimize.COHAPI, error) {
 			c, err := awsAdapter.CostOptimizationHub(ctx, tenant, src)
 			if c == nil || err != nil {
@@ -251,7 +263,7 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 		}}
 	p := &pipeline.Pipeline{
 		Pool: pool, Lake: lakeStore, WorkDir: filepath.Join(workDir, "runs"), Logger: rt.Logger,
-		LookbackMonths: cfg.LookbackMonths, Adapters: adapters,
+		LookbackMonths: cfg.LookbackMonths, Adapters: set.byKind,
 		Analyzers: []pipeline.Analyzer{detector, &budget.Evaluator{Pool: pool, Logger: rt.Logger}, optimizer},
 	}
 	closeFn := func() {}

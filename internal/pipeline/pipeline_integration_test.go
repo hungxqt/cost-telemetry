@@ -141,7 +141,7 @@ func TestPipelineEndToEnd(t *testing.T) {
 	if err != nil || m.RunID != "run-3" || len(m.Files) != 6 {
 		t.Fatalf("manifest after run-3: %+v, %v", m, err)
 	}
-	ov, err := svc.Overview(ctx, tenant, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), "billed_cost", "")
+	ov, err := svc.Overview(ctx, tenant, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), "billed_cost", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -63,6 +63,8 @@ type CtAnomaly struct {
 	StatusAt        *time.Time
 	FirstDetectedAt time.Time
 	LastDetectedAt  time.Time
+	Provider        string
+	DuplicateOf     *string
 }
 
 type CtAnomalyRule struct {
@@ -350,6 +352,7 @@ type CtFinding struct {
 	ExceptionUntil          *time.Time
 	FirstSeenAt             time.Time
 	LastSeenAt              time.Time
+	Provider                string
 }
 
 type CtIngestRun struct {

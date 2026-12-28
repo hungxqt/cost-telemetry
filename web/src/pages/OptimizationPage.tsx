@@ -20,7 +20,7 @@ import {
   type Owners,
 } from '../api/client'
 import { Icon } from '../components/Icon'
-import { Badge, Card, EmptyState, Field, Loading, MonthStepper, Notice, PageHeader, ShareBar, Stat, StatusBadge, Switch, statusLabel, toneOf, type T } from '../components/ui'
+import { Badge, Card, EmptyState, Field, Loading, MonthStepper, Notice, PageHeader, Segmented, ShareBar, Stat, StatusBadge, Switch, statusLabel, toneOf, type T } from '../components/ui'
 import { formatMoney, monthOf, percentOf, roundDecimal, sumDecimals } from '../format'
 import type { Locale } from '../i18n'
 
@@ -123,6 +123,7 @@ export function OptimizationPage({ locale, t, permissions, userID }: Props) {
                         {f.resource_type} {f.resource_id}
                       </span>
                       <span>
+                        {f.provider ? `${t(`prov_${f.provider}`)} · ` : ''}
                         {f.account_id} · {f.region}
                       </span>
                       <span>{f.origin}</span>
@@ -258,12 +259,18 @@ export function OptimizationPage({ locale, t, permissions, userID }: Props) {
 type CoverageResult = { month: string } & ({ kind: 'ready'; data: CommitmentCoverage } | { kind: 'error'; message: string })
 
 const scopes = ['compute', 'database'] as const
+const coverageProviders = ['aws', 'azure', 'gcp'] as const
+type CoverageProvider = (typeof coverageProviders)[number]
+
+// supportedScope says whether a provider's export can show a scope's coverage.
+const supportedScope = (p: CoverageProvider, scope: (typeof scopes)[number]) => p === 'aws' || (p === 'azure' && scope === 'compute')
 
 // CoverageCard shows how much of the usage that commitments can cover was
 // covered in a month, at on-demand prices.
 function CoverageCard({ locale, t }: { locale: Locale; t: T }) {
   const [month, setMonth] = useState(() => monthOf(new Date()))
   const [result, setResult] = useState<CoverageResult | null>(null)
+  const [provider, setProvider] = useState<CoverageProvider>('aws')
 
   useEffect(() => {
     const controller = new AbortController()
@@ -274,7 +281,7 @@ function CoverageCard({ locale, t }: { locale: Locale; t: T }) {
   }, [month])
 
   const state = result?.month === month ? result : null
-  const rows = state?.kind === 'ready' ? state.data.scopes : []
+  const rows = state?.kind === 'ready' ? state.data.scopes.filter((r) => r.provider === provider) : []
   // One currency per card: the one with the most eligible usage.
   const currency = rows.reduce<{ c: string; v: number } | null>((best, r) => {
     const v = Number(roundDecimal(r.eligible_list_cost, 0))
@@ -289,6 +296,7 @@ function CoverageCard({ locale, t }: { locale: Locale; t: T }) {
           {state.message}
         </Notice>
       )}
+      <Segmented label={t('provider')} value={provider} onChange={setProvider} options={coverageProviders.map((p) => ({ value: p, label: t(`prov_${p}`) }))} />
       {state?.kind === 'ready' && (
         <div className="grid two">
           {scopes.map((scope) => {
@@ -316,7 +324,7 @@ function CoverageCard({ locale, t }: { locale: Locale; t: T }) {
                     </dl>
                   </>
                 ) : (
-                  <p className="muted">{t('covNone')}</p>
+                  <p className="muted">{supportedScope(provider, scope) ? t('covNone') : t(provider === 'gcp' ? 'covUnsupportedGcp' : 'covUnsupported')}</p>
                 )}
               </div>
             )

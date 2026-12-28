@@ -76,7 +76,7 @@ func (p *Pipeline) Collect(ctx context.Context, tenant tenancy.ID, runID string)
 		rl := reloads{periods: map[string]map[string]bool{}, all: map[string]bool{}}
 		err = db.InTenant(ctx, p.Pool, tenant, func(q *dbgen.Queries) error {
 			var err error
-			if sources, err = loadSources(ctx, q, tenant); err != nil {
+			if sources, err = provider.LoadSources(ctx, q, tenant); err != nil {
 				return err
 			}
 			for _, s := range sources {
@@ -619,7 +619,7 @@ func (p *Pipeline) Reconcile(ctx context.Context, tenant tenancy.ID, runID strin
 		var sources []provider.Source
 		if err := db.InTenant(ctx, p.Pool, tenant, func(q *dbgen.Queries) error {
 			var err error
-			sources, err = loadSources(ctx, q, tenant)
+			sources, err = provider.LoadSources(ctx, q, tenant)
 			return err
 		}); err != nil {
 			return err

@@ -131,7 +131,16 @@ export function BudgetsPage({ locale, t, permissions, userID }: Props) {
                     <tr key={l.line_no} className={tone === 'danger' ? 'alert' : undefined}>
                       <td className="cell-main">{l.dimension === '' ? t('wholeTenant') : `${l.dimension} = ${l.value}`}</td>
                       <td className="num">{formatMoney(l.amount, budgetCurrency, locale)}</td>
-                      <td className="num">{formatMoney(l.actual, budgetCurrency, locale)}</td>
+                      <td className="num">
+                        {formatMoney(l.actual, budgetCurrency, locale)}
+                        {l.other_currencies && Object.keys(l.other_currencies).length > 0 && (
+                          <span className="cell-sub">
+                            {t('otherCurrencies')}: {Object.entries(l.other_currencies)
+                              .map(([cur, amt]) => formatMoney(amt, cur, locale))
+                              .join(' · ')}
+                          </span>
+                        )}
+                      </td>
                       <td>
                         <div className="progress-cell">
                           <span className="num">{l.percent === undefined ? '—' : `${roundDecimal(l.percent, 1)}%`}</span>

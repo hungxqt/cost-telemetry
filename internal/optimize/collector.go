@@ -20,6 +20,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/events"
 	"github.com/hungxqt/cost-telemetry/internal/platform/money"
+	"github.com/hungxqt/cost-telemetry/internal/provider"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
 
@@ -46,7 +47,10 @@ type Collector struct {
 	// CloudWatch returns a client for one workload account and Region through
 	// the source's telemetry role, or nil when the source has none.
 	CloudWatch func(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource, account, region string) (CloudWatchAPI, error)
-	Logger     *slog.Logger
+	// Recommenders and Metrics serve the Azure and Google Cloud sources.
+	Recommenders map[provider.Name]Recommender
+	Metrics      map[provider.Name]MetricsReader
+	Logger       *slog.Logger
 	// LookbackDays of CloudWatch evidence; default 14.
 	LookbackDays int
 	// MaxEvidence bounds the findings checked per run, largest savings first;
@@ -84,8 +88,16 @@ func (c *Collector) Analyze(ctx context.Context, tenant tenancy.ID, runID string
 			warnings = append(warnings, fmt.Sprintf("source %s: cost optimization hub: %v", src.SourceID, err))
 		}
 	}
-	if c.CloudWatch != nil {
-		w, err := c.CollectEvidence(ctx, tenant, sources)
+	var others []provider.Source
+	if len(c.Recommenders) > 0 || len(c.Metrics) > 0 {
+		var err error
+		if others, err = c.loadOthers(ctx, tenant); err != nil {
+			return warnings, err
+		}
+		warnings = append(warnings, c.analyzeOthers(ctx, tenant, others)...)
+	}
+	if c.CloudWatch != nil || len(c.Metrics) > 0 {
+		w, err := c.collectEvidence(ctx, tenant, sources, others)
 		if err != nil {
 			return warnings, fmt.Errorf("optimization evidence: %w", err)
 		}
@@ -181,7 +193,7 @@ func (c *Collector) Import(ctx context.Context, tenant tenancy.ID, sourceID stri
 				savings = money.Decimal{}
 			}
 			row, err := q.UpsertFinding(ctx, dbgen.UpsertFindingParams{
-				Source: "aws_coh", SourceID: sourceID, RecommendationID: clip(id, 512),
+				Source: "aws_coh", Provider: "aws", SourceID: sourceID, RecommendationID: clip(id, 512),
 				ResourceKey: clip(account+"/"+aws.ToString(r.Region)+"/"+resourceID, 1100),
 				Category:    CategoryOf(action, rtype), AccountID: account, Region: clip(aws.ToString(r.Region), 32),
 				ResourceID: clip(resourceID, 512), ResourceArn: clip(aws.ToString(r.ResourceArn), 1024), ResourceType: clip(rtype, 100),
@@ -299,6 +311,14 @@ type MetricProof struct {
 // CollectEvidence reads CloudWatch for the counted resource findings with the
 // largest savings whose evidence is older than a day.
 func (c *Collector) CollectEvidence(ctx context.Context, tenant tenancy.ID, sources []dbgen.CtDataSource) ([]string, error) {
+	return c.collectEvidence(ctx, tenant, sources, nil)
+}
+
+func (c *Collector) collectEvidence(ctx context.Context, tenant tenancy.ID, sources []dbgen.CtDataSource, others []provider.Source) ([]string, error) {
+	otherByID := map[string]provider.Source{}
+	for _, s := range others {
+		otherByID[s.Row.SourceID] = s
+	}
 	limit := c.MaxEvidence
 	if limit <= 0 {
 		limit = 200
@@ -329,6 +349,17 @@ func (c *Collector) CollectEvidence(ctx context.Context, tenant tenancy.ID, sour
 	for _, f := range findings {
 		src, ok := byID[f.SourceID]
 		if !ok {
+			continue
+		}
+		if f.Provider != string(provider.AWS) {
+			w, err := c.otherEvidence(ctx, tenant, otherByID, f, start, end)
+			if err != nil {
+				return warnings, err
+			}
+			warnings = append(warnings, w...)
+			continue
+		}
+		if c.CloudWatch == nil {
 			continue
 		}
 		queries := Queries(f.ResourceType, f.ResourceID, f.ResourceArn)

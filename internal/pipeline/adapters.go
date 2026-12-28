@@ -37,66 +37,6 @@ var references = map[provider.Kind]string{
 	provider.KindGCPFOCUS:   "gcp_standard_export",
 }
 
-// loadSources returns the enabled sources of a tenant with their provider
-// configuration. A source whose configuration row is missing is returned
-// with a nil configuration; its adapter reports it as not configured.
-func loadSources(ctx context.Context, q *dbgen.Queries, tenant tenancy.ID) ([]provider.Source, error) {
-	rows, err := q.ListEnabledDataSources(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]provider.Source, 0, len(rows))
-	for _, r := range rows {
-		src := provider.Source{Tenant: tenant, Row: r}
-		switch provider.Kind(r.Kind) {
-		case provider.KindAzureFOCUS:
-			cfg, err := q.GetDataSourceAzure(ctx, r.SourceID)
-			if err != nil && !db.IsNotFound(err) {
-				return nil, err
-			}
-			if err == nil {
-				src.Azure = &cfg
-			}
-		case provider.KindGCPFOCUS:
-			cfg, err := q.GetDataSourceGCP(ctx, r.SourceID)
-			if err != nil && !db.IsNotFound(err) {
-				return nil, err
-			}
-			if err == nil {
-				src.GCP = &cfg
-			}
-		}
-		out = append(out, src)
-	}
-	return out, nil
-}
-
-// LoadSource returns one source of a tenant with its configuration.
-func LoadSource(ctx context.Context, q *dbgen.Queries, tenant tenancy.ID, sourceID string) (provider.Source, error) {
-	r, err := q.GetDataSource(ctx, sourceID)
-	if err != nil {
-		return provider.Source{}, err
-	}
-	src := provider.Source{Tenant: tenant, Row: r}
-	switch provider.Kind(r.Kind) {
-	case provider.KindAzureFOCUS:
-		cfg, err := q.GetDataSourceAzure(ctx, sourceID)
-		if err == nil {
-			src.Azure = &cfg
-		} else if !db.IsNotFound(err) {
-			return provider.Source{}, err
-		}
-	case provider.KindGCPFOCUS:
-		cfg, err := q.GetDataSourceGCP(ctx, sourceID)
-		if err == nil {
-			src.GCP = &cfg
-		} else if !db.IsNotFound(err) {
-			return provider.Source{}, err
-		}
-	}
-	return src, nil
-}
-
 func (p *Pipeline) adapter(src provider.Source) (Adapter, error) {
 	a, ok := p.Adapters[src.Kind()]
 	if !ok || a == nil {
@@ -111,7 +51,7 @@ func (p *Pipeline) Check(ctx context.Context, tenant tenancy.ID, sourceID string
 	var src provider.Source
 	if err := db.InTenant(ctx, p.Pool, tenant, func(q *dbgen.Queries) error {
 		var err error
-		src, err = LoadSource(ctx, q, tenant, sourceID)
+		src, err = provider.LoadSource(ctx, q, tenant, sourceID)
 		return err
 	}); err != nil {
 		return provider.CheckResult{}, err

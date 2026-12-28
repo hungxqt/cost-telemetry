@@ -23,6 +23,9 @@ const (
 // and on-demand usage are measured on the same basis. Spot usage is not
 // eligible and is left out.
 type ScopeCoverage struct {
+	// Provider is the data provider: each provider defines its own eligible
+	// usage (ADR-0014), so providers are never added together.
+	Provider string `json:"provider"`
 	Scope    string `json:"scope"`
 	Currency string `json:"currency"`
 	// EligibleListCost is the on-demand price of the usage that commitments
@@ -57,21 +60,21 @@ func (s *Service) CommitmentCoverage(ctx context.Context, tenant tenancy.ID, mon
 func (s *Service) coverage(ctx context.Context, tenant tenancy.ID, month time.Time) (Coverage, error) {
 	out := Coverage{Month: month.Format("2006-01"), Scopes: []ScopeCoverage{}}
 	err := db.InTenantTx(ctx, s.Pool, tenant, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT commitment_scope, currency,
+		rows, err := tx.Query(ctx, `SELECT provider, commitment_scope, currency,
        coalesce(sum(list_cost) FILTER (WHERE pricing_category IN ('Standard', 'Committed')), 0),
        coalesce(sum(list_cost) FILTER (WHERE pricing_category = 'Committed'), 0),
        coalesce(sum(billed_cost) FILTER (WHERE pricing_category = 'Standard'), 0)
 FROM ct.mart_cost_daily
 WHERE usage_date >= $1 AND usage_date < $2 AND commitment_scope <> ''
-GROUP BY commitment_scope, currency
-ORDER BY commitment_scope, currency`, month, month.AddDate(0, 1, 0))
+GROUP BY provider, commitment_scope, currency
+ORDER BY provider, commitment_scope, currency`, month, month.AddDate(0, 1, 0))
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var c ScopeCoverage
-			if err := rows.Scan(&c.Scope, &c.Currency, &c.EligibleListCost, &c.CoveredListCost, &c.OnDemandCost); err != nil {
+			if err := rows.Scan(&c.Provider, &c.Scope, &c.Currency, &c.EligibleListCost, &c.CoveredListCost, &c.OnDemandCost); err != nil {
 				return err
 			}
 			out.Scopes = append(out.Scopes, c)

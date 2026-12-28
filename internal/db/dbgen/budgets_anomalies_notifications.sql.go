@@ -196,6 +196,40 @@ func (q *Queries) DeleteStaleSessions(ctx context.Context) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+const findSameAnomaly = `-- name: FindSameAnomaly :one
+SELECT anomaly_id FROM ct.anomalies
+WHERE provider = $1 AND usage_date = $2 AND currency = $3
+  AND lower(dimension_value) = lower($4) AND duplicate_of IS NULL
+  AND NOT (source = $5 AND source_key = $6)
+ORDER BY first_detected_at
+LIMIT 1
+`
+
+type FindSameAnomalyParams struct {
+	Provider       string
+	UsageDate      time.Time
+	Currency       string
+	DimensionValue string
+	Source         string
+	SourceKey      string
+}
+
+// An anomaly that another detector already reported: same provider, value,
+// day and currency, from another source or rule.
+func (q *Queries) FindSameAnomaly(ctx context.Context, arg FindSameAnomalyParams) (string, error) {
+	row := q.db.QueryRow(ctx, findSameAnomaly,
+		arg.Provider,
+		arg.UsageDate,
+		arg.Currency,
+		arg.DimensionValue,
+		arg.Source,
+		arg.SourceKey,
+	)
+	var anomaly_id string
+	err := row.Scan(&anomaly_id)
+	return anomaly_id, err
+}
+
 const finishNotificationDelivery = `-- name: FinishNotificationDelivery :exec
 UPDATE ct.notification_deliveries
 SET status = $1, attempts = attempts + 1, last_error = $2,
@@ -242,15 +276,16 @@ func (q *Queries) GetActiveBudgetVersion(ctx context.Context) (CtBudgetVersion, 
 }
 
 const getAnomalyByKey = `-- name: GetAnomalyByKey :one
-SELECT tenant_id, anomaly_id, source, source_key, dimension, dimension_value, usage_date, currency, metric, expected_amount, actual_amount, impact_amount, impact_percent, severity, contributors, status, status_note, status_by, status_at, first_detected_at, last_detected_at FROM ct.anomalies
-WHERE source = $1 AND source_key = $2 AND dimension_value = $3
-  AND usage_date = $4 AND currency = $5
+SELECT tenant_id, anomaly_id, source, source_key, dimension, dimension_value, usage_date, currency, metric, expected_amount, actual_amount, impact_amount, impact_percent, severity, contributors, status, status_note, status_by, status_at, first_detected_at, last_detected_at, provider, duplicate_of FROM ct.anomalies
+WHERE source = $1 AND source_key = $2 AND provider = $3
+  AND dimension_value = $4 AND usage_date = $5 AND currency = $6
 FOR UPDATE
 `
 
 type GetAnomalyByKeyParams struct {
 	Source         string
 	SourceKey      string
+	Provider       string
 	DimensionValue string
 	UsageDate      time.Time
 	Currency       string
@@ -260,6 +295,7 @@ func (q *Queries) GetAnomalyByKey(ctx context.Context, arg GetAnomalyByKeyParams
 	row := q.db.QueryRow(ctx, getAnomalyByKey,
 		arg.Source,
 		arg.SourceKey,
+		arg.Provider,
 		arg.DimensionValue,
 		arg.UsageDate,
 		arg.Currency,
@@ -287,6 +323,8 @@ func (q *Queries) GetAnomalyByKey(ctx context.Context, arg GetAnomalyByKeyParams
 		&i.StatusAt,
 		&i.FirstDetectedAt,
 		&i.LastDetectedAt,
+		&i.Provider,
+		&i.DuplicateOf,
 	)
 	return i, err
 }
@@ -511,17 +549,18 @@ func (q *Queries) GetOutboxEvent(ctx context.Context, eventID string) (CtOutboxE
 }
 
 const insertAnomaly = `-- name: InsertAnomaly :one
-INSERT INTO ct.anomalies (source, source_key, dimension, dimension_value, usage_date, currency, metric,
-                          expected_amount, actual_amount, impact_amount, impact_percent, severity, contributors)
+INSERT INTO ct.anomalies (source, source_key, provider, dimension, dimension_value, usage_date, currency, metric,
+                          expected_amount, actual_amount, impact_amount, impact_percent, severity, contributors, duplicate_of)
 VALUES ($1, $2, $3, $4, $5,
-        $6, $7, $8, $9,
-        $10, $11, $12, $13)
+        $6, $7, $8, $9, $10,
+        $11, $12, $13, $14, $15)
 RETURNING anomaly_id
 `
 
 type InsertAnomalyParams struct {
 	Source         string
 	SourceKey      string
+	Provider       string
 	Dimension      string
 	DimensionValue string
 	UsageDate      time.Time
@@ -533,12 +572,14 @@ type InsertAnomalyParams struct {
 	ImpactPercent  *money.Decimal
 	Severity       string
 	Contributors   json.RawMessage
+	DuplicateOf    *string
 }
 
 func (q *Queries) InsertAnomaly(ctx context.Context, arg InsertAnomalyParams) (string, error) {
 	row := q.db.QueryRow(ctx, insertAnomaly,
 		arg.Source,
 		arg.SourceKey,
+		arg.Provider,
 		arg.Dimension,
 		arg.DimensionValue,
 		arg.UsageDate,
@@ -550,6 +591,7 @@ func (q *Queries) InsertAnomaly(ctx context.Context, arg InsertAnomalyParams) (s
 		arg.ImpactPercent,
 		arg.Severity,
 		arg.Contributors,
+		arg.DuplicateOf,
 	)
 	var anomaly_id string
 	err := row.Scan(&anomaly_id)
@@ -680,7 +722,7 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 }
 
 const listAnomalies = `-- name: ListAnomalies :many
-SELECT tenant_id, anomaly_id, source, source_key, dimension, dimension_value, usage_date, currency, metric, expected_amount, actual_amount, impact_amount, impact_percent, severity, contributors, status, status_note, status_by, status_at, first_detected_at, last_detected_at FROM ct.anomalies
+SELECT tenant_id, anomaly_id, source, source_key, dimension, dimension_value, usage_date, currency, metric, expected_amount, actual_amount, impact_amount, impact_percent, severity, contributors, status, status_note, status_by, status_at, first_detected_at, last_detected_at, provider, duplicate_of FROM ct.anomalies
 WHERE usage_date >= $1 AND usage_date < $2
   AND status = ANY ($3::text[])
 ORDER BY usage_date DESC, impact_amount DESC, anomaly_id
@@ -730,6 +772,8 @@ func (q *Queries) ListAnomalies(ctx context.Context, arg ListAnomaliesParams) ([
 			&i.StatusAt,
 			&i.FirstDetectedAt,
 			&i.LastDetectedAt,
+			&i.Provider,
+			&i.DuplicateOf,
 		); err != nil {
 			return nil, err
 		}
@@ -1183,7 +1227,7 @@ const setAnomalyStatus = `-- name: SetAnomalyStatus :one
 UPDATE ct.anomalies
 SET status = $1, status_note = $2, status_by = $3, status_at = now()
 WHERE anomaly_id = $4
-RETURNING tenant_id, anomaly_id, source, source_key, dimension, dimension_value, usage_date, currency, metric, expected_amount, actual_amount, impact_amount, impact_percent, severity, contributors, status, status_note, status_by, status_at, first_detected_at, last_detected_at
+RETURNING tenant_id, anomaly_id, source, source_key, dimension, dimension_value, usage_date, currency, metric, expected_amount, actual_amount, impact_amount, impact_percent, severity, contributors, status, status_note, status_by, status_at, first_detected_at, last_detected_at, provider, duplicate_of
 `
 
 type SetAnomalyStatusParams struct {
@@ -1223,6 +1267,8 @@ func (q *Queries) SetAnomalyStatus(ctx context.Context, arg SetAnomalyStatusPara
 		&i.StatusAt,
 		&i.FirstDetectedAt,
 		&i.LastDetectedAt,
+		&i.Provider,
+		&i.DuplicateOf,
 	)
 	return i, err
 }

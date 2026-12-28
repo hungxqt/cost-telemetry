@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 
-import { ApiError, getOverview, requestRun, type Metric, type Overview } from '../api/client'
+import { ApiError, getOverview, requestRun, type Metric, type Overview, type ProviderName } from '../api/client'
 import { BarChart } from '../components/BarChart'
 import { Icon } from '../components/Icon'
-import { Badge, Card, EmptyState, Field, Loading, MonthStepper, Notice, PageHeader, ShareBar, Stat, StatusBadge, type T } from '../components/ui'
+import { Badge, Card, EmptyState, Field, Loading, MonthStepper, Notice, PageHeader, Segmented, ShareBar, Stat, StatusBadge, type T } from '../components/ui'
 import { changePercent, divideDecimal, formatMoney, monthOf, percentOf, sharePercent, shortDateTime } from '../format'
-import type { Locale } from '../i18n'
+import { isMessageKey, type Locale } from '../i18n'
 
 type Props = { locale: Locale; t: T; canRun: boolean }
 
@@ -14,20 +14,27 @@ type Props = { locale: Locale; t: T; canRun: boolean }
 type Result = { key: string } & ({ kind: 'ready'; data: Overview } | { kind: 'empty' } | { kind: 'error'; message: string })
 
 const metrics: Metric[] = ['billed_cost', 'effective_cost', 'list_cost']
+const providers: ('' | ProviderName)[] = ['', 'aws', 'azure', 'gcp']
 
 export function OverviewPage({ locale, t, canRun }: Props) {
   const [month, setMonth] = useState(() => monthOf(new Date()))
   const [metric, setMetric] = useState<Metric>('billed_cost')
+  const [provider, setProvider] = useState<'' | ProviderName>('')
+  const [currency, setCurrency] = useState('')
+  const [currencies, setCurrencies] = useState<string[]>([])
   const [result, setResult] = useState<Result | null>(null)
   const [notice, setNotice] = useState('')
-  const key = `${month}|${metric}`
+  const key = `${month}|${metric}|${provider}|${currency}`
   const state = result?.key === key ? result : null
 
   useEffect(() => {
     const controller = new AbortController()
-    const k = `${month}|${metric}`
-    getOverview(month, metric, controller.signal)
-      .then((data) => setResult({ key: k, kind: 'ready', data }))
+    const k = `${month}|${metric}|${provider}|${currency}`
+    getOverview(month, metric, controller.signal, provider, currency)
+      .then((data) => {
+        setCurrencies(data.currencies)
+        setResult({ key: k, kind: 'ready', data })
+      })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return
         if (err instanceof ApiError && err.code === 'no_data') {
@@ -37,7 +44,7 @@ export function OverviewPage({ locale, t, canRun }: Props) {
         setResult({ key: k, kind: 'error', message: err instanceof Error ? err.message : String(err) })
       })
     return () => controller.abort()
-  }, [month, metric])
+  }, [month, metric, provider, currency])
 
   const refresh = () => {
     requestRun()
@@ -71,6 +78,26 @@ export function OverviewPage({ locale, t, canRun }: Props) {
             ))}
           </select>
         </Field>
+        <Segmented
+          label={t('provider')}
+          value={provider}
+          onChange={(p) => {
+            setProvider(p)
+            setCurrency('')
+          }}
+          options={providers.map((p) => ({ value: p, label: p ? t(`prov_${p}`) : t('providerAll') }))}
+        />
+        {currencies.length > 1 && (
+          <Field label={t('currency')}>
+            <select value={currency || currencies[0]} onChange={(e) => setCurrency(e.target.value === currencies[0] ? '' : e.target.value)}>
+              {currencies.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
       </div>
       {notice && <Notice role="status">{notice}</Notice>}
       {state === null && <Loading label={t('loading')} />}
@@ -93,6 +120,11 @@ function OverviewBody({ data, locale, t }: { data: Overview; locale: Locale; t: 
   const money = (v: string) => formatMoney(v, data.currency, locale)
   const change = changePercent(data.month_to_date, data.previous_month_same_period)
   const label = (key: string) => (key === 'other' ? t('other') : key)
+  const providerLabel = (key: string) => {
+    const k = `prov_${key}`
+    return isMessageKey(k) ? t(k) : label(key)
+  }
+  const categoryLabel = (key: string) => (key === '' ? t('unclassified') : label(key))
   const days = data.daily.length
   const status = data.freshness.last_run_status
   return (
@@ -147,6 +179,14 @@ function OverviewBody({ data, locale, t }: { data: Overview; locale: Locale; t: 
         <Ranking icon="building" title={t('topAccounts')} items={data.top_accounts} total={data.month_to_date} money={money} label={label} />
         <Ranking icon="chargeback" title={t('byChargeCategory')} items={data.by_charge_category} total={data.month_to_date} money={money} label={label} />
       </div>
+      {(data.provider === '' || data.by_service_category.length > 0) && (
+        <div className="grid two">
+          {data.provider === '' && (
+            <Ranking icon="cloud" title={t('byProvider')} items={data.by_provider} total={data.month_to_date} money={money} label={providerLabel} />
+          )}
+          <Ranking icon="layers" title={t('byServiceCategory')} items={data.by_service_category} total={data.month_to_date} money={money} label={categoryLabel} />
+        </div>
+      )}
       <Card icon="shieldCheck" title={t('reconciliation')} className="flush">
         {data.reconciliation.length === 0 ? (
           <EmptyState icon="shieldCheck" title={t('noReconciliation')} />
@@ -159,12 +199,13 @@ function OverviewBody({ data, locale, t }: { data: Overview; locale: Locale; t: 
                   <th className="num">{t('reference')}</th>
                   <th className="num">{t('mart')}</th>
                   <th className="num">{t('difference')}</th>
+                  <th>{t('assurance')}</th>
                   <th>{t('status')}</th>
                 </tr>
               </thead>
               <tbody>
                 {data.reconciliation.map((r) => (
-                  <tr key={`${r.source_id}-${r.billing_period}-${r.currency}`}>
+                  <tr key={`${r.source_id}-${r.reference}-${r.billing_period}-${r.currency}`}>
                     <td>
                       <span className="cell-main">{r.billing_period}</span>
                       <span className="cell-sub">{r.source_id}</span>
@@ -172,10 +213,19 @@ function OverviewBody({ data, locale, t }: { data: Overview; locale: Locale; t: 
                     <td className="num">{formatMoney(r.reference_amount, r.currency, locale)}</td>
                     <td className="num">{formatMoney(r.mart_amount, r.currency, locale)}</td>
                     <td className="num">{r.difference_ratio ? `${percentOf(r.difference_ratio, 3)}%` : '—'}</td>
+                    <td title={r.assurance === 'same_origin' ? t('sameOriginHint') : r.reference}>{t(`as_${r.assurance ?? 'provider_api'}`)}</td>
                     <td>
-                      <Badge tone={r.within_tolerance ? 'success' : 'danger'} dot>
-                        {r.within_tolerance ? t('withinTolerance') : t('outsideTolerance')}
-                      </Badge>
+                      {!r.within_tolerance ? (
+                        <Badge tone="danger" dot>
+                          {t('outsideTolerance')}
+                        </Badge>
+                      ) : r.reconciled === false ? (
+                        <StatusBadge t={t} status="cross_checked" />
+                      ) : (
+                        <Badge tone="success" dot>
+                          {t('withinTolerance')}
+                        </Badge>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -196,7 +246,7 @@ function Ranking({
   money,
   label,
 }: {
-  icon: 'layers' | 'building' | 'chargeback'
+  icon: 'layers' | 'building' | 'chargeback' | 'cloud'
   title: string
   items: Overview['top_services']
   total: string

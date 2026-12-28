@@ -35,6 +35,8 @@ var (
 // Finding is a finding as shown to users.
 type Finding struct {
 	ID                 string          `json:"finding_id"`
+	Provider           string          `json:"provider"`
+	Source             string          `json:"source"` // aws_coh, azure_advisor or gcp_recommender
 	RecommendationID   string          `json:"recommendation_id"`
 	Category           string          `json:"category"`
 	AccountID          string          `json:"account_id"`
@@ -74,7 +76,7 @@ func toFinding(f dbgen.CtFinding, email *string) Finding {
 		s := f.ExceptionUntil.Format("2006-01-02")
 		until = &s
 	}
-	return Finding{ID: f.FindingID, RecommendationID: f.RecommendationID, Category: f.Category, AccountID: f.AccountID,
+	return Finding{ID: f.FindingID, Provider: f.Provider, Source: f.Source, RecommendationID: f.RecommendationID, Category: f.Category, AccountID: f.AccountID,
 		Region: f.Region, ResourceID: f.ResourceID, ResourceARN: f.ResourceArn, ResourceType: f.ResourceType,
 		ActionType: f.ActionType, CurrentSummary: f.CurrentSummary, RecommendedSummary: f.RecommendedSummary,
 		Currency: f.Currency, MonthlyCost: f.MonthlyCost.Round(2, money.HalfEven), MonthlySavings: f.MonthlySavings.Round(2, money.HalfEven),

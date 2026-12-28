@@ -1669,8 +1669,9 @@ export interface components {
             scopes: components["schemas"]["ScopeCoverage"][];
         };
         ScopeCoverage: {
+            provider: components["schemas"]["ProviderName"];
             /**
-             * @description compute: EC2 instance hours, Fargate and Lambda duration; database: RDS, ElastiCache, Redshift and OpenSearch instances.
+             * @description AWS compute: EC2 instance hours, Fargate and Lambda duration; AWS database: RDS, ElastiCache, Redshift and OpenSearch instances; Azure compute: Virtual Machines. Google Cloud has no coverage: its FOCUS export has no commitment columns.
              * @enum {string}
              */
             scope: "compute" | "database";
@@ -1742,6 +1743,11 @@ export interface components {
         };
         Overview: {
             month: string;
+            /** @description The provider filter; empty for every provider. */
+            provider: string;
+            by_provider: components["schemas"]["Item"][];
+            /** @description FOCUS service categories; an empty key is unclassified. */
+            by_service_category: components["schemas"]["Item"][];
             metric: components["schemas"]["Metric"];
             currency: string;
             currencies: string[];
@@ -1980,6 +1986,10 @@ export interface components {
             actual: components["schemas"]["Decimal"];
             percent?: components["schemas"]["Decimal"];
             forecast?: components["schemas"]["Decimal"];
+            /** @description Cost of the line's scope in currencies other than the budget's. Never converted and never counted in actual. */
+            other_currencies?: {
+                [key: string]: components["schemas"]["Decimal"];
+            };
         };
         BudgetStatus: {
             month: string;
@@ -2004,9 +2014,15 @@ export interface components {
         };
         Anomaly: {
             anomaly_id: string;
-            /** @enum {string} */
+            /**
+             * @description rule is the internal detection on the normalised mart (every provider); aws_cad is AWS Cost Anomaly Detection.
+             * @enum {string}
+             */
             source: "rule" | "aws_cad";
             source_key: string;
+            provider: components["schemas"]["ProviderName"];
+            /** @description Set when another detector reported the same day and value first; no second alert was sent. */
+            duplicate_of?: string;
             dimension: string;
             value: string;
             /** Format: date */
@@ -2138,6 +2154,9 @@ export interface components {
         };
         Finding: {
             finding_id: string;
+            provider: components["schemas"]["ProviderName"];
+            /** @enum {string} */
+            source: "aws_coh" | "azure_advisor" | "gcp_recommender";
             recommendation_id: string;
             /** @enum {string} */
             category: "resource" | "commitment";
@@ -2821,8 +2840,10 @@ export interface operations {
                 /** @description Month as YYYY-MM; defaults to the current month (UTC). */
                 month?: string;
                 metric?: components["schemas"]["Metric"];
-                /** @description Currency code; defaults to the currency with the largest amount. */
+                /** @description Currency code; defaults to the currency with the largest amount. Amounts of different currencies are never added: the overview shows one currency and lists the others. */
                 currency?: string;
+                /** @description Limit the overview to one data provider; every provider by default. */
+                provider?: components["schemas"]["ProviderName"];
             };
             header?: never;
             path?: never;

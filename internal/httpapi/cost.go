@@ -24,7 +24,7 @@ import (
 
 // CostReader reads the cost mart; *cost.Service implements it.
 type CostReader interface {
-	Overview(ctx context.Context, tenant tenancy.ID, month time.Time, metric, currency string) (cost.Overview, error)
+	Overview(ctx context.Context, tenant tenancy.ID, month time.Time, metric, currency, provider string) (cost.Overview, error)
 	Query(ctx context.Context, tenant tenancy.ID, q semantic.Query) (cost.Result, error)
 	DimensionValues(ctx context.Context, tenant tenancy.ID, dimension string, start, end time.Time, limit int) ([]cost.Value, error)
 	CommitmentCoverage(ctx context.Context, tenant tenancy.ID, month time.Time) (cost.Coverage, error)
@@ -121,7 +121,14 @@ func (h costHandlers) overview(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, invalidInput{"currency must be a three-letter code"})
 		return
 	}
-	ov, err := h.cost.Overview(r.Context(), tenantOf(r), month, q.Get("metric"), currency)
+	provider := q.Get("provider")
+	switch provider {
+	case "", "aws", "azure", "gcp":
+	default:
+		h.fail(w, r, invalidInput{"provider must be aws, azure or gcp"})
+		return
+	}
+	ov, err := h.cost.Overview(r.Context(), tenantOf(r), month, q.Get("metric"), currency, provider)
 	if err != nil {
 		h.fail(w, r, err)
 		return

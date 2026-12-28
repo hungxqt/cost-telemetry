@@ -29,6 +29,15 @@ const overview = {
   top_services: [{ key: 'Amazon Elastic Compute Cloud', amount: '900' }],
   top_accounts: [{ key: '210000000100', label: 'workload-01', amount: '1234.565' }],
   by_charge_category: [{ key: 'Usage', amount: '1234.565' }],
+  provider: '',
+  by_provider: [
+    { key: 'aws', amount: '1000' },
+    { key: 'azure', amount: '234.565' },
+  ],
+  by_service_category: [
+    { key: 'Compute', amount: '1000' },
+    { key: '', amount: '234.565' },
+  ],
   freshness: { last_run_status: 'succeeded', data_through_date: '2026-11-02' },
   reconciliation: [
     {
@@ -40,6 +49,21 @@ const overview = {
       mart_amount: '1004.9',
       difference_ratio: '0.0049',
       within_tolerance: true,
+      assurance: 'provider_api',
+      reconciled: true,
+      checked_at: '2026-11-03T00:00:00Z',
+    },
+    {
+      source_id: 'gcp-billing',
+      billing_period: '2026-10',
+      currency: 'USD',
+      reference: 'gcp_standard_export',
+      reference_amount: '200',
+      mart_amount: '200',
+      difference_ratio: '0',
+      within_tolerance: true,
+      assurance: 'same_origin',
+      reconciled: false,
       checked_at: '2026-11-03T00:00:00Z',
     },
   ],
@@ -83,7 +107,12 @@ describe('App', () => {
     expect(screen.getByText(/\+23\.4% vs\. same days last month/)).toBeDefined()
     expect(screen.getByText('workload-01')).toBeDefined()
     expect(screen.getByText('0.490%')).toBeDefined()
-    expect(screen.getByText('Within 0.5%')).toBeDefined()
+    expect(screen.getByText('Within tolerance')).toBeDefined()
+    // A same-origin check is shown as a cross-check, never as reconciled.
+    expect(screen.getByText('Same-origin cross-check')).toBeDefined()
+    expect(screen.getByText('Same origin')).toBeDefined()
+    expect(screen.getAllByText('Azure').length).toBe(2)
+    expect(screen.getByText('Unclassified')).toBeDefined()
   })
 
   it('requests a data refresh', async () => {
@@ -234,7 +263,7 @@ describe('App', () => {
           { category: 'commitment', status: 'open', currency: 'USD', findings: 1, monthly_savings: '100' },
         ] }),
       '/api/v1/cost/coverage': () =>
-        json({ month: '2027-03', scopes: [{ scope: 'compute', currency: 'USD', eligible_list_cost: '200', covered_list_cost: '150', coverage: '0.75', on_demand_cost: '40' }] }),
+        json({ month: '2027-03', scopes: [{ provider: 'aws', scope: 'compute', currency: 'USD', eligible_list_cost: '200', covered_list_cost: '150', coverage: '0.75', on_demand_cost: '40' }] }),
       '/api/v1/optimization/findings/f1/response': () => new Response(null, { status: 204 }),
       '/api/v1/optimization/findings': () => json({ findings: [finding] }),
       '/api/v1/optimization/actions': () => json({ actions: [] }),
@@ -373,5 +402,66 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: 'Đã đóng' })).toBeNull()
     fireEvent.click(screen.getByRole('checkbox', { name: 'Rollback plan confirmed' }))
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => String(c[0]) === '/api/v1/tickets/t1/checklist/1' && c[1]?.method === 'PUT')).toBe(true))
+  })
+
+  it('shows each provider, its state and what it supports', async () => {
+    window.location.hash = '#/sources'
+    const user = { subject: 'u1', user_id: 'u1', tenant_id: 'demo', permissions: ['authenticated', 'cost:read', 'sources:read'] }
+    const capability = (supported: boolean, detail: string) => ({ supported, detail })
+    const descriptor = (name: string, display: string, kind: string, coverage: boolean) => ({
+      name,
+      display_name: display,
+      kinds: [kind],
+      schemas: ['v1'],
+      capabilities: { cost_export: capability(true, 'export'), commitment_coverage: capability(coverage, coverage ? 'yes' : 'no commitment columns') },
+    })
+    const status = (provider: string, st: string, reconciliation: string, sources: number) => ({
+      provider,
+      display_name: provider,
+      status: st,
+      sources,
+      healthy: sources,
+      reconciliation,
+      statuses: {},
+      messages: [],
+      capabilities: {},
+      sources_detail: [],
+      ...(sources > 0 ? { data_through: '2027-03-30' } : {}),
+    })
+    const sources = [
+      {
+        id: 'gcp-billing',
+        name: 'Billing account',
+        provider: 'gcp',
+        kind: 'gcp_focus',
+        enabled: true,
+        location: 'bq://prj.ds.focus',
+        scope_type: 'billing_account',
+        identity: { method: 'workload_identity', issuer: 'https://sts.amazonaws.com', subject: 'arn:aws:iam::111122223333:role/tenant', audience: 'ct-src-0123' },
+        health: { status: 'ok', data_through: '2027-03-30' },
+        reconciliation: [{ reference: 'gcp_standard_export', assurance: 'same_origin', status: 'passed', reconciled: false }],
+        created_at: '2027-03-01T00:00:00Z',
+      },
+    ]
+    route({
+      '/api/v1/version': () => json({ version: '0.9.0', commit: 'abc', go_version: 'go1.27.5' }),
+      '/api/v1/me': () => json(user),
+      '/api/v1/providers': () =>
+        json({
+          providers: [descriptor('aws', 'AWS', 'aws_cur2', true), descriptor('gcp', 'Google Cloud', 'gcp_focus', false)],
+          status: [status('aws', 'ok', 'reconciled', 1), status('gcp', 'ok', 'cross_checked', 1)],
+        }),
+      '/api/v1/sources': () => json({ sources }),
+    })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'English' }))
+    const gcp = await screen.findByTestId('provider-gcp')
+    // Google Cloud has no independent reference: a same-origin check is never "reconciled".
+    expect(gcp.textContent).toContain('Same-origin cross-check')
+    expect(screen.getByTestId('provider-aws').textContent).toContain('Reconciled')
+    expect(screen.getAllByText('Not supported').length).toBe(1)
+    fireEvent.click(screen.getByRole('tab', { name: 'Sources' }))
+    expect(await screen.findByText('Billing account')).toBeDefined()
+    expect(screen.getByText('gcp-billing')).toBeDefined()
   })
 })

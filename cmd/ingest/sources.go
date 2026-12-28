@@ -14,6 +14,7 @@ import (
 
 	awssdk "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hungxqt/cost-telemetry/internal/audit"
@@ -36,7 +37,15 @@ import (
 // newAdapters builds the provider adapters. Azure and GCP sources need the
 // outbound identity federation of the cell; without it they report "not
 // configured" (local file:// sources still work).
-func newAdapters(ctx context.Context, rt *app.Runtime, awsCfg awssdk.Config, cfg config.Ingest, f config.Federation) (map[provider.Kind]pipeline.Adapter, awsprov.Adapter, error) {
+// adapterSet holds the provider adapters of the ingest task.
+type adapterSet struct {
+	byKind map[provider.Kind]pipeline.Adapter
+	aws    awsprov.Adapter
+	azure  azure.Adapter
+	gcp    gcp.Adapter
+}
+
+func newAdapters(ctx context.Context, rt *app.Runtime, awsCfg awssdk.Config, cfg config.Ingest, f config.Federation) (adapterSet, error) {
 	awsAdapter := awsprov.Adapter{Config: awsCfg, AllowFileSources: cfg.AllowFileSources, CostExplorerRegion: cfg.CostExplorerRegion}
 	httpClient := federation.NewHTTPClient(5 * time.Minute)
 	az := azure.Adapter{HTTP: httpClient, AllowFileSources: cfg.AllowFileSources}
@@ -47,7 +56,7 @@ func newAdapters(ctx context.Context, rt *app.Runtime, awsCfg awssdk.Config, cfg
 		client := sts.NewFromConfig(stsCfg)
 		guard := &federation.Guard{Isolation: federation.Isolation(f.Isolation), RoleNameTemplate: f.TenantRoleTemplate, Client: client}
 		if err := guard.Validate(); err != nil {
-			return nil, awsAdapter, err
+			return adapterSet{}, err
 		}
 		cache := &federation.Cache{}
 		issuer := &federation.AWSIssuer{Client: client, Guard: guard, Cache: cache}
@@ -55,11 +64,37 @@ func newAdapters(ctx context.Context, rt *app.Runtime, awsCfg awssdk.Config, cfg
 		gc.Google = &federation.Google{Issuer: issuer, HTTP: federation.NewHTTPClient(30 * time.Second), Cache: cache}
 		rt.Logger.InfoContext(ctx, "outbound identity federation enabled", "isolation", f.Isolation, "sts_region", f.STSRegion)
 	}
-	return map[provider.Kind]pipeline.Adapter{
+	return adapterSet{byKind: map[provider.Kind]pipeline.Adapter{
 		provider.KindAWSCUR2:    awsAdapter,
 		provider.KindAzureFOCUS: az,
 		provider.KindGCPFOCUS:   gc,
-	}, awsAdapter, nil
+	}, aws: awsAdapter, azure: az, gcp: gc}, nil
+}
+
+// projectRegions returns the regions of a GCP project in the source's
+// billing data of the last 60 days, the locations its recommenders read.
+func projectRegions(pool *pgxpool.Pool) func(ctx context.Context, src provider.Source, project string) ([]string, error) {
+	return func(ctx context.Context, src provider.Source, project string) ([]string, error) {
+		var out []string
+		err := db.InTenantTx(ctx, pool, src.Tenant, func(tx pgx.Tx) error {
+			rows, err := tx.Query(ctx, `SELECT DISTINCT region_id FROM ct.mart_cost_daily
+WHERE source_id = $1 AND sub_account_id = $2 AND region_id <> '' AND usage_date >= current_date - 60
+ORDER BY region_id LIMIT 20`, src.Row.SourceID, project)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var r string
+				if err := rows.Scan(&r); err != nil {
+					return err
+				}
+				out = append(out, r)
+			}
+			return rows.Err()
+		})
+		return out, err
+	}
 }
 
 func checkSource(ctx context.Context, p *pipeline.Pipeline, args []string, out, errOut io.Writer) error {

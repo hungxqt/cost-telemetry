@@ -1,9 +1,10 @@
-// Package optimize turns AWS optimization recommendations into findings
-// with evidence, routes them to resource owners and tracks the actions that
+// Package optimize turns optimization recommendations into findings with
+// evidence, routes them to resource owners and tracks the actions that
 // follow (F08–F11).
 //
-//   - Recommendations come from AWS Cost Optimization Hub, which also carries
-//     Compute Optimizer, read through the customer's read-only role.
+//   - Recommendations come from AWS Cost Optimization Hub (which also
+//     carries Compute Optimizer), Azure Advisor and Google Cloud
+//     Recommender, read with the source's read-only access.
 //   - Each finding of a resource is checked against CloudWatch utilization
 //     read through a read-only role in the workload account; the exact
 //     queries and statistics are stored as evidence.
@@ -151,10 +152,30 @@ func Classify(resourceType string, m map[string]Stats) string {
 			return Idle
 		}
 		return Active
+	case AzureVirtualMachine, GCPInstance:
+		// Azure Monitor "Percentage CPU" and Cloud Monitoring CPU utilization
+		// (converted to percent by the reader), with the EC2 thresholds.
+		if !enough("CPUPercent:Maximum", "CPUPercent:Average") {
+			return Unknown
+		}
+		switch {
+		case m["CPUPercent:Maximum"].Max.Cmp(five) < 0:
+			return Idle
+		case m["CPUPercent:Average"].Avg.Cmp(twenty) < 0 && m["CPUPercent:Maximum"].Max.Cmp(sixty) < 0:
+			return Underutilized
+		default:
+			return Active
+		}
 	default:
 		return Unknown
 	}
 }
+
+// Resource types of Azure and Google Cloud findings with utilization rules.
+const (
+	AzureVirtualMachine = "Microsoft.Compute/virtualMachines"
+	GCPInstance         = "compute.googleapis.com/Instance"
+)
 
 // Verify compares a recommended action with the observed utilization.
 func Verify(actionType, class string) string {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
@@ -98,4 +99,64 @@ func (r CheckResult) OK() bool {
 		}
 	}
 	return len(r.Steps) > 0
+}
+
+// LoadSources returns the enabled sources of a tenant with their provider
+// configuration. A source whose configuration row is missing is returned
+// with a nil configuration; its adapter reports it as not configured.
+func LoadSources(ctx context.Context, q *dbgen.Queries, tenant tenancy.ID) ([]Source, error) {
+	rows, err := q.ListEnabledDataSources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Source, 0, len(rows))
+	for _, r := range rows {
+		src := Source{Tenant: tenant, Row: r}
+		switch Kind(r.Kind) {
+		case KindAzureFOCUS:
+			cfg, err := q.GetDataSourceAzure(ctx, r.SourceID)
+			if err != nil && !db.IsNotFound(err) {
+				return nil, err
+			}
+			if err == nil {
+				src.Azure = &cfg
+			}
+		case KindGCPFOCUS:
+			cfg, err := q.GetDataSourceGCP(ctx, r.SourceID)
+			if err != nil && !db.IsNotFound(err) {
+				return nil, err
+			}
+			if err == nil {
+				src.GCP = &cfg
+			}
+		}
+		out = append(out, src)
+	}
+	return out, nil
+}
+
+// LoadSource returns one source of a tenant with its configuration.
+func LoadSource(ctx context.Context, q *dbgen.Queries, tenant tenancy.ID, sourceID string) (Source, error) {
+	r, err := q.GetDataSource(ctx, sourceID)
+	if err != nil {
+		return Source{}, err
+	}
+	src := Source{Tenant: tenant, Row: r}
+	switch Kind(r.Kind) {
+	case KindAzureFOCUS:
+		cfg, err := q.GetDataSourceAzure(ctx, sourceID)
+		if err == nil {
+			src.Azure = &cfg
+		} else if !db.IsNotFound(err) {
+			return Source{}, err
+		}
+	case KindGCPFOCUS:
+		cfg, err := q.GetDataSourceGCP(ctx, sourceID)
+		if err == nil {
+			src.GCP = &cfg
+		} else if !db.IsNotFound(err) {
+			return Source{}, err
+		}
+	}
+	return src, nil
 }

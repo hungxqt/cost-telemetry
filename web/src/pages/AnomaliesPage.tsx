@@ -91,6 +91,8 @@ export function AnomaliesPage({ locale, t, permissions }: Props) {
                       {a.usage_date}
                     </span>
                     <span>{a.source === 'aws_cad' ? 'AWS Cost Anomaly Detection' : `${t('source')}: ${a.source_key}`}</span>
+                    {a.provider && <span>{t(`prov_${a.provider}`)}</span>}
+                    {a.duplicate_of && <span title={a.duplicate_of}>{t('duplicateOf')}</span>}
                   </div>
                 </div>
                 <div className="row">

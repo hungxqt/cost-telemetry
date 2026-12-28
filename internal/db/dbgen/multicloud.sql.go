@@ -682,7 +682,7 @@ func (q *Queries) ListSourceHealth(ctx context.Context) ([]CtSourceHealth, error
 
 const martLineage = `-- name: MartLineage :many
 
-SELECT m.source_id, m.provider, m.billing_period, m.snapshot_id::text AS snapshot_id, s.delivery_id, s.schema_version,
+SELECT m.source_id, m.provider, m.billing_period, coalesce(m.snapshot_id::text, '')::text AS snapshot_id, s.delivery_id, s.schema_version,
        s.normalization_version, s.run_id, s.published_at, sum(m.line_items)::bigint AS line_items
 FROM ct.mart_cost_daily m
 LEFT JOIN ct.source_snapshots s ON s.tenant_id = m.tenant_id AND s.snapshot_id = m.snapshot_id

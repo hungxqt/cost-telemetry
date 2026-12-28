@@ -194,7 +194,8 @@ type ReconciliationItem struct {
 
 // Overview is the content of the overview screen for one month.
 type Overview struct {
-	Month                   string               `json:"month"` // YYYY-MM
+	Month                   string               `json:"month"`    // YYYY-MM
+	Provider                string               `json:"provider"` // "" for every provider
 	Metric                  string               `json:"metric"`
 	Currency                string               `json:"currency"`
 	Currencies              []string             `json:"currencies"`
@@ -205,6 +206,8 @@ type Overview struct {
 	TopServices             []Item               `json:"top_services"`
 	TopAccounts             []Item               `json:"top_accounts"`
 	ByChargeCategory        []Item               `json:"by_charge_category"`
+	ByProvider              []Item               `json:"by_provider"`
+	ByServiceCategory       []Item               `json:"by_service_category"`
 	Freshness               Freshness            `json:"freshness"`
 	Reconciliation          []ReconciliationItem `json:"reconciliation"`
 }
@@ -213,28 +216,35 @@ type Overview struct {
 var ErrNoData = errors.New("cost: no cost data for the month")
 
 // Overview builds the overview of month (first day, UTC) for metric. When
-// currency is empty, the currency with the largest amount is used.
-func (s *Service) Overview(ctx context.Context, tenant tenancy.ID, month time.Time, metric, currency string) (Overview, error) {
+// currency is empty, the currency with the largest amount is used: amounts
+// of different currencies are never added. provider limits it to one data
+// provider; "" covers every provider of the chosen currency.
+func (s *Service) Overview(ctx context.Context, tenant tenancy.ID, month time.Time, metric, currency, provider string) (Overview, error) {
 	month = time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, time.UTC)
-	key := fmt.Sprintf("overview|%s|%s|%s", month.Format("2006-01"), metric, currency)
+	key := fmt.Sprintf("overview|%s|%s|%s|%s", month.Format("2006-01"), metric, currency, provider)
 	return cached(ctx, s, tenant, key, func(ctx context.Context) (Overview, error) {
-		return s.overview(ctx, tenant, month, metric, currency)
+		return s.overview(ctx, tenant, month, metric, currency, provider)
 	})
 }
 
-func (s *Service) overview(ctx context.Context, tenant tenancy.ID, month time.Time, metric, currency string) (Overview, error) {
+func (s *Service) overview(ctx context.Context, tenant tenancy.ID, month time.Time, metric, currency, provider string) (Overview, error) {
 	next := month.AddDate(0, 1, 0)
 	prev := month.AddDate(0, -1, 0)
-	ov := Overview{Month: month.Format("2006-01"), Metric: metric, Daily: []Point{}, TopServices: []Item{},
-		TopAccounts: []Item{}, ByChargeCategory: []Item{}, Reconciliation: []ReconciliationItem{}, Currencies: []string{}}
+	ov := Overview{Month: month.Format("2006-01"), Provider: provider, Metric: metric, Daily: []Point{}, TopServices: []Item{},
+		TopAccounts: []Item{}, ByChargeCategory: []Item{}, ByProvider: []Item{}, ByServiceCategory: []Item{},
+		Reconciliation: []ReconciliationItem{}, Currencies: []string{}}
+	var filters []semantic.Filter
+	if provider != "" {
+		filters = []semantic.Filter{{Dimension: "provider", Values: []string{provider}}}
+	}
 
 	// The parts are independent queries; running them at the same time keeps
 	// the latency of the overview close to that of its slowest query.
 	var (
-		daily, prevRes, services, accounts, categories Result
-		wg                                             sync.WaitGroup
-		mu                                             sync.Mutex
-		firstErr                                       error
+		daily, prevRes, services, accounts, categories, providers, svcCats Result
+		wg                                                                 sync.WaitGroup
+		mu                                                                 sync.Mutex
+		firstErr                                                           error
 	)
 	run := func(fn func() error) {
 		wg.Add(1)
@@ -256,14 +266,16 @@ func (s *Service) overview(ctx context.Context, tenant tenancy.ID, month time.Ti
 			return err
 		})
 	}
-	query(&daily, semantic.Query{Metric: metric, Start: month, End: next, Granularity: semantic.Day})
-	query(&prevRes, semantic.Query{Metric: metric, Start: prev, End: month, Granularity: semantic.Day})
+	query(&daily, semantic.Query{Metric: metric, Start: month, End: next, Granularity: semantic.Day, Filters: filters})
+	query(&prevRes, semantic.Query{Metric: metric, Start: prev, End: month, Granularity: semantic.Day, Filters: filters})
 	for _, x := range []struct {
 		out   *Result
 		dim   string
 		limit int
-	}{{&services, "service", 5}, {&accounts, "account", 5}, {&categories, "charge_category", 10}} {
-		query(x.out, semantic.Query{Metric: metric, Start: month, End: next, Granularity: semantic.Total, GroupBy: []string{x.dim}, Limit: x.limit})
+	}{{&services, "service", 5}, {&accounts, "account", 5}, {&categories, "charge_category", 10},
+		{&providers, "provider", 10}, {&svcCats, "service_category", 10}} {
+		query(x.out, semantic.Query{Metric: metric, Start: month, End: next, Granularity: semantic.Total, GroupBy: []string{x.dim},
+			Limit: x.limit, Filters: filters})
 	}
 	run(func() (err error) {
 		ov.Freshness, err = s.Freshness(ctx, tenant)
@@ -330,6 +342,7 @@ func (s *Service) overview(ctx context.Context, tenant tenancy.ID, month time.Ti
 		return items
 	}
 	ov.TopServices, ov.TopAccounts, ov.ByChargeCategory = ranking(services), ranking(accounts), ranking(categories)
+	ov.ByProvider, ov.ByServiceCategory = ranking(providers), ranking(svcCats)
 	if err := s.accountNames(ctx, tenant, month, next, ov.TopAccounts); err != nil {
 		return Overview{}, err
 	}

@@ -22,6 +22,8 @@ type Anomaly struct {
 	ID              string          `json:"anomaly_id"`
 	Source          string          `json:"source"`
 	SourceKey       string          `json:"source_key"`
+	Provider        string          `json:"provider"`
+	DuplicateOf     *string         `json:"duplicate_of,omitempty"` // the anomaly another detector reported first
 	Dimension       string          `json:"dimension"`
 	Value           string          `json:"value"`
 	UsageDate       string          `json:"usage_date"`
@@ -42,7 +44,8 @@ type Anomaly struct {
 }
 
 func toAnomaly(r dbgen.CtAnomaly) Anomaly {
-	return Anomaly{ID: r.AnomalyID, Source: r.Source, SourceKey: r.SourceKey, Dimension: r.Dimension, Value: r.DimensionValue,
+	return Anomaly{ID: r.AnomalyID, Source: r.Source, SourceKey: r.SourceKey, Provider: r.Provider, DuplicateOf: r.DuplicateOf,
+		Dimension: r.Dimension, Value: r.DimensionValue,
 		UsageDate: r.UsageDate.Format("2006-01-02"), Currency: r.Currency, Metric: r.Metric,
 		Expected: r.ExpectedAmount.Round(2, money.HalfEven), Actual: r.ActualAmount.Round(2, money.HalfEven),
 		Impact: r.ImpactAmount.Round(2, money.HalfEven), ImpactPercent: r.ImpactPercent, Severity: r.Severity,

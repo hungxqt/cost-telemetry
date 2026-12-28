@@ -119,7 +119,7 @@ func (q *Queries) GetActionForUpdate(ctx context.Context, actionID string) (CtAc
 }
 
 const getFinding = `-- name: GetFinding :one
-SELECT f.tenant_id, f.finding_id, f.source, f.source_id, f.recommendation_id, f.resource_key, f.category, f.account_id, f.region, f.resource_id, f.resource_arn, f.resource_type, f.action_type, f.current_summary, f.recommended_summary, f.recommended_resource_type, f.currency, f.monthly_cost, f.monthly_savings, f.savings_percent, f.implementation_effort, f.restart_needed, f.rollback_possible, f.lookback_days, f.tags, f.origin, f.source_refreshed_at, f.counted, f.active, f.owner_value, f.owner_user_id, f.classification, f.verification, f.evidence, f.evidence_at, f.status, f.status_note, f.status_by, f.status_at, f.exception_until, f.first_seen_at, f.last_seen_at, u.email AS owner_email
+SELECT f.tenant_id, f.finding_id, f.source, f.source_id, f.recommendation_id, f.resource_key, f.category, f.account_id, f.region, f.resource_id, f.resource_arn, f.resource_type, f.action_type, f.current_summary, f.recommended_summary, f.recommended_resource_type, f.currency, f.monthly_cost, f.monthly_savings, f.savings_percent, f.implementation_effort, f.restart_needed, f.rollback_possible, f.lookback_days, f.tags, f.origin, f.source_refreshed_at, f.counted, f.active, f.owner_value, f.owner_user_id, f.classification, f.verification, f.evidence, f.evidence_at, f.status, f.status_note, f.status_by, f.status_at, f.exception_until, f.first_seen_at, f.last_seen_at, f.provider, u.email AS owner_email
 FROM ct.findings f LEFT JOIN ct.users u ON u.tenant_id = f.tenant_id AND u.user_id = f.owner_user_id
 WHERE f.finding_id = $1
 `
@@ -167,6 +167,7 @@ type GetFindingRow struct {
 	ExceptionUntil          *time.Time
 	FirstSeenAt             time.Time
 	LastSeenAt              time.Time
+	Provider                string
 	OwnerEmail              *string
 }
 
@@ -216,13 +217,14 @@ func (q *Queries) GetFinding(ctx context.Context, findingID string) (GetFindingR
 		&i.ExceptionUntil,
 		&i.FirstSeenAt,
 		&i.LastSeenAt,
+		&i.Provider,
 		&i.OwnerEmail,
 	)
 	return i, err
 }
 
 const getFindingForUpdate = `-- name: GetFindingForUpdate :one
-SELECT tenant_id, finding_id, source, source_id, recommendation_id, resource_key, category, account_id, region, resource_id, resource_arn, resource_type, action_type, current_summary, recommended_summary, recommended_resource_type, currency, monthly_cost, monthly_savings, savings_percent, implementation_effort, restart_needed, rollback_possible, lookback_days, tags, origin, source_refreshed_at, counted, active, owner_value, owner_user_id, classification, verification, evidence, evidence_at, status, status_note, status_by, status_at, exception_until, first_seen_at, last_seen_at FROM ct.findings WHERE finding_id = $1 FOR UPDATE
+SELECT tenant_id, finding_id, source, source_id, recommendation_id, resource_key, category, account_id, region, resource_id, resource_arn, resource_type, action_type, current_summary, recommended_summary, recommended_resource_type, currency, monthly_cost, monthly_savings, savings_percent, implementation_effort, restart_needed, rollback_possible, lookback_days, tags, origin, source_refreshed_at, counted, active, owner_value, owner_user_id, classification, verification, evidence, evidence_at, status, status_note, status_by, status_at, exception_until, first_seen_at, last_seen_at, provider FROM ct.findings WHERE finding_id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetFindingForUpdate(ctx context.Context, findingID string) (CtFinding, error) {
@@ -271,6 +273,7 @@ func (q *Queries) GetFindingForUpdate(ctx context.Context, findingID string) (Ct
 		&i.ExceptionUntil,
 		&i.FirstSeenAt,
 		&i.LastSeenAt,
+		&i.Provider,
 	)
 	return i, err
 }
@@ -419,7 +422,7 @@ func (q *Queries) ListActiveFindingsForDedupe(ctx context.Context) ([]ListActive
 }
 
 const listFindings = `-- name: ListFindings :many
-SELECT f.tenant_id, f.finding_id, f.source, f.source_id, f.recommendation_id, f.resource_key, f.category, f.account_id, f.region, f.resource_id, f.resource_arn, f.resource_type, f.action_type, f.current_summary, f.recommended_summary, f.recommended_resource_type, f.currency, f.monthly_cost, f.monthly_savings, f.savings_percent, f.implementation_effort, f.restart_needed, f.rollback_possible, f.lookback_days, f.tags, f.origin, f.source_refreshed_at, f.counted, f.active, f.owner_value, f.owner_user_id, f.classification, f.verification, f.evidence, f.evidence_at, f.status, f.status_note, f.status_by, f.status_at, f.exception_until, f.first_seen_at, f.last_seen_at, u.email AS owner_email
+SELECT f.tenant_id, f.finding_id, f.source, f.source_id, f.recommendation_id, f.resource_key, f.category, f.account_id, f.region, f.resource_id, f.resource_arn, f.resource_type, f.action_type, f.current_summary, f.recommended_summary, f.recommended_resource_type, f.currency, f.monthly_cost, f.monthly_savings, f.savings_percent, f.implementation_effort, f.restart_needed, f.rollback_possible, f.lookback_days, f.tags, f.origin, f.source_refreshed_at, f.counted, f.active, f.owner_value, f.owner_user_id, f.classification, f.verification, f.evidence, f.evidence_at, f.status, f.status_note, f.status_by, f.status_at, f.exception_until, f.first_seen_at, f.last_seen_at, f.provider, u.email AS owner_email
 FROM ct.findings f LEFT JOIN ct.users u ON u.tenant_id = f.tenant_id AND u.user_id = f.owner_user_id
 WHERE f.active = true
   AND ($1::boolean OR f.counted)
@@ -481,6 +484,7 @@ type ListFindingsRow struct {
 	ExceptionUntil          *time.Time
 	FirstSeenAt             time.Time
 	LastSeenAt              time.Time
+	Provider                string
 	OwnerEmail              *string
 }
 
@@ -542,6 +546,7 @@ func (q *Queries) ListFindings(ctx context.Context, arg ListFindingsParams) ([]L
 			&i.ExceptionUntil,
 			&i.FirstSeenAt,
 			&i.LastSeenAt,
+			&i.Provider,
 			&i.OwnerEmail,
 		); err != nil {
 			return nil, err
@@ -597,7 +602,7 @@ func (q *Queries) ListFindingsByResource(ctx context.Context, resourceKey string
 }
 
 const listFindingsNeedingEvidence = `-- name: ListFindingsNeedingEvidence :many
-SELECT tenant_id, finding_id, source, source_id, recommendation_id, resource_key, category, account_id, region, resource_id, resource_arn, resource_type, action_type, current_summary, recommended_summary, recommended_resource_type, currency, monthly_cost, monthly_savings, savings_percent, implementation_effort, restart_needed, rollback_possible, lookback_days, tags, origin, source_refreshed_at, counted, active, owner_value, owner_user_id, classification, verification, evidence, evidence_at, status, status_note, status_by, status_at, exception_until, first_seen_at, last_seen_at FROM ct.findings
+SELECT tenant_id, finding_id, source, source_id, recommendation_id, resource_key, category, account_id, region, resource_id, resource_arn, resource_type, action_type, current_summary, recommended_summary, recommended_resource_type, currency, monthly_cost, monthly_savings, savings_percent, implementation_effort, restart_needed, rollback_possible, lookback_days, tags, origin, source_refreshed_at, counted, active, owner_value, owner_user_id, classification, verification, evidence, evidence_at, status, status_note, status_by, status_at, exception_until, first_seen_at, last_seen_at, provider FROM ct.findings
 WHERE active AND counted AND category = 'resource'
   AND (evidence_at IS NULL OR evidence_at < $1)
 ORDER BY monthly_savings DESC
@@ -661,6 +666,7 @@ func (q *Queries) ListFindingsNeedingEvidence(ctx context.Context, arg ListFindi
 			&i.ExceptionUntil,
 			&i.FirstSeenAt,
 			&i.LastSeenAt,
+			&i.Provider,
 		); err != nil {
 			return nil, err
 		}
@@ -948,18 +954,18 @@ func (q *Queries) SummarizeFindings(ctx context.Context) ([]SummarizeFindingsRow
 
 const upsertFinding = `-- name: UpsertFinding :one
 
-INSERT INTO ct.findings (source, source_id, recommendation_id, resource_key, category, account_id, region, resource_id,
+INSERT INTO ct.findings (source, provider, source_id, recommendation_id, resource_key, category, account_id, region, resource_id,
                          resource_arn, resource_type, action_type, current_summary, recommended_summary,
                          recommended_resource_type, currency, monthly_cost, monthly_savings, savings_percent,
                          implementation_effort, restart_needed, rollback_possible, lookback_days, tags, origin,
                          source_refreshed_at, owner_value, owner_user_id)
-VALUES ($1, $2, $3, $4, $5,
-        $6, $7, $8, $9, $10,
-        $11, $12, $13,
-        $14, $15, $16, $17,
-        $18, $19, $20, $21,
-        $22, $23, $24, $25, $26,
-        $27)
+VALUES ($1, $2, $3, $4, $5, $6,
+        $7, $8, $9, $10, $11,
+        $12, $13, $14,
+        $15, $16, $17, $18,
+        $19, $20, $21, $22,
+        $23, $24, $25, $26, $27,
+        $28)
 ON CONFLICT (tenant_id, source, recommendation_id) DO UPDATE
 SET resource_key = EXCLUDED.resource_key, category = EXCLUDED.category, resource_arn = EXCLUDED.resource_arn,
     action_type = EXCLUDED.action_type, current_summary = EXCLUDED.current_summary,
@@ -976,6 +982,7 @@ RETURNING finding_id, (xmax = 0) AS inserted
 
 type UpsertFindingParams struct {
 	Source                  string
+	Provider                string
 	SourceID                string
 	RecommendationID        string
 	ResourceKey             string
@@ -1015,6 +1022,7 @@ type UpsertFindingRow struct {
 func (q *Queries) UpsertFinding(ctx context.Context, arg UpsertFindingParams) (UpsertFindingRow, error) {
 	row := q.db.QueryRow(ctx, upsertFinding,
 		arg.Source,
+		arg.Provider,
 		arg.SourceID,
 		arg.RecommendationID,
 		arg.ResourceKey,

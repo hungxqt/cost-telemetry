@@ -323,6 +323,9 @@ type LineStatus struct {
 	Actual   money.Decimal  `json:"actual"`
 	Percent  *money.Decimal `json:"percent,omitempty"`  // actual / amount × 100
 	Forecast *money.Decimal `json:"forecast,omitempty"` // linear projection of the current month
+	// OtherCurrencies is the cost of the line's scope in currencies other
+	// than the budget's. It is not converted and not counted in Actual.
+	OtherCurrencies map[string]money.Decimal `json:"other_currencies,omitempty"`
 }
 
 // Status is the active version against actual cost of one month.
@@ -352,7 +355,7 @@ func (s *Service) Status(ctx context.Context, tenant tenancy.ID, month time.Time
 		if err != nil {
 			return err
 		}
-		actual, err := actuals(ctx, tx, v, lines)
+		actual, other, err := actualsByCurrency(ctx, tx, v, lines)
 		if err != nil {
 			return err
 		}
@@ -368,6 +371,12 @@ func (s *Service) Status(ctx context.Context, tenant tenancy.ID, month time.Time
 		days := money.FromInt(int64(month.AddDate(0, 1, -1).Day()))
 		for _, l := range lines {
 			ls := LineStatus{LineView: toLineView(l), Actual: actual[l.LineNo].Round(2, money.HalfEven)}
+			for cur, amt := range other[l.LineNo] {
+				if ls.OtherCurrencies == nil {
+					ls.OtherCurrencies = map[string]money.Decimal{}
+				}
+				ls.OtherCurrencies[cur] = amt.Round(2, money.HalfEven)
+			}
 			if l.Amount.Sign() > 0 {
 				p, _ := actual[l.LineNo].Mul(hundred).Div(l.Amount, 2, money.HalfEven)
 				ls.Percent = &p
@@ -386,9 +395,17 @@ func (s *Service) Status(ctx context.Context, tenant tenancy.ID, month time.Time
 var hundred = money.FromInt(100)
 
 // actuals returns the cost of each line's scope and month in the version's
-// metric and currency.
+// metric and currency. Costs of the scope in other currencies are never
+// added to it; they are returned per currency so that the status can show
+// what the budget does not cover.
 func actuals(ctx context.Context, tx pgx.Tx, v dbgen.CtBudgetVersion, lines []dbgen.CtBudgetLine) (map[int32]money.Decimal, error) {
+	out, _, err := actualsByCurrency(ctx, tx, v, lines)
+	return out, err
+}
+
+func actualsByCurrency(ctx context.Context, tx pgx.Tx, v dbgen.CtBudgetVersion, lines []dbgen.CtBudgetLine) (map[int32]money.Decimal, map[int32]map[string]money.Decimal, error) {
 	out := map[int32]money.Decimal{}
+	other := map[int32]map[string]money.Decimal{}
 	byDim := map[string][]dbgen.CtBudgetLine{}
 	for _, l := range lines {
 		byDim[l.ScopeDimension] = append(byDim[l.ScopeDimension], l)
@@ -422,24 +439,34 @@ func actuals(ctx context.Context, tx pgx.Tx, v dbgen.CtBudgetVersion, lines []db
 		}
 		c, err := semantic.SeriesSQL(v.Metric, dim, semantic.Month, from, to.AddDate(0, 1, 0), filters)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		rows, err := cost.ReadSeries(ctx, tx, c)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		amounts := map[string]money.Decimal{}
+		others := map[string]map[string]money.Decimal{}
 		for _, r := range rows {
+			k := r.Period.Format("2006-01") + "\x00" + r.Value
 			if r.Currency == v.Currency {
-				k := r.Period.Format("2006-01") + "\x00" + r.Value
 				amounts[k] = amounts[k].Add(r.Amount)
+				continue
 			}
+			if others[k] == nil {
+				others[k] = map[string]money.Decimal{}
+			}
+			others[k][r.Currency] = others[k][r.Currency].Add(r.Amount)
 		}
 		for _, l := range group {
-			out[l.LineNo] = amounts[l.PeriodMonth.Format("2006-01")+"\x00"+l.ScopeValue]
+			k := l.PeriodMonth.Format("2006-01") + "\x00" + l.ScopeValue
+			out[l.LineNo] = amounts[k]
+			if len(others[k]) > 0 {
+				other[l.LineNo] = others[k]
+			}
 		}
 	}
-	return out, nil
+	return out, other, nil
 }
 
 // Evaluator raises budget.threshold_crossed events after each pipeline run,

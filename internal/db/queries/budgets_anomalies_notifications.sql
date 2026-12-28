@@ -156,16 +156,26 @@ VALUES (sqlc.arg(rule_id), sqlc.arg(dimension), sqlc.arg(metric), sqlc.arg(basel
 
 -- name: GetAnomalyByKey :one
 SELECT * FROM ct.anomalies
-WHERE source = sqlc.arg(source) AND source_key = sqlc.arg(source_key) AND dimension_value = sqlc.arg(dimension_value)
-  AND usage_date = sqlc.arg(usage_date) AND currency = sqlc.arg(currency)
+WHERE source = sqlc.arg(source) AND source_key = sqlc.arg(source_key) AND provider = sqlc.arg(provider)
+  AND dimension_value = sqlc.arg(dimension_value) AND usage_date = sqlc.arg(usage_date) AND currency = sqlc.arg(currency)
 FOR UPDATE;
 
+-- name: FindSameAnomaly :one
+-- An anomaly that another detector already reported: same provider, value,
+-- day and currency, from another source or rule.
+SELECT anomaly_id FROM ct.anomalies
+WHERE provider = sqlc.arg(provider) AND usage_date = sqlc.arg(usage_date) AND currency = sqlc.arg(currency)
+  AND lower(dimension_value) = lower(sqlc.arg(dimension_value)) AND duplicate_of IS NULL
+  AND NOT (source = sqlc.arg(source) AND source_key = sqlc.arg(source_key))
+ORDER BY first_detected_at
+LIMIT 1;
+
 -- name: InsertAnomaly :one
-INSERT INTO ct.anomalies (source, source_key, dimension, dimension_value, usage_date, currency, metric,
-                          expected_amount, actual_amount, impact_amount, impact_percent, severity, contributors)
-VALUES (sqlc.arg(source), sqlc.arg(source_key), sqlc.arg(dimension), sqlc.arg(dimension_value), sqlc.arg(usage_date),
-        sqlc.arg(currency), sqlc.arg(metric), sqlc.arg(expected_amount), sqlc.arg(actual_amount),
-        sqlc.arg(impact_amount), sqlc.narg(impact_percent), sqlc.arg(severity), sqlc.arg(contributors))
+INSERT INTO ct.anomalies (source, source_key, provider, dimension, dimension_value, usage_date, currency, metric,
+                          expected_amount, actual_amount, impact_amount, impact_percent, severity, contributors, duplicate_of)
+VALUES (sqlc.arg(source), sqlc.arg(source_key), sqlc.arg(provider), sqlc.arg(dimension), sqlc.arg(dimension_value),
+        sqlc.arg(usage_date), sqlc.arg(currency), sqlc.arg(metric), sqlc.arg(expected_amount), sqlc.arg(actual_amount),
+        sqlc.arg(impact_amount), sqlc.narg(impact_percent), sqlc.arg(severity), sqlc.arg(contributors), sqlc.narg(duplicate_of))
 RETURNING anomaly_id;
 
 -- name: UpdateAnomalyMeasure :exec
