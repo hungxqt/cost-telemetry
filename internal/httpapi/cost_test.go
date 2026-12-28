@@ -46,6 +46,16 @@ func (f *fakeCost) DimensionValues(_ context.Context, tenant tenancy.ID, dim str
 	return []cost.Value{{Value: "Amazon EC2"}}, nil
 }
 
+func (f *fakeCost) CommitmentCoverage(_ context.Context, tenant tenancy.ID, month time.Time) (cost.Coverage, error) {
+	f.tenant = tenant
+	eligible, _ := money.Parse("200")
+	covered, _ := money.Parse("150")
+	ratio, _ := money.Parse("0.75")
+	return cost.Coverage{Month: month.Format("2006-01"), Scopes: []cost.ScopeCoverage{
+		{Scope: cost.ScopeCompute, Currency: "USD", EligibleListCost: eligible, CoveredListCost: covered, Coverage: &ratio},
+	}}, nil
+}
+
 var errInvalidDimension = &semanticErr{}
 
 type semanticErr struct{}
@@ -82,7 +92,7 @@ func TestCostRoutesRequireAuthentication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/api/v1/me", "/api/v1/cost/overview", "/api/v1/ingest/runs"} {
+	for _, path := range []string{"/api/v1/me", "/api/v1/cost/overview", "/api/v1/cost/coverage", "/api/v1/ingest/runs"} {
 		if rec := serve(t, h, http.MethodGet, path, "", nil); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s without an authenticator: %d", path, rec.Code)
 		}
@@ -136,6 +146,27 @@ func TestOverviewAndETag(t *testing.T) {
 		if rec := serve(t, h, http.MethodGet, target, "", nil); rec.Code != want {
 			t.Errorf("%s: %d, want %d (%s)", target, rec.Code, want, rec.Body)
 		}
+	}
+}
+
+func TestCommitmentCoverage(t *testing.T) {
+	var logs bytes.Buffer
+	d, fc, _ := costDeps(&logs, LocalAuthenticator{Tenant: "demo"})
+	h, _ := NewHandler(d)
+	rec := serve(t, h, http.MethodGet, "/api/v1/cost/coverage?month=2026-11", "", nil)
+	if rec.Code != http.StatusOK || fc.tenant != "demo" {
+		t.Fatalf("coverage: %d %s (tenant %q)", rec.Code, rec.Body, fc.tenant)
+	}
+	for _, want := range []string{`"month":"2026-11"`, `"scope":"compute"`, `"coverage":"0.75"`, `"eligible_list_cost":"200"`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("coverage body lacks %s: %s", want, rec.Body)
+		}
+	}
+	if rec.Header().Get("ETag") == "" {
+		t.Error("coverage has no ETag")
+	}
+	if rec := serve(t, h, http.MethodGet, "/api/v1/cost/coverage?month=26-11", "", nil); rec.Code != http.StatusBadRequest {
+		t.Errorf("invalid month: %d", rec.Code)
 	}
 }
 

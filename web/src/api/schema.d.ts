@@ -106,6 +106,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cost/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Commitment coverage of one month: the share of compute and database usage, at on-demand prices, that Savings Plans and reservations covered. Spot usage is not eligible. Supports ETag and If-None-Match. */
+        get: operations["getCommitmentCoverage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cost/query": {
         parameters: {
             query?: never;
@@ -1229,6 +1246,23 @@ export interface components {
     schemas: {
         /** @description Exact decimal number as a string, never a binary float (ADR-0011). */
         Decimal: string;
+        CommitmentCoverage: {
+            /** @description YYYY-MM */
+            month: string;
+            scopes: components["schemas"]["ScopeCoverage"][];
+        };
+        ScopeCoverage: {
+            /**
+             * @description compute: EC2 instance hours, Fargate and Lambda duration; database: RDS, ElastiCache, Redshift and OpenSearch instances.
+             * @enum {string}
+             */
+            scope: "compute" | "database";
+            currency: string;
+            eligible_list_cost: components["schemas"]["Decimal"];
+            covered_list_cost: components["schemas"]["Decimal"];
+            coverage?: components["schemas"]["Decimal"];
+            on_demand_cost: components["schemas"]["Decimal"];
+        };
         /** @enum {string} */
         Metric: "billed_cost" | "effective_cost" | "list_cost";
         Me: {
@@ -2390,6 +2424,40 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+        };
+    };
+    getCommitmentCoverage: {
+        parameters: {
+            query?: {
+                /** @description Month as YYYY-MM; defaults to the current month (UTC). */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The coverage; scopes without eligible usage are absent. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitmentCoverage"];
+                };
+            };
+            /** @description Not modified. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
         };
     };
     queryCost: {

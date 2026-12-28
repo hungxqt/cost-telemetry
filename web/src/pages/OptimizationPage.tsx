@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import {
   approvedActionsCSV,
+  getCoverage,
   getOptimizationSummary,
   getOwners,
   listActions,
@@ -13,13 +14,14 @@ import {
   setOwners,
   submitAction,
   type Action,
+  type CommitmentCoverage,
   type Finding,
   type OptimizationSummary,
   type Owners,
 } from '../api/client'
 import { Icon } from '../components/Icon'
-import { Badge, Card, EmptyState, Field, Notice, PageHeader, Stat, StatusBadge, Switch, statusLabel, toneOf, type T } from '../components/ui'
-import { formatMoney, roundDecimal, sumDecimals } from '../format'
+import { Badge, Card, EmptyState, Field, Loading, MonthStepper, Notice, PageHeader, ShareBar, Stat, StatusBadge, Switch, statusLabel, toneOf, type T } from '../components/ui'
+import { formatMoney, monthOf, percentOf, roundDecimal, sumDecimals } from '../format'
 import type { Locale } from '../i18n'
 
 type Props = {
@@ -94,6 +96,8 @@ export function OptimizationPage({ locale, t, permissions, userID }: Props) {
         <Stat icon="layers" label={t('savingsCommitments')} value={formatMoney(total(commitments), currency, locale)} />
         <Stat icon="user" label={statusLabel(t, 'awaiting_owner')} value={awaiting} />
       </div>
+
+      <CoverageCard locale={locale} t={t} />
 
       {findings?.length === 0 && (
         <Card>
@@ -248,6 +252,78 @@ export function OptimizationPage({ locale, t, permissions, userID }: Props) {
       </Card>
       {can('findings:manage') && <OwnerSettings t={t} />}
     </section>
+  )
+}
+
+type CoverageResult = { month: string } & ({ kind: 'ready'; data: CommitmentCoverage } | { kind: 'error'; message: string })
+
+const scopes = ['compute', 'database'] as const
+
+// CoverageCard shows how much of the usage that commitments can cover was
+// covered in a month, at on-demand prices.
+function CoverageCard({ locale, t }: { locale: Locale; t: T }) {
+  const [month, setMonth] = useState(() => monthOf(new Date()))
+  const [result, setResult] = useState<CoverageResult | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    getCoverage(month, controller.signal)
+      .then((data) => setResult({ month, kind: 'ready', data }))
+      .catch((err: unknown) => controller.signal.aborted || setResult({ month, kind: 'error', message: message(err) }))
+    return () => controller.abort()
+  }, [month])
+
+  const state = result?.month === month ? result : null
+  const rows = state?.kind === 'ready' ? state.data.scopes : []
+  // One currency per card: the one with the most eligible usage.
+  const currency = rows.reduce<{ c: string; v: number } | null>((best, r) => {
+    const v = Number(roundDecimal(r.eligible_list_cost, 0))
+    return best === null || v > best.v ? { c: r.currency, v } : best
+  }, null)?.c
+
+  return (
+    <Card icon="shieldCheck" title={t('covTitle')} subtitle={t('covSubtitle')} actions={<MonthStepper t={t} label={t('month')} value={month} onChange={setMonth} />}>
+      {state === null && <Loading label={t('loading')} />}
+      {state?.kind === 'error' && (
+        <Notice tone="danger" role="alert">
+          {state.message}
+        </Notice>
+      )}
+      {state?.kind === 'ready' && (
+        <div className="grid two">
+          {scopes.map((scope) => {
+            const row = rows.find((r) => r.scope === scope && r.currency === currency)
+            const money = (v: string) => formatMoney(v, row?.currency ?? 'USD', locale)
+            return (
+              <div key={scope} className="coverage" data-testid={`coverage-${scope}`}>
+                <div className="row between">
+                  <div>
+                    <p className="feed-title">{t(`cov_${scope}`)}</p>
+                    <p className="muted">{t(`cov_${scope}Hint`)}</p>
+                  </div>
+                  <span className="coverage-value">{row?.coverage === undefined ? '—' : `${percentOf(row.coverage, 1)}%`}</span>
+                </div>
+                {row ? (
+                  <>
+                    <ShareBar percent={row.coverage === undefined ? 0 : Number(percentOf(row.coverage, 1))} />
+                    <dl className="kv">
+                      <dt>{t('covCovered')}</dt>
+                      <dd>
+                        {money(row.covered_list_cost)} {t('covOf')} {money(row.eligible_list_cost)}
+                      </dd>
+                      <dt>{t('covOnDemand')}</dt>
+                      <dd>{money(row.on_demand_cost)}</dd>
+                    </dl>
+                  </>
+                ) : (
+                  <p className="muted">{t('covNone')}</p>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </Card>
   )
 }
 

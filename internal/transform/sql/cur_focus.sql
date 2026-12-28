@@ -5,6 +5,9 @@
 -- EffectiveCost is the amortized cost, following the AWS CUR query library:
 -- Savings Plans and Reserved Instances spread over the usage they cover, with
 -- the unused commitment kept on the fee line.
+-- PricingCategory is Committed for usage that a Savings Plan or a reservation
+-- covered, Dynamic for Spot and Standard for other on-demand usage; it is null
+-- for purchases, credits and tax.
 SELECT
     bill_payer_account_id                                         AS BillingAccountId,
     bill_payer_account_name                                       AS BillingAccountName,
@@ -63,6 +66,11 @@ SELECT
         WHEN coalesce(savings_plan_savings_plan_a_r_n, '') <> '' THEN 'Savings Plan'
         WHEN coalesce(reservation_reservation_a_r_n, '') <> '' THEN 'Reservation'
     END                                                           AS CommitmentDiscountType,
+    CASE
+        WHEN line_item_line_item_type IN ('SavingsPlanCoveredUsage', 'DiscountedUsage') THEN 'Committed'
+        WHEN line_item_line_item_type = 'Usage' AND line_item_usage_type LIKE '%SpotUsage%' THEN 'Dynamic'
+        WHEN line_item_line_item_type = 'Usage' THEN 'Standard'
+    END                                                           AS PricingCategory,
     resource_tags                                                 AS Tags,
     identity_line_item_id                                         AS x_LineItemId,
     line_item_line_item_type                                      AS x_LineItemType,

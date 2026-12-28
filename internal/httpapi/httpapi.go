@@ -98,6 +98,7 @@ func Routes(d Deps) []Route {
 		{Method: http.MethodGet, Path: "/api/v1/me", Permission: PermissionAuthenticated, Handler: me},
 		{Method: http.MethodGet, Path: "/api/v1/cost/catalog", Permission: PermissionCostRead, Handler: catalog},
 		{Method: http.MethodGet, Path: "/api/v1/cost/overview", Permission: PermissionCostRead, Handler: c.overview},
+		{Method: http.MethodGet, Path: "/api/v1/cost/coverage", Permission: PermissionCostRead, Handler: c.coverage},
 		{Method: http.MethodPost, Path: "/api/v1/cost/query", Permission: PermissionCostRead, Handler: c.query},
 		{Method: http.MethodGet, Path: "/api/v1/cost/dimensions/{dimension}/values", Permission: PermissionCostRead, Handler: c.dimensionValues},
 		{Method: http.MethodGet, Path: "/api/v1/ingest/runs", Permission: PermissionIngestRead, Handler: c.listRuns},

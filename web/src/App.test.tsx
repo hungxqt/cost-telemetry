@@ -233,6 +233,8 @@ describe('App', () => {
           { category: 'resource', status: 'rejected', currency: 'USD', findings: 1, monthly_savings: '1000' },
           { category: 'commitment', status: 'open', currency: 'USD', findings: 1, monthly_savings: '100' },
         ] }),
+      '/api/v1/cost/coverage': () =>
+        json({ month: '2027-03', scopes: [{ scope: 'compute', currency: 'USD', eligible_list_cost: '200', covered_list_cost: '150', coverage: '0.75', on_demand_cost: '40' }] }),
       '/api/v1/optimization/findings/f1/response': () => new Response(null, { status: 204 }),
       '/api/v1/optimization/findings': () => json({ findings: [finding] }),
       '/api/v1/optimization/actions': () => json({ actions: [] }),
@@ -241,6 +243,9 @@ describe('App', () => {
     // 55.5 + 8; rejected findings and commitments are not added.
     await waitFor(() => expect(screen.getByTestId('savings-total').textContent).toContain('63,50'))
     expect(await screen.findByText(/CPUUtilization Maximum: avg 2.5, max 3.1 \(14d\)/)).toBeDefined()
+    // Compute coverage 150 / 200; database has no eligible usage.
+    expect((await screen.findByTestId('coverage-compute')).textContent).toContain('75.0%')
+    expect(screen.getByTestId('coverage-database').textContent).toContain('Không có usage đủ điều kiện')
     fireEvent.click(screen.getByRole('button', { name: 'Đồng ý' }))
     await waitFor(() => {
       const call = fetchMock.mock.calls.find((c) => String(c[0]).endsWith('/f1/response'))

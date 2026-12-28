@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -35,6 +36,8 @@ type MartRow struct {
 	RegionID         *string `parquet:"region_id,optional"`
 	ChargeCategory   *string `parquet:"charge_category,optional"`
 	UsageType        *string `parquet:"usage_type,optional"`
+	PricingCategory  *string `parquet:"pricing_category,optional"`
+	CommitmentScope  *string `parquet:"commitment_scope,optional"`
 	AllocationTags   *string `parquet:"allocation_tags,optional"`
 	Currency         *string `parquet:"currency,optional"`
 	BilledCost       *string `parquet:"billed_cost,optional"`
@@ -81,8 +84,8 @@ type LoadInput struct {
 
 var martColumns = []string{
 	"source_id", "billing_period", "usage_date", "billing_account_id", "sub_account_id", "sub_account_name",
-	"service_code", "service_name", "region_id", "charge_category", "usage_type", "allocation_tags",
-	"currency", "billed_cost", "effective_cost", "list_cost", "line_items", "run_id",
+	"service_code", "service_name", "region_id", "charge_category", "usage_type", "pricing_category",
+	"commitment_scope", "allocation_tags", "currency", "billed_cost", "effective_cost", "list_cost", "line_items", "run_id",
 }
 
 var currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
@@ -114,9 +117,7 @@ func LoadPeriod(ctx context.Context, pool *pgxpool.Pool, tenant tenancy.ID, in L
 			in.SourceID, in.BillingPeriod); err != nil {
 			return fmt.Errorf("delete previous rows: %w", err)
 		}
-		cols := "source_id, billing_period, usage_date, billing_account_id, sub_account_id, sub_account_name, " +
-			"service_code, service_name, region_id, charge_category, usage_type, allocation_tags, currency, " +
-			"billed_cost, effective_cost, list_cost, line_items, run_id"
+		cols := strings.Join(martColumns, ", ")
 		if _, err := tx.Exec(ctx, `INSERT INTO ct.mart_cost_daily (`+cols+`) SELECT `+cols+` FROM mart_load`); err != nil {
 			return fmt.Errorf("insert mart rows: %w", err)
 		}
@@ -180,7 +181,8 @@ func toCopyRow(in LoadInput, r MartRow) ([]any, error) {
 	}
 	return []any{
 		in.SourceID, in.BillingPeriod, day, str(r.BillingAccountID), str(r.SubAccountID), str(r.SubAccountName),
-		str(r.ServiceCode), str(r.ServiceName), str(r.RegionID), str(r.ChargeCategory), str(r.UsageType), tags,
+		str(r.ServiceCode), str(r.ServiceName), str(r.RegionID), str(r.ChargeCategory), str(r.UsageType),
+		str(r.PricingCategory), str(r.CommitmentScope), tags,
 		currency, amounts[0], amounts[1], amounts[2], *r.LineItems, in.RunID,
 	}, nil
 }

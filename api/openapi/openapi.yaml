@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Cost Telemetry API
-  version: 0.7.0
+  version: 0.8.0
   description: |
     HTTP contract between the SPA and the Go API. Every operation declares
     x-ct-permission; the Go route table must match this file (contract test).
@@ -127,6 +127,39 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/cost/coverage:
+    get:
+      operationId: getCommitmentCoverage
+      summary: >-
+        Commitment coverage of one month: the share of compute and database usage, at on-demand prices, that
+        Savings Plans and reservations covered. Spot usage is not eligible. Supports ETag and If-None-Match.
+      x-ct-permission: "cost:read"
+      parameters:
+        - name: month
+          in: query
+          description: Month as YYYY-MM; defaults to the current month (UTC).
+          schema:
+            type: string
+            pattern: "^\\d{4}-(0[1-9]|1[0-2])$"
+      responses:
+        "200":
+          description: The coverage; scopes without eligible usage are absent.
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitmentCoverage"
+        "304":
+          description: Not modified.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/v1/cost/query:
     post:
       operationId: queryCost
@@ -2082,6 +2115,37 @@ components:
       description: Exact decimal number as a string, never a binary float (ADR-0011).
       type: string
       pattern: "^-?\\d+(\\.\\d+)?$"
+    CommitmentCoverage:
+      type: object
+      required: [month, scopes]
+      properties:
+        month:
+          type: string
+          description: YYYY-MM
+        scopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScopeCoverage"
+    ScopeCoverage:
+      type: object
+      required: [scope, currency, eligible_list_cost, covered_list_cost, on_demand_cost]
+      properties:
+        scope:
+          type: string
+          enum: [compute, database]
+          description: >-
+            compute: EC2 instance hours, Fargate and Lambda duration; database: RDS, ElastiCache, Redshift and
+            OpenSearch instances.
+        currency:
+          type: string
+        eligible_list_cost:
+          $ref: "#/components/schemas/Decimal"
+        covered_list_cost:
+          $ref: "#/components/schemas/Decimal"
+        coverage:
+          $ref: "#/components/schemas/Decimal"
+        on_demand_cost:
+          $ref: "#/components/schemas/Decimal"
     Metric:
       type: string
       enum: [billed_cost, effective_cost, list_cost]

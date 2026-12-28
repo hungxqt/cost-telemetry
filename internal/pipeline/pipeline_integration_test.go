@@ -19,6 +19,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/devdata"
 	"github.com/hungxqt/cost-telemetry/internal/lake"
 	"github.com/hungxqt/cost-telemetry/internal/pipeline"
+	"github.com/hungxqt/cost-telemetry/internal/platform/money"
 	"github.com/hungxqt/cost-telemetry/internal/semantic"
 	"github.com/hungxqt/cost-telemetry/internal/transform"
 )
@@ -149,6 +150,28 @@ func TestPipelineEndToEnd(t *testing.T) {
 	vals, err := svc.DimensionValues(ctx, tenant, "tag:user_project", time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), 100)
 	if err != nil || len(vals) < 2 {
 		t.Errorf("tag values = %v, %v", vals, err)
+	}
+
+	// Coverage of the sample: compute usage is always eligible; whatever is
+	// covered stays within what was eligible, and some usage is covered.
+	cov, err := svc.CommitmentCoverage(ctx, tenant, time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var covered money.Decimal
+	seen := map[string]bool{}
+	for _, s := range cov.Scopes {
+		seen[s.Scope] = true
+		if s.Coverage == nil || s.Coverage.Sign() < 0 || s.Coverage.Cmp(money.FromInt(1)) > 0 || s.EligibleListCost.Sign() <= 0 {
+			t.Errorf("%s coverage = %+v", s.Scope, s)
+		}
+		if s.CoveredListCost.Cmp(s.EligibleListCost) > 0 {
+			t.Errorf("%s: covered %s exceeds eligible %s", s.Scope, s.CoveredListCost, s.EligibleListCost)
+		}
+		covered = covered.Add(s.CoveredListCost)
+	}
+	if !seen[cost.ScopeCompute] || covered.Sign() <= 0 {
+		t.Errorf("coverage of the sample = %+v", cov)
 	}
 
 	// Another tenant sees none of it.

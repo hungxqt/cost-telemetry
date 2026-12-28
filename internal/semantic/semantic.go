@@ -46,6 +46,8 @@ var dimensions = []Dimension{
 	{Name: "region", Description: "Region code", column: "region_id"},
 	{Name: "charge_category", Description: "FOCUS charge category: Usage, Purchase, Tax, Credit", column: "charge_category"},
 	{Name: "usage_type", Description: "AWS usage type", column: "usage_type"},
+	{Name: "pricing_category", Description: "FOCUS pricing category of usage: Standard (on-demand), Committed (Savings Plan or reservation), Dynamic (Spot)", column: "pricing_category"},
+	{Name: "commitment_scope", Description: "Usage that commitments can cover: compute or database", column: "commitment_scope"},
 	{Name: "source", Description: "Cost data source", column: "source_id"},
 }
 

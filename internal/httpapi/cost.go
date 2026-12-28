@@ -27,6 +27,7 @@ type CostReader interface {
 	Overview(ctx context.Context, tenant tenancy.ID, month time.Time, metric, currency string) (cost.Overview, error)
 	Query(ctx context.Context, tenant tenancy.ID, q semantic.Query) (cost.Result, error)
 	DimensionValues(ctx context.Context, tenant tenancy.ID, dimension string, start, end time.Time, limit int) ([]cost.Value, error)
+	CommitmentCoverage(ctx context.Context, tenant tenancy.ID, month time.Time) (cost.Coverage, error)
 }
 
 // IngestControl lists and requests pipeline runs; ingestctl.Control implements it.
@@ -126,6 +127,36 @@ func (h costHandlers) overview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeCached(w, r, ov)
+}
+
+// monthParam reads the optional month query parameter; the default is the
+// current month.
+func monthParam(r *http.Request) (time.Time, error) {
+	now := time.Now().UTC()
+	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	if s := r.URL.Query().Get("month"); s != "" {
+		if !monthPattern.MatchString(s) {
+			return time.Time{}, invalidInput{"month must be YYYY-MM"}
+		}
+		month, _ = time.Parse("2006-01", s)
+	}
+	return month, nil
+}
+
+// coverage answers GET /api/v1/cost/coverage: the share of compute and
+// database usage that Savings Plans and reservations covered in a month.
+func (h costHandlers) coverage(w http.ResponseWriter, r *http.Request) {
+	month, err := monthParam(r)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	c, err := h.cost.CommitmentCoverage(r.Context(), tenantOf(r), month)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	writeCached(w, r, c)
 }
 
 // queryRequest is the JSON body of POST /api/v1/cost/query. Dates are

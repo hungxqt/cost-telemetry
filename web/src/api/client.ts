@@ -10,6 +10,8 @@ export type Overview = Schemas['Overview']
 export type CostQuery = Schemas['CostQuery']
 export type CostQueryResult = Schemas['CostQueryResult']
 export type CostCatalog = Schemas['CostCatalog']
+export type CommitmentCoverage = Schemas['CommitmentCoverage']
+export type ScopeCoverage = Schemas['ScopeCoverage']
 export type DimensionValues = Schemas['DimensionValues']
 export type RunList = Schemas['RunList']
 export type RunRequestAccepted = Schemas['RunRequestAccepted']
@@ -137,6 +139,11 @@ export function getMe(signal?: AbortSignal): Promise<Me> {
 export function getOverview(month: string, metric: Metric, signal?: AbortSignal): Promise<Overview> {
   const q = new URLSearchParams({ month, metric })
   return request('GET', `/api/v1/cost/overview?${q.toString()}`, undefined, signal)
+}
+
+export function getCoverage(month: string, signal?: AbortSignal): Promise<CommitmentCoverage> {
+  const q = new URLSearchParams({ month })
+  return request('GET', `/api/v1/cost/coverage?${q.toString()}`, undefined, signal)
 }
 
 export function getCatalog(signal?: AbortSignal): Promise<CostCatalog> {

@@ -1434,6 +1434,27 @@ tr.alert td {
   fill: var(--bar-bottom);
 }
 
+.coverage {
+  display: grid;
+  gap: 0.65rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.coverage-value {
+  font-family: var(--font-display);
+  font-size: 1.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+}
+
+.coverage .share {
+  height: 8px;
+}
+
 .progress-cell {
   display: grid;
   gap: 0.35rem;
@@ -1689,7 +1710,28 @@ table.matrix td:first-child {
   min-width: 230px;
 }
 
-table.matrix .progress-cell {
+table.matrix .coverage {
+  display: grid;
+  gap: 0.65rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.coverage-value {
+  font-family: var(--font-display);
+  font-size: 1.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+}
+
+.coverage .share {
+  height: 8px;
+}
+
+.progress-cell {
   min-width: 90px;
 }
 

@@ -376,6 +376,8 @@ type CtMartCostDaily struct {
 	ListCost         money.Decimal
 	LineItems        int64
 	RunID            string
+	PricingCategory  string
+	CommitmentScope  string
 }
 
 type CtNotificationChannel struct {
