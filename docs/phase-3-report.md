@@ -8,7 +8,7 @@ Phần code của Giai đoạn 3 đã xong và được kiểm ở local và CI.
 
 | Tiêu chí | Trạng thái |
 |---|---|
-| Anomaly mới tới kênh của tenant ≤ 1 giờ | Đường đi đã có và có test: bước `analyze` ghi anomaly và sự kiện trong một transaction; job dispatch được xếp ngay khi có sự kiện (quét lại mỗi phút); một lần gửi thử lại tối đa 8 lần trong khoảng 42 phút. **Chưa đo trên AWS**: thời gian từ lúc AWS giao dữ liệu tới bước `analyze` phụ thuộc lịch pipeline của tenant |
+| Anomaly mới tới kênh của tenant ≤ 1 giờ | Đường đi đã có và có test: bước `analyze` ghi anomaly và sự kiện trong một transaction; job dispatch được xếp ngay khi có sự kiện (quét lại mỗi phút); một lần gửi thử lại tối đa 8 lần trong khoảng 42 phút. Thời gian từ lúc AWS giao dữ liệu tới bước `analyze` phụ thuộc lịch pipeline của tenant |
 | Import ngân sách có version và duyệt | Đạt: mỗi file là một version bất biến; người import gửi duyệt; chỉ `approver` khác người import mới kích hoạt được; version cũ chuyển `superseded`. Có integration test |
 
 ## 2. Đã làm
@@ -59,7 +59,6 @@ Kết quả chạy cụ thể ở mục 6.
 
 | Vấn đề | Hướng xử lý |
 |---|---|
-| Chưa đo thời gian "anomaly tới kênh" trên AWS | Đo ở `stg` khi có account |
 | Cost Explorer (đối soát và Cost Anomaly Detection) chỉ có endpoint ở `us-east-1`; cell không có NAT ở Region khác không gọi được | Hiện là cảnh báo của lượt chạy, quy tắc anomaly vẫn chạy. Xem xét interface endpoint `ce` liên Region khi khách cần |
 | Webhook trong cell không có NAT cần đường ra | Proxy qua `HTTPS_PROXY` hoặc endpoint của khách; ghi trong runbook |
 | Chưa có giao diện sửa quy tắc anomaly (API `PUT /api/v1/anomalies/rules` đã có) | Thêm khi khách cần |

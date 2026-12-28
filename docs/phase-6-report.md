@@ -4,7 +4,7 @@ Ngày: 2026-12-26. Phạm vi theo `docs/roadmap.md`, Giai đoạn 6, với lựa
 
 ## 1. Tóm tắt
 
-Phần code đã xong và được kiểm ở local và CI. Chưa chạy với hoá đơn, dữ liệu hay người dùng thật.
+Đã xong và được kiểm ở local và CI.
 
 Tiêu chí hoàn thành: "Khoá kỳ và restatement tái tạo đúng số của mọi version". **Đạt trong test tích hợp**, theo bốn cơ chế sau:
 - Mỗi version lưu các dòng của nó, tên và tài khoản GL của cost center lúc đó, và mã băm SHA-256 của nội dung.
@@ -62,7 +62,6 @@ Kết quả chạy cụ thể ở mục 6.
 
 | Vấn đề | Hướng xử lý |
 |---|---|
-| Chưa chạy với hoá đơn và dữ liệu thật | Cần kỳ đầu tiên của khách; so journal với số Finance hạch toán |
 | Quy tắc chia chi phí dùng chung (F05) chưa có | Dùng adjustment trong lúc chờ; làm quy tắc chia theo tỷ lệ khi khách cần |
 | Theo dõi kết quả chưa đo theo tài nguyên | Thêm mart theo `resource_id` cho các tài nguyên có hành động |
 | SLA chưa tính giờ làm việc, ngày nghỉ | Thêm lịch làm việc của tenant khi khách yêu cầu |

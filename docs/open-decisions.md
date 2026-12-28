@@ -11,27 +11,27 @@ Cập nhật: 2026-12-24.
 | D6 | Ngôn ngữ tài liệu | Tài liệu tiếng Việt. Riêng README có hai bản: tiếng Anh là mặc định (`README.md`), tiếng Việt ở `README.vi.md` (2026-12-26). Code, comment, schema, API, cấu hình, log, Terraform, tên file và thư mục, Git bằng tiếng Anh | [ADR-0012](adr/0012-repository-structure.md) |
 | D7 | Repository và AWS environment (phần nền tảng) | GitHub **public** repository `hungxqt/cost-telemetry`, GitHub Actions. Hướng multi-account dev/stg/prod; dev và stg có thể chung account. OIDC, tách role plan và deploy, promote cùng image digest, duyệt thủ công ở prod. Region cấu hình được, mặc định dự kiến `ap-southeast-1` | [ADR-0010](adr/0010-iac-and-delivery.md) |
 
-## 2. D7: thông tin provisioning còn thiếu
+## 2. D7: thông tin provisioning của mỗi môi trường
 
-Đây không phải quyết định kiến trúc. Đây là dữ liệu thực tế cần có trước khi triển khai. Repo hiện dùng placeholder rõ ràng (`<…>`) ở mọi chỗ cần các giá trị này.
+Đây không phải quyết định kiến trúc mà là dữ liệu riêng của từng môi trường. Repo dùng placeholder (`<…>`) ở mọi chỗ cần các giá trị này.
 
-| Thông tin | Dùng ở đâu | Cần trước |
+| Thông tin | Dùng ở đâu | Dùng khi |
 |---|---|---|
-| GitHub repository | Đã có: `hungxqt/cost-telemetry` (public). Go module path: `github.com/hungxqt/cost-telemetry`. Còn phải điền `github_repository` cho trust policy OIDC khi dựng `ci-access`; CODEOWNERS | Giai đoạn 1 |
-| AWS account ID cho `dev`, `stg`, `prod`, và việc `dev` có chung account với `stg` hay không | `infra/stacks/*/env/*.tfvars`, `allowed_account_ids`, biến của GitHub environment | Giai đoạn 1 (dựng cell `dev`) |
-| Account và repository ECR dùng làm registry build | `release.yml` (`CT_BUILD_ROLE_ARN`, `CT_ECR_REPOSITORY`) | Bản release đầu tiên |
-| Xác nhận Region (mặc định `ap-southeast-1`) | Mọi stack, chính sách AI | Giai đoạn 1 |
-| Tên miền, hosted zone, chứng chỉ ACM | ALB HTTPS, CloudFront | Giai đoạn 2 |
-| GitHub environments (`build`, `<env>-plan`, `<env>`), người duyệt cho `prod`, secret `CT_DENYLIST` | `ci.yml`, `release.yml`, `deploy.yml` | Lần chạy CI đầu tiên |
-| IdP của khách đầu tiên (OIDC issuer hoặc SAML metadata) | SSO | Giai đoạn 2 |
-| Kênh tiếp nhận báo cáo lỗ hổng | `SECURITY.md` | Bản phát hành đầu tiên |
-| Quy tắc tổ chức: SCP, permissions boundary bắt buộc, tag policy | `infra/modules/github-oidc` (`permissions_boundary_arn`), `default_tags` | Giai đoạn 1 |
+| GitHub repository | `hungxqt/cost-telemetry` (public), Go module path `github.com/hungxqt/cost-telemetry`; `github_repository` cho trust policy OIDC của `ci-access`; CODEOWNERS | Dựng `ci-access` |
+| AWS account ID cho `dev`, `stg`, `prod`, và việc `dev` có chung account với `stg` hay không | `infra/stacks/*/env/*.tfvars`, `allowed_account_ids`, biến của GitHub environment | Dựng cell |
+| Account và repository ECR dùng làm registry build | `release.yml` (`CT_BUILD_ROLE_ARN`, `CT_ECR_REPOSITORY`) | Release |
+| Xác nhận Region (mặc định `ap-southeast-1`) | Mọi stack, chính sách AI | Dựng cell |
+| Tên miền, hosted zone, chứng chỉ ACM | ALB HTTPS, CloudFront | Dựng cell |
+| GitHub environments (`build`, `<env>-plan`, `<env>`), người duyệt cho `prod`, secret `CT_DENYLIST` | `ci.yml`, `release.yml`, `deploy.yml` | CI và deploy |
+| IdP của khách (OIDC issuer hoặc SAML metadata) | SSO (`migrate configure-sso`) | Onboarding khách |
+| Kênh tiếp nhận báo cáo lỗ hổng | `SECURITY.md` | Phát hành |
+| Quy tắc tổ chức: SCP, permissions boundary bắt buộc, tag policy | `infra/modules/github-oidc` (`permissions_boundary_arn`), `default_tags` | Dựng account |
 
 ## 3. Quyết định còn mở
 
 | ID | Câu hỏi | Lựa chọn | Đề xuất | Chặn |
 |---|---|---|---|---|
-| D3 | Model Bedrock cho single-Region | Theo trang Regional availability của Bedrock (kiểm ngày 2026-12-24), ở `ap-southeast-1` chỉ **Claude Sonnet 5** và **Cohere Embed English/Multilingual** có In-Region. Các model Claude mới hơn chỉ có qua Global; Amazon Nova chỉ có qua Geo | Dùng Claude Sonnet 5 + Cohere Embed Multilingual ở chế độ in-Region. Chỉ dùng model qua Geo hoặc Global khi khách duyệt bằng văn bản (`CT_AI_CROSS_REGION_APPROVAL_REF`). **Đã áp dụng ở Giai đoạn 5** (2026-12-25) cho model hỏi đáp; embedding chưa dùng vì hybrid search để sau. Model ID đặt theo cấu hình khi bật trong account; AI vẫn tuỳ chọn | Không chặn. Còn kiểm model đã bật trong account và chạy `agent eval` với model thật |
+| D3 | Model Bedrock cho single-Region | Theo trang Regional availability của Bedrock (kiểm ngày 2026-12-24), ở `ap-southeast-1` chỉ **Claude Sonnet 5** và **Cohere Embed English/Multilingual** có In-Region. Các model Claude mới hơn chỉ có qua Global; Amazon Nova chỉ có qua Geo | Dùng Claude Sonnet 5 + Cohere Embed Multilingual ở chế độ in-Region. Chỉ dùng model qua Geo hoặc Global khi khách duyệt bằng văn bản (`CT_AI_CROSS_REGION_APPROVAL_REF`). **Đã áp dụng ở Giai đoạn 5** (2026-12-25) cho model hỏi đáp; embedding chưa dùng vì hybrid search để sau. Model ID đặt theo cấu hình khi bật trong account; AI vẫn tuỳ chọn | Không chặn. Khi bật AI ở một cell: kiểm model đã bật trong account và chạy `agent eval` (`docs/runbooks/assistant.md`) |
 | D5 | Quy mô 12 tháng: số cell, account mỗi tenant, dung lượng CUR và Flow Logs mỗi tháng | — | Cần số liệu để định cỡ DB, task ingest và mô hình giá | Giai đoạn 1 (định cỡ) |
 | D8 | IdP | Amazon Cognito (liên kết OIDC/SAML) · OIDC/SAML trực tiếp trong Go | **Đã áp dụng: OIDC trực tiếp (`go-oidc`)**, 2026-12-25. SAML thêm khi khách yêu cầu; Cognito chỉ khi cần tài khoản cục bộ có MFA | — |
 | D10 | Phạm vi MVP | Xem §4 | Xem §4 | Giai đoạn 1 |

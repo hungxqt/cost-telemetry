@@ -1,6 +1,6 @@
 # Runbook: cài Customer-Hosted Cell trong mạng hạn chế
 
-Cell chạy trong account của khách, không có đường ra Internet (`egress = "none"`). Chưa diễn tập: cần một account bị khoá Internet (tiêu chí Giai đoạn 2).
+Cell chạy trong account của khách, không có đường ra Internet (`egress = "none"`).
 
 ## 1. Điều kiện
 

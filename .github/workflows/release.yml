@@ -2,7 +2,7 @@
 # to the build registry. Deployments promote this exact digest (deploy.yml); nothing is
 # rebuilt per environment.
 #
-# Required configuration on the GitHub environment "build" (not set yet):
+# Required configuration on the GitHub environment "build":
 #   vars.CT_AWS_REGION, vars.CT_BUILD_ROLE_ARN, vars.CT_ECR_REPOSITORY (backend),
 #   vars.CT_ECR_INGEST_REPOSITORY (ingest)
 #

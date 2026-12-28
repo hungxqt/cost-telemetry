@@ -96,7 +96,7 @@
 - **TLS tới DB:** `CT_*_DATABASE_TLS_CA=rds` kiểm chứng chỉ bằng bundle RDS nhúng trong binary và kiểm tên máy (verify-full).
 - **WAF regional** trước ALB: AWS managed rules (IP reputation, common, known bad inputs, SQLi), giới hạn theo IP, log có che `cookie` và `authorization`. **ALB access log** vào bucket riêng (SSE-S3, vì ALB không hỗ trợ KMS).
 - **Alarm:** đăng nhập lỗi, từ chối quyền, job chết, chuỗi audit hỏng, lệch đối soát, 5xx, task không khoẻ, CPU và dung lượng DB, pipeline lỗi, WAF chặn nhiều; gửi qua SNS mã hoá KMS. Dashboard theo cell.
-- **Còn mở:** CloudTrail data events, GuardDuty, Security Hub, AWS Backup copy sang account backup (thuộc hạ tầng account, không thuộc module cell); diễn tập restore và cài Customer-Hosted cần AWS.
+- **Ngoài module cell:** CloudTrail data events, GuardDuty, Security Hub và AWS Backup copy sang account backup thuộc hạ tầng account (landing zone), không nằm trong module `cell`.
 
 ## Bổ sung ở Giai đoạn 3
 

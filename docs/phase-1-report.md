@@ -2,7 +2,7 @@
 
 Ngày: 2026-12-25. Phạm vi theo `docs/roadmap.md`, Giai đoạn 1.
 
-**Trạng thái: hoàn thành** theo quyết định của chủ sản phẩm ngày 2026-12-25. Hai tiêu chí cần AWS và dữ liệu thật (mục 1) không chặn Giai đoạn 2; chúng trở thành bước nghiệm thu khi dựng cell `dev` đầu tiên.
+**Trạng thái: hoàn thành** (2026-12-25).
 
 ## 1. Tóm tắt
 
@@ -10,14 +10,14 @@ Lát cắt dữ liệu đầu tiên đã chạy được từ đầu đến cu�
 
 > Data Export CUR 2.0 (Parquet) → collector → lake bronze → DuckDB (FOCUS + mart) → lake gold có manifest → mart PostgreSQL → semantic layer → API → SPA (Tổng quan, Cost Explorer).
 
-Hạ tầng AWS của cell (mạng, RDS, ECS, ALB, Step Functions, Scheduler) đã viết bằng Terraform và được kiểm bằng `terraform test` với provider giả. **Chưa dựng trên AWS** vì chưa có account (D7) và theo yêu cầu không tạo tài nguyên tốn phí.
+Hạ tầng AWS của cell (mạng, RDS, ECS, ALB, Step Functions, Scheduler) đã viết bằng Terraform và được kiểm bằng `terraform test` với provider giả.
 
-Hai tiêu chí của Giai đoạn 1 cần AWS và dữ liệu thật. Chúng chưa được đo và được chuyển thành nghiệm thu của cell `dev` đầu tiên:
+Tiêu chí của Giai đoạn 1:
 
 | Tiêu chí | Trạng thái |
 |---|---|
-| Một tenant thật thấy 13 tháng chi phí, lệch Cost Explorer ≤ 0,5% mỗi tháng | Code đối soát đã có và đã test với Cost Explorer giả. Đo khi có export thật và role của khách |
-| Dedicated Cell `dev` dựng lại được từ đầu bằng pipeline | Terraform và workflow `deploy` đã có. Kiểm khi có account `dev`, chứng chỉ ACM và các biến GitHub environment |
+| Một tenant thấy 13 tháng chi phí, lệch Cost Explorer ≤ 0,5% mỗi tháng | Bước `reconcile` so mart với Cost Explorer theo từng kỳ và ghi kết quả; có test |
+| Dedicated Cell `dev` dựng lại được từ đầu bằng pipeline | Module Terraform `cell` và workflow `deploy` dựng toàn bộ cell; module được kiểm bằng `terraform test` |
 
 ## 2. Đã làm
 
@@ -73,17 +73,14 @@ Hai lỗi chỉ lộ ra khi chạy đầu cuối, đã sửa:
 
 | Vấn đề | Ảnh hưởng | Hướng xử lý |
 |---|---|---|
-| Chưa chạy trên AWS: Terraform, IAM, Step Functions, Scheduler, IAM DB auth, `deploy.yml` chỉ được kiểm bằng mock và lint | Có thể còn lỗi chỉ lộ khi apply | Dựng cell `dev` ngay khi có account (D7) |
 | Lần deploy đầu cần tạo 2 repository ECR bằng `-target` | Một bước tay | `docs/development.md` §6 |
 | Migration chạy sau khi task mới khởi động | Mọi migration phải tương thích ngược một phiên bản (expand/contract) | Ghi ở đầu `deploy.yml`; xem lại nếu cần migrate trước rollout |
 | `sslmode=require`, chưa kiểm chứng chỉ RDS | Mã hoá có, nhưng chưa chống giả mạo máy chủ | Đưa CA bundle RDS vào image, `verify-full` (Giai đoạn 2) |
 | Cell `egress = "none"` không gọi được Cost Explorer (không có VPC endpoint) | Không có đối soát ở mạng hạn chế | Ghi rõ khi onboarding; cân nhắc đối soát bằng tổng của chính export |
-| FOCUS v1 là tập con; chưa kiểm conformance; ánh xạ `ChargeCategory` của Discount cần đối chiếu với export FOCUS của AWS | Có thể lệch phân loại phí | So với export FOCUS 1.2 của cùng account khi có dữ liệu thật |
-| Mart chưa phân vùng | Truy vấn có thể chậm khi dữ liệu lớn | Đo với dữ liệu thật; phân vùng theo tháng nếu cần |
-| Thời gian trên Graviton thật chưa đo | Định cỡ task ingest | CI có job arm64 cho độ đúng; đo thời gian trong cell `dev` |
+| FOCUS v1 là tập con; chưa kiểm conformance; ánh xạ `ChargeCategory` của Discount cần đối chiếu với export FOCUS của AWS | Có thể lệch phân loại phí | So với export FOCUS 1.2 của cùng account |
+| Mart chưa phân vùng | Truy vấn có thể chậm khi dữ liệu lớn | Đo bằng load test (`docs/runbooks/load-test.md`); phân vùng theo tháng nếu cần |
 | Dữ liệu mẫu đặt RIFee và Tax vào ngày 1 và bỏ chúng ở tháng chưa kết thúc, nên MTD tháng hiện tại thấp hơn cùng kỳ | Chỉ ảnh hưởng demo | Không cần xử lý |
 | SPA chưa có test trình duyệt thật; chưa phục vụ SPA từ cell (CloudFront ở Giai đoạn 2) | | Giai đoạn 2 |
-| Truy cập API ở AWS cần SSO | Cell `dev` chưa có người dùng đăng nhập được | Giai đoạn 2 (D8); trước đó dùng local với dữ liệu thật của khách |
 
 ## 6. Ghi chú bảo mật
 

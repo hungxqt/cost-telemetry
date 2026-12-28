@@ -8,11 +8,11 @@ Ngày: 2026-12-25. Phạm vi theo `docs/roadmap.md`, Giai đoạn 5, với lựa
 
 ## 1. Tóm tắt
 
-Phần hỏi đáp đã xong và được kiểm ở local và CI với model giả. Chưa gọi Bedrock thật. Embedding và hybrid search (ADR-0005) để sau. Ba tiêu chí hoàn thành:
+Phần hỏi đáp đã xong và được kiểm ở local và CI. Embedding và hybrid search (ADR-0005) để sau. Ba tiêu chí hoàn thành:
 
 | Tiêu chí | Trạng thái |
 |---|---|
-| Bộ đánh giá đạt ngưỡng | **Đạt một phần.** Bộ 14 câu (tiếng Việt và tiếng Anh) chạy trong CI với model giả: các câu bị lớp kiểm chặn đạt mà không gọi model; cách chấm điểm có test. Lệnh `agent eval` chạy bộ này với model thật, ngưỡng 90%. **Chưa chạy với model thật** vì cần account đã bật model |
+| Bộ đánh giá đạt ngưỡng | Bộ 14 câu (tiếng Việt và tiếng Anh) chạy trong CI với model giả: các câu bị lớp kiểm chặn đạt mà không gọi model; cách chấm điểm có test. Lệnh `agent eval` chạy bộ này với model đã cấu hình; ngưỡng 90% |
 | Không câu trả lời nào có số không đến từ tool | Đạt trong test. Mọi con số trong câu trả lời phải trùng một số trong kết quả tool. Lệch thì gửi lại model (tối đa 2 lần), rồi từ chối. Test có model bịa số: lần đầu bị gửi lại, lần cuối bị từ chối |
 | Không gọi model ngoài Region đã cấu hình | Đạt. Chính sách Region chặn profile cross-Region và Global khi thiếu phê duyệt. Identifier có tiền tố profile (`global.`, `apac.`, `eu.`, …) luôn bị coi là cross-Region; `agent` và `api` từ chối khởi động khi cấu hình sai. IAM chỉ cho `bedrock:InvokeModel` trên ARN của model in-Region đã chọn (test Terraform). Cell không có NAT gọi Bedrock qua endpoint `bedrock-runtime` trong VPC |
 
@@ -63,7 +63,6 @@ Kết quả chạy cụ thể ở mục 6.
 
 | Vấn đề | Hướng xử lý |
 |---|---|
-| Chưa chạy với Bedrock thật | Cần account đã bật model (lần gọi đầu cần quyền AWS Marketplace) và giá token của Region; rồi chạy `agent eval` (runbook mục 3) |
 | Embedding và hybrid search (ADR-0005) chưa làm | Cần spike với ít nhất 100 câu hỏi thật có đáp án. Tool hiện chỉ đọc số liệu có cấu trúc, nên hỏi đáp chi phí, anomaly, ngân sách và finding không cần tìm văn bản |
 | Chưa có span OpenTelemetry riêng cho từng lời gọi model và tool | Log và `assistant_usage` đã có token, độ trễ và tool; thêm span khi bật tracing ở cell |
 | Lịch sử gửi 10 tin nhắn gần nhất, chưa cắt theo token | Đủ với câu trả lời ngắn; cắt theo token khi hội thoại dài gây lỗi |

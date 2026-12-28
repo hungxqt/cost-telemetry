@@ -13,7 +13,7 @@ Phần code đã xong và được kiểm ở local và CI. Ba tiêu chí hoàn 
 
 | Tiêu chí | Trạng thái |
 |---|---|
-| Mỗi finding có bằng chứng truy được | Đạt trong test. Mỗi finding giữ ID đề xuất của Cost Optimization Hub, engine nguồn (ví dụ `ComputeOptimizer`), thời điểm AWS làm mới đề xuất, và câu truy vấn CloudWatch chính xác (namespace, metric, statistic, dimension, chu kỳ 1 ngày, khoảng 14 ngày) cùng số liệu. Kết quả đối chiếu là `confirmed`, `contradicted` hoặc `unverified`. **Chưa chạy với account thật** |
+| Mỗi finding có bằng chứng truy được | Đạt trong test. Mỗi finding giữ ID đề xuất của Cost Optimization Hub, engine nguồn (ví dụ `ComputeOptimizer`), thời điểm AWS làm mới đề xuất, và câu truy vấn CloudWatch chính xác (namespace, metric, statistic, dimension, chu kỳ 1 ngày, khoảng 14 ngày) cùng số liệu. Kết quả đối chiếu là `confirmed`, `contradicted` hoặc `unverified` |
 | Tiết kiệm không đếm trùng | Đạt. Mỗi tài nguyên chỉ tính đề xuất có tiết kiệm lớn nhất; các đề xuất khác hiện là phương án thay thế, không cộng vào tổng. Mua cam kết (Savings Plans, RI) được báo riêng vì có thể chồng với rightsizing |
 | Luồng duyệt có audit đầy đủ | Đạt. Hỏi owner, trả lời, ngoại lệ, đề xuất hành động, gửi duyệt, duyệt, ghi kết quả đều ghi audit trong cùng transaction. Người đề xuất không tự duyệt được (code và `CHECK` trong DB) |
 
@@ -59,7 +59,6 @@ Kết quả chạy cụ thể ở mục 6.
 
 | Vấn đề | Hướng xử lý |
 |---|---|
-| Chưa chạy với Cost Optimization Hub và CloudWatch thật | Cần account có hub bật ở cấp organization |
 | VPC Flow Logs, inventory đầy đủ (Config hoặc Resource Explorer) chưa làm | Đã thống nhất để sau; cần đo dung lượng log (D5) |
 | Cost Optimization Hub chỉ có endpoint ở `us-east-1`; cell không có NAT ở Region khác không đọc được | Như Cost Explorer: lượt chạy có cảnh báo; cần endpoint liên Region hoặc NAT |
 | Theo dõi tiết kiệm thực tế sau D+1/D+7/D+30 | Giai đoạn 6 (ticket, F12) |

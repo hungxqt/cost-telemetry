@@ -10,7 +10,7 @@
 # New tasks start while the migration runs, so every migration must stay
 # compatible with the previous release (expand first, contract later).
 #
-# Required variables on each GitHub environment (not set yet):
+# Required variables on each GitHub environment:
 #   CT_AWS_ACCOUNT_ID, CT_AWS_REGION, CT_STATE_BUCKET, CT_PLAN_ROLE_ARN (on <env>-plan),
 #   CT_DEPLOY_ROLE_ARN (on <env>), CT_SOURCE_BACKEND_IMAGE and CT_SOURCE_INGEST_IMAGE
 #   (build registry repository URIs), CT_CERTIFICATE_ARN, CT_DOMAIN_NAME, CT_DEFAULT_TENANT,

@@ -2,7 +2,13 @@
 
 ## Báo cáo lỗ hổng
 
-Kênh tiếp nhận báo cáo lỗ hổng chưa được thiết lập: `<security-contact-placeholder>`. Cần chốt kênh này trước khi phát hành bản đầu tiên.
+Gửi báo cáo riêng tư qua GitHub: tab **Security** của repo → **Report a vulnerability** ([link](https://github.com/hungxqt/cost-telemetry/security/advisories/new)). Báo cáo chỉ người duy trì repo đọc được.
+
+Nên gửi kèm:
+
+- thành phần bị ảnh hưởng (entrypoint, route, module Terraform) và commit;
+- các bước tái hiện, hoặc proof of concept tối thiểu;
+- tác động dự kiến (lộ dữ liệu tenant khác, leo quyền, ...).
 
 Không mở issue công khai cho lỗ hổng bảo mật.
 

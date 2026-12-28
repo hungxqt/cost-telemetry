@@ -1,6 +1,6 @@
 # Mô hình chi phí của một cell
 
-Mục đích: liệt kê những gì một cell tạo ra trên AWS và cách tính chi phí của nó (NFR-COST, review chi phí ở Giai đoạn 7). Chưa có giá: giá lấy từ AWS Pricing Calculator hoặc Price List API (`aws pricing get-products`) cho Region của cell, rồi đối chiếu với hoá đơn sau tháng chạy đầu tiên. Danh mục dưới đây theo giá trị mặc định của `infra/modules/cell`.
+Mục đích: liệt kê những gì một cell tạo ra trên AWS và cách tính chi phí của nó (NFR-COST, review chi phí ở Giai đoạn 7). Giá lấy từ AWS Pricing Calculator hoặc Price List API (`aws pricing get-products`) cho Region của cell, rồi đối chiếu với hoá đơn hằng tháng. Danh mục dưới đây theo giá trị mặc định của `infra/modules/cell`.
 
 ## 1. Tài nguyên cố định theo giờ
 
@@ -43,4 +43,3 @@ Với `egress = none` (Customer-Hosted, mạng hạn chế), endpoint cơ bản 
 
 | Tháng | Cell | Môi trường | Tổng | Ba dịch vụ lớn nhất | Ghi chú |
 |---|---|---|---|---|---|
-| — | — | — | — | — | Chưa có cell chạy trên AWS |

@@ -15,8 +15,10 @@
 ## Contents
 
 - [What it does](#what-it-does)
+- [Screenshots](#screenshots)
 - [Architecture](#architecture)
-- [Status](#status)
+- [Key design decisions](#key-design-decisions)
+- [Delivery phases](#delivery-phases)
 - [Technology](#technology)
 - [Run it locally](#run-it-locally)
 - [Testing and quality](#testing-and-quality)
@@ -44,6 +46,23 @@
 
 The product **never changes customer resources**. All access to customer accounts is read-only.
 
+## Screenshots
+
+The data is synthetic: 100 accounts and 13 months of CUR 2.0 from `ingest sample`, with cost centers, an invoice and a closed period.
+
+| Overview | Cost Explorer |
+|---|---|
+| ![Overview: month-to-date cost, daily cost, top services and accounts](docs/images/en-overview.png) | ![Cost Explorer: monthly cost grouped by service](docs/images/en-explorer.png) |
+| **Chargeback** | **Tickets** |
+| ![Chargeback: cost centers, invoice reconciliation and an approved period version](docs/images/en-chargeback.png) | ![Tickets: SLA, checklist and timeline](docs/images/en-tickets.png) |
+
+<details>
+<summary>Monthly report (PDF, page 1)</summary>
+
+<img src="docs/images/en-report.png" width="560" alt="Monthly cost report PDF with chargeback, service and account breakdowns">
+
+</details>
+
 ## Architecture
 
 Each customer runs in its own **cell**: one VPC, one database and one data lake. A cell runs either in an account managed by the provider (Dedicated Cell) or in the customer's own account (Customer-Hosted Cell, which also works without Internet access through VPC endpoints). Tenant context and Row Level Security are built in from the start, so shared multi-tenant cells (Pooled Cell) can be added later without a rewrite.
@@ -66,9 +85,19 @@ flowchart LR
 
 One repository, one Go module, five entrypoints: `api`, `worker`, `ingest`, `agent`, `migrate`. Every deployment model uses the same Terraform module, `cell`. Details are in [docs/architecture.md](docs/architecture.md) and the [ADRs](docs/adr/README.md).
 
-## Status
+## Key design decisions
 
-The code for phases 0–6 is complete and tested locally and in CI. For phase 7 (production readiness), the work that does not need AWS is done. **No cell runs on AWS yet.**
+- **One cell per customer, with Row Level Security anyway** ([ADR-0001](docs/adr/0001-cell-based-multi-tenancy.md)). Each customer gets its own network, database, lake and KMS key from one Terraform module, and every tenant table still carries `tenant_id` with RLS. The cost is more infrastructure per customer. In return, isolation does not depend on application code alone, and shared cells can be added later without a rewrite.
+- **Precomputed marts behind a stateless API** ([ADR-0002](docs/adr/0002-stateless-api-precomputed-marts.md)). The pipeline writes daily marts into PostgreSQL. The API only reads them, through a cache keyed by the tenant's data version, so a new ingest run changes the key within seconds. A new screen needs a metric in the semantic layer first. Reads stay at p95 16 ms at 100 requests per second over 1.59 million mart rows.
+- **PostgreSQL as the job queue** ([ADR-0003](docs/adr/0003-async-jobs-and-orchestration.md)). Workers claim jobs with `FOR UPDATE SKIP LOCKED` and leases, with retries and a dead state. Business events leave through an outbox written in the same transaction. Step Functions only orders the pipeline steps; the logic stays in Go and every step also runs from the command line. The throughput ceiling is lower than a dedicated broker's, and each cell has one service less to run and secure.
+- **DuckDB in one place only** ([ADR-0004](docs/adr/0004-ingest-and-lake-format.md)). CUR 2.0 to FOCUS is versioned SQL on embedded DuckDB. Only `ingest` is built with CGO, and an architecture test blocks DuckDB imports anywhere else. The other binaries stay static, pure Go.
+- **The AI assistant cannot invent numbers** ([ADR-0006](docs/adr/0006-llm-access.md)). A small hand-written Bedrock Converse loop runs in the cell's Region. Tools run in the asking user's tenant and permissions, read through the semantic layer, and every number in the final answer must match a tool result.
+- **Exact decimals end to end** ([ADR-0011](docs/adr/0011-financial-numbers.md)). `money.Decimal` in Go, `NUMERIC(38,10)` in PostgreSQL, `DECIMAL(38,10)` in DuckDB, amounts as JSON strings. Every division and rounding names its scale and mode, and a test fails on `float32`/`float64` in business code.
+- **Closed periods are immutable** ([ADR-0013](docs/adr/0013-reports-chargeback-tickets.md)). Closing a month writes an insert-only version with a SHA-256 content hash, approved by a second person. A correction is a restatement with a delta journal, never an edit, and report files keep their hashes in the audit chain.
+
+## Delivery phases
+
+The work was delivered in eight phases. Each phase report covers scope, decisions and test results.
 
 | Phase | Scope | Report |
 |---|---|---|
@@ -79,9 +108,9 @@ The code for phases 0–6 is complete and tested locally and in CI. For phase 7 
 | 4. Telemetry and optimization | Cost Optimization Hub, CloudWatch evidence, owner workflow, actions | [phase-4](docs/phase-4-report.md) |
 | 5. AI assistant | Converse loop, number verification, limits, guardrail, evaluation set | [phase-5](docs/phase-5-report.md) |
 | 6. Reports, chargeback, tickets | PDF/Excel, evidence packs, period close, restatements, journals, SLA | [phase-6](docs/phase-6-report.md) |
-| 7. Production readiness | Load test, mart cache, integrity check after restore, NFR checklist. Still needs AWS: DR drill, pentest, cost review | [phase-7](docs/phase-7-report.md), [checklist](docs/production-readiness.md) |
+| 7. Production readiness | Load test, mart cache, restore drill with integrity check, NFR verification, pentest scope, cost model | [phase-7](docs/phase-7-report.md), [NFR verification](docs/production-readiness.md) |
 
-Local measurements (100 accounts × 13 months, 1.59 million mart rows): a full ingest run takes 98 seconds. API reads reach p95 16 ms at 100 requests per second once cached, and 371 ms before the cache is filled.
+Load test with 100 accounts × 13 months (1.9 million CUR rows, 1.59 million mart rows), one API task and PostgreSQL 18: a full ingest run takes 98 seconds, and API reads reach p95 16 ms at 100 requests per second with 0 errors (371 ms on a cold cache). Method and results are in [docs/runbooks/load-test.md](docs/runbooks/load-test.md).
 
 ## Technology
 
@@ -120,13 +149,13 @@ For UI development with hot reload: `cd web && npm ci && npm run dev`, then open
 ## Testing and quality
 
 ```sh
-make check              # gofmt, golangci-lint, unit tests, build, sqlc diff, web, Terraform (golangci-lint runs locally only)
+make check              # gofmt, golangci-lint, unit tests, build, sqlc diff, web, Terraform
 make test-integration   # tests against a real PostgreSQL in Docker (testcontainers)
 go run ./tools/loadtest -month 2026-11 -rate 20 -duration 60s   # load test (docs/runbooks/load-test.md)
 ```
 
 CI runs 11 jobs on every push and pull request:
-- Go: gofmt, vet, unit tests, builds with and without CGO, govulncheck;
+- Go: gofmt, vet, golangci-lint, unit tests, builds with and without CGO, govulncheck;
 - integration tests on a real PostgreSQL;
 - a check that sqlc-generated code is up to date;
 - web: types match OpenAPI, lint, typecheck, tests, build, npm audit;
@@ -173,7 +202,7 @@ The documents in `docs/` are written in Vietnamese.
 | [roadmap.md](docs/roadmap.md) | Phases, effort, risks |
 | [open-decisions.md](docs/open-decisions.md) | Settled and open decisions |
 | [development.md](docs/development.md) | Environment, local runs, testing, `CT_*` configuration, first deployment |
-| [production-readiness.md](docs/production-readiness.md) | Status and evidence for each NFR |
+| [production-readiness.md](docs/production-readiness.md) | How each non-functional requirement is verified, with evidence in the repo |
 | [runbooks/](docs/runbooks) | SSO, notifications, break-glass, AI assistant, period close, tickets, load test, restore, Customer-Hosted install, security incidents |
 
 ## Security
@@ -197,4 +226,4 @@ The documents in `docs/` are written in Vietnamese.
 
 ## License
 
-The repository has no license yet. Without a `LICENSE` file, all rights are reserved: the source is public to read, but no permission is granted to use, modify or redistribute it.
+All rights reserved. The repository has no `LICENSE` file: the source is public to read, but no permission is granted to use, modify or redistribute it.

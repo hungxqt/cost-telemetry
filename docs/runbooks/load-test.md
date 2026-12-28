@@ -18,7 +18,7 @@ docker compose run --rm ingest-worker /usr/local/bin/ingest run -tenant load   #
 
 ## 2. Chạy
 
-Local, API ở chế độ `local` của tenant `load`:
+Với Docker Compose, API ở chế độ `local` của tenant `load`:
 
 ```sh
 CT_LOCAL_TENANT=load docker compose up -d api
@@ -49,7 +49,7 @@ Lưu ý:
 
 | Ngày | Môi trường | Dữ liệu | Tốc độ | p95 (ms) | Lỗi | Ghi chú |
 |---|---|---|---|---|---|---|
-| 2026-12-26 | Local (Docker Desktop, 1 task API, PostgreSQL trong container) | 100 account, 13 tháng, 1,59 triệu dòng mart | 2 rps, API vừa khởi động (lạnh) | 371 | 0 | Chậm nhất: truy vấn theo account và tháng 986 ms |
+| 2026-12-26 | Docker Compose: 1 task API, PostgreSQL 18 trong container | 100 account, 13 tháng, 1,59 triệu dòng mart | 2 rps, API vừa khởi động (lạnh) | 371 | 0 | Chậm nhất: truy vấn theo account và tháng, 986 ms |
 | 2026-12-26 | như trên | như trên | 20 rps, 60 s | 5 | 0 | Màn chargeback (không cache) p95 179 ms |
 | 2026-12-26 | như trên | như trên | 50 rps, 60 s | 35 | 0 | |
 | 2026-12-26 | như trên | như trên | 100 rps, 30 s | 16 | 0 | Không request nào bị bỏ |

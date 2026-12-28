@@ -125,11 +125,11 @@ Cách đưa vào module chính:
 5. Luôn đặt `memory_limit`, `threads`, `temp_directory` theo CPU và RAM của task, và tắt tự tải extension.
 6. Quy tắc chuyển `double` → `DECIMAL(38,10)` qua dạng chuỗi ngắn nhất được ghi vào ADR-0011, và có golden test.
 
-## 6. Chưa kiểm được và cách kiểm
+## 6. Giới hạn của spike và cách kiểm
 
 | Điểm | Lý do | Kiểm khi nào |
 |---|---|---|
-| Thời gian trên Graviton (linux/arm64 thật) | Chưa có AWS; giả lập QEMU không cho số có nghĩa | Chạy `run.ps1` (hoặc task Fargate arm64) trong cell `dev` |
+| Thời gian trên Graviton (linux/arm64) | CI job `transform (linux/arm64)` kiểm kết quả trên runner arm64 nhưng không đo thời gian; giả lập QEMU không cho số có nghĩa | Chạy `run.ps1` (hoặc task Fargate arm64) trong cell `dev` |
 | Dữ liệu thật | Phân bố giá trị, số khoá tag, độ dài chuỗi khác dữ liệu giả | Lượt ingest đầu tiên với tenant thật; đối chiếu Cost Explorer (≤ 0,5%) |
 | Quy mô lớn hơn (hàng chục đến hàng trăm triệu dòng CUR mỗi tháng) | Chưa có D5 | Khi có D5: chạy lại `gen` với số account và tài nguyên tương ứng |
 | Thời gian tải từ S3 và ghi lên S3 | Spike đọc từ đĩa cục bộ | Collector CUR ở Giai đoạn 1 |

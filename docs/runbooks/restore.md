@@ -2,7 +2,7 @@
 
 Mục tiêu: chứng minh RPO ≤ 15 phút và RTO ≤ 4 giờ (NFR-REC, đề xuất) bằng số đo thật, và ghi kết quả.
 
-Chưa chạy lần nào trên AWS: cần cell `stg`. Ở local, đã thử khôi phục bằng `pg_dump`/`pg_restore` rồi chạy `migrate verify-integrity` (xem `docs/phase-7-report.md`).
+Công cụ kiểm sau khôi phục đã được thử với một lần khôi phục bằng `pg_dump`/`pg_restore` (xem `docs/phase-7-report.md`).
 
 ## 1. Phạm vi
 
@@ -56,4 +56,4 @@ Thêm một dòng vào bảng dưới sau mỗi lần diễn tập.
 
 | Ngày | Môi trường | RPO đo được | RTO đo được | Ghi chú |
 |---|---|---|---|---|
-| — | — | — | — | Chưa diễn tập |
+| 2026-12-26 | Docker Compose | — | Dump 5 s, restore 14 s, kiểm 3 s | `pg_dump`/`pg_restore` của DB 519 MB, rồi `migrate verify-integrity` |

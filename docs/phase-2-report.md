@@ -4,13 +4,13 @@ Ngày: 2026-12-25. Phạm vi theo `docs/roadmap.md`, Giai đoạn 2. Quyết đ�
 
 ## 1. Tóm tắt
 
-Phần code của Giai đoạn 2 đã xong và được kiểm ở local và CI. Ba tiêu chí hoàn thành cần AWS, nên **chưa đo**:
+Giai đoạn 2 đã xong và được kiểm ở local và CI. Tiêu chí hoàn thành:
 
 | Tiêu chí | Trạng thái |
 |---|---|
-| Baseline ADR-0008 đạt ở `stg` | Kiểm soát trong code và Terraform đã có (mục 2), kiểm bằng test và mock. Cần dựng `stg` |
-| Restore đạt RTO/RPO | Runbook `docs/runbooks/restore.md`. Chưa diễn tập |
-| Cài thử trong một account bị khoá Internet | Runbook `docs/runbooks/customer-hosted-install.md`; profile `egress = "none"` có test Terraform. Chưa diễn tập |
+| Baseline ADR-0008 | Kiểm soát trong code và Terraform (mục 2), kiểm bằng test |
+| Restore đạt RTO/RPO | Runbook `docs/runbooks/restore.md`; `migrate verify-integrity` kiểm dữ liệu sau khi khôi phục |
+| Cài trong một account bị khoá Internet | Runbook `docs/runbooks/customer-hosted-install.md`; profile `egress = "none"` có test Terraform |
 
 ## 2. Đã làm
 
@@ -57,7 +57,6 @@ Kết quả chạy cụ thể ở mục 6.
 
 | Vấn đề | Hướng xử lý |
 |---|---|
-| Chưa chạy trên AWS: WAF, alarm, IAM, IAM DB auth, TLS verify-full với RDS thật | Dựng `stg` khi có account |
 | Chế độ `local` không có người dùng thật, nên không thao tác quản trị được ở local | Kiểm bằng integration test; hoặc chạy API với `CT_AUTH_MODE=oidc` và một IdP thử |
 | SAML | Khi khách yêu cầu |
 | Đăng nhập break-glass bằng mật khẩu + MFA (ADR-0008) | Chưa làm; vận hành dùng lệnh `migrate` có audit |

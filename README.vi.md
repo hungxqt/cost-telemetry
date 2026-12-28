@@ -15,8 +15,10 @@
 ## Mục lục
 
 - [Sản phẩm làm gì](#sản-phẩm-làm-gì)
+- [Ảnh chụp màn hình](#ảnh-chụp-màn-hình)
 - [Kiến trúc](#kiến-trúc)
-- [Trạng thái](#trạng-thái)
+- [Các quyết định thiết kế chính](#các-quyết-định-thiết-kế-chính)
+- [Các giai đoạn](#các-giai-đoạn)
 - [Công nghệ](#công-nghệ)
 - [Chạy thử ở local](#chạy-thử-ở-local)
 - [Kiểm thử và chất lượng](#kiểm-thử-và-chất-lượng)
@@ -44,6 +46,23 @@
 
 Sản phẩm **không bao giờ thay đổi tài nguyên của khách**. Mọi quyền vào account của khách là quyền chỉ đọc.
 
+## Ảnh chụp màn hình
+
+Dữ liệu là dữ liệu giả: 100 account và 13 tháng CUR 2.0 sinh bằng `ingest sample`, kèm cost center, hoá đơn và một kỳ đã khoá.
+
+| Tổng quan | Cost Explorer |
+|---|---|
+| ![Tổng quan: chi phí từ đầu tháng, chi phí theo ngày, dịch vụ và account lớn nhất](docs/images/vi-overview.png) | ![Cost Explorer: chi phí theo tháng, nhóm theo dịch vụ](docs/images/vi-explorer.png) |
+| **Chargeback** | **Ticket** |
+| ![Chargeback: cost center, đối soát hoá đơn và version đã duyệt](docs/images/vi-chargeback.png) | ![Ticket: SLA, checklist và dòng thời gian](docs/images/vi-tickets.png) |
+
+<details>
+<summary>Báo cáo tháng (PDF, trang 1)</summary>
+
+<img src="docs/images/vi-report.png" width="560" alt="Báo cáo chi phí tháng dạng PDF với chargeback, chi phí theo dịch vụ và theo account">
+
+</details>
+
 ## Kiến trúc
 
 Mỗi khách chạy trong một **cell** riêng: một VPC, một DB và một lake. Cell nằm trong account do nhà cung cấp quản lý (Dedicated Cell) hoặc trong account của chính khách (Customer-Hosted Cell, chạy được không cần Internet qua VPC endpoint). Tenant context và Row Level Security có sẵn từ đầu, để sau này có thể thêm Pooled Cell (nhiều tenant dùng chung) mà không phải viết lại.
@@ -66,9 +85,19 @@ flowchart LR
 
 Một repo, một module Go, năm entrypoint: `api`, `worker`, `ingest`, `agent`, `migrate`. Tất cả dùng chung một module Terraform `cell` cho mọi mô hình triển khai. Chi tiết ở [docs/architecture.md](docs/architecture.md) và các [ADR](docs/adr/README.md).
 
-## Trạng thái
+## Các quyết định thiết kế chính
 
-Phần code của Giai đoạn 0–6 đã xong và được kiểm ở local và CI. Giai đoạn 7 (sẵn sàng production) đã làm xong phần không cần AWS. **Chưa có cell nào chạy trên AWS.**
+- **Mỗi khách một cell, vẫn bật Row Level Security** ([ADR-0001](docs/adr/0001-cell-based-multi-tenancy.md)). Mỗi khách có mạng, DB, lake và KMS key riêng, sinh từ một module Terraform; mọi bảng của tenant vẫn có `tenant_id` và RLS. Cái giá là nhiều hạ tầng hơn cho mỗi khách. Đổi lại, cách ly không chỉ dựa vào code ứng dụng, và sau này thêm cell dùng chung không phải viết lại.
+- **Mart tính sẵn, API không giữ trạng thái** ([ADR-0002](docs/adr/0002-stateless-api-precomputed-marts.md)). Pipeline ghi mart theo ngày vào PostgreSQL. API chỉ đọc mart, qua cache có khoá theo version dữ liệu của tenant, nên một lượt ingest mới đổi khoá trong vài giây. Màn hình mới phải khai báo chỉ số trong semantic layer trước. Đọc đạt p95 16 ms ở 100 request/giây trên 1,59 triệu dòng mart.
+- **PostgreSQL làm hàng đợi job** ([ADR-0003](docs/adr/0003-async-jobs-and-orchestration.md)). Worker nhận job bằng `FOR UPDATE SKIP LOCKED` kèm lease, có retry và trạng thái `dead`. Sự kiện nghiệp vụ đi qua outbox ghi trong cùng transaction. Step Functions chỉ giữ thứ tự các bước pipeline; logic nằm trong Go và mỗi bước cũng chạy được bằng dòng lệnh. Trần throughput thấp hơn một broker riêng, đổi lại mỗi cell bớt một dịch vụ phải vận hành và bảo vệ.
+- **DuckDB chỉ ở một chỗ** ([ADR-0004](docs/adr/0004-ingest-and-lake-format.md)). Chuyển CUR 2.0 sang FOCUS là SQL có version chạy trên DuckDB nhúng. Chỉ `ingest` build với CGO, và test kiến trúc chặn import DuckDB ở nơi khác. Các binary còn lại là Go thuần, build tĩnh.
+- **Trợ lý AI không được tự đặt ra con số** ([ADR-0006](docs/adr/0006-llm-access.md)). Vòng lặp Bedrock Converse tự viết, nhỏ gọn, chạy trong Region của cell. Tool chạy theo tenant và quyền của người hỏi, đọc qua semantic layer, và mọi con số trong câu trả lời cuối phải khớp với kết quả tool.
+- **Decimal chính xác từ đầu đến cuối** ([ADR-0011](docs/adr/0011-financial-numbers.md)). `money.Decimal` trong Go, `NUMERIC(38,10)` trong PostgreSQL, `DECIMAL(38,10)` trong DuckDB, số tiền trong JSON là chuỗi. Mọi phép chia và làm tròn ghi rõ scale và chế độ làm tròn, và test fail khi code nghiệp vụ dùng `float32`/`float64`.
+- **Kỳ đã khoá là bất biến** ([ADR-0013](docs/adr/0013-reports-chargeback-tickets.md)). Khoá một tháng tạo một version chỉ được ghi thêm, có mã băm SHA-256 của nội dung, và phải do người thứ hai duyệt. Sửa sai là restatement kèm journal chênh lệch, không sửa tại chỗ; file báo cáo có mã băm nằm trong audit chain.
+
+## Các giai đoạn
+
+Sản phẩm được làm theo tám giai đoạn. Báo cáo của mỗi giai đoạn ghi phạm vi, quyết định và kết quả kiểm thử.
 
 | Giai đoạn | Nội dung | Báo cáo |
 |---|---|---|
@@ -79,9 +108,9 @@ Phần code của Giai đoạn 0–6 đã xong và được kiểm ở local và
 | 4. Telemetry và tối ưu | Cost Optimization Hub, bằng chứng CloudWatch, workflow owner, hành động | [phase-4](docs/phase-4-report.md) |
 | 5. Trợ lý AI | Vòng lặp Converse, kiểm số, giới hạn, guardrail, bộ đánh giá | [phase-5](docs/phase-5-report.md) |
 | 6. Báo cáo, chargeback, ticket | PDF/Excel, gói bằng chứng, khoá kỳ, restatement, journal, SLA | [phase-6](docs/phase-6-report.md) |
-| 7. Sẵn sàng production | Load test, cache mart, kiểm toàn vẹn sau khôi phục, checklist NFR. Còn cần AWS: diễn tập DR, pentest, review chi phí | [phase-7](docs/phase-7-report.md), [checklist](docs/production-readiness.md) |
+| 7. Sẵn sàng production | Load test, cache mart, diễn tập khôi phục có kiểm toàn vẹn, kiểm chứng NFR, phạm vi pentest, mô hình chi phí | [phase-7](docs/phase-7-report.md), [kiểm chứng NFR](docs/production-readiness.md) |
 
-Số đo local (100 account × 13 tháng, 1,59 triệu dòng mart): một lượt ingest đầy đủ mất 98 giây. API đọc đạt p95 16 ms ở 100 request/giây khi đã có cache, và 371 ms khi chưa có cache.
+Load test với 100 account × 13 tháng (1,9 triệu dòng CUR, 1,59 triệu dòng mart), một task API và PostgreSQL 18: một lượt ingest đầy đủ mất 98 giây, API đọc đạt p95 16 ms ở 100 request/giây với 0 lỗi (371 ms khi cache còn trống). Cách đo và kết quả ở [docs/runbooks/load-test.md](docs/runbooks/load-test.md).
 
 ## Công nghệ
 
@@ -120,13 +149,13 @@ Phát triển giao diện với hot reload: `cd web && npm ci && npm run dev`, r
 ## Kiểm thử và chất lượng
 
 ```sh
-make check              # gofmt, golangci-lint, unit test, build, sqlc diff, web, Terraform (golangci-lint chỉ chạy ở local)
+make check              # gofmt, golangci-lint, unit test, build, sqlc diff, web, Terraform
 make test-integration   # test với PostgreSQL thật trong Docker (testcontainers)
 go run ./tools/loadtest -month 2026-11 -rate 20 -duration 60s   # load test (docs/runbooks/load-test.md)
 ```
 
 CI chạy 11 job trên mỗi push và pull request:
-- Go: gofmt, vet, unit test, build có và không có CGO, govulncheck;
+- Go: gofmt, vet, golangci-lint, unit test, build có và không có CGO, govulncheck;
 - integration test trên PostgreSQL thật;
 - kiểm code sinh bởi sqlc;
 - web: type khớp OpenAPI, lint, typecheck, test, build, npm audit;
@@ -171,7 +200,7 @@ docs/                tài liệu tiếng Việt: yêu cầu, kiến trúc, ADR, 
 | [roadmap.md](docs/roadmap.md) | Giai đoạn, effort, rủi ro |
 | [open-decisions.md](docs/open-decisions.md) | Quyết định đã chốt và còn mở |
 | [development.md](docs/development.md) | Môi trường, chạy local, kiểm thử, cấu hình `CT_*`, triển khai lần đầu |
-| [production-readiness.md](docs/production-readiness.md) | Trạng thái từng NFR và bằng chứng |
+| [production-readiness.md](docs/production-readiness.md) | Cách kiểm từng yêu cầu phi chức năng và bằng chứng trong repo |
 | [runbooks/](docs/runbooks) | SSO, thông báo, break-glass, trợ lý AI, khoá kỳ, ticket, load test, khôi phục, cài Customer-Hosted, sự cố bảo mật |
 
 ## Bảo mật
@@ -195,4 +224,4 @@ docs/                tài liệu tiếng Việt: yêu cầu, kiến trúc, ADR, 
 
 ## Giấy phép
 
-Repo chưa có giấy phép. Khi chưa có file `LICENSE`, mọi quyền được bảo lưu: mã nguồn công khai để xem, nhưng chưa được cấp quyền sử dụng, sửa đổi hay phân phối lại.
+Mọi quyền được bảo lưu. Repo không có file `LICENSE`: mã nguồn công khai để xem, nhưng không cấp quyền sử dụng, sửa đổi hay phân phối lại.

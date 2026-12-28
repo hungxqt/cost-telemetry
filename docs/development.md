@@ -150,7 +150,7 @@ Mọi biến dùng prefix `CT_`. Giá trị thiếu hoặc sai được báo cù
 
 ## 6. Triển khai một cell (lần đầu)
 
-Chưa chạy thật trên AWS. Trình tự dự kiến:
+Trình tự:
 
 1. Stack `state-backend`, rồi `ci-access` (role OIDC) cho account đích.
 2. Tạo hai repository ECR trước, vì service cần image tồn tại khi khởi động:
