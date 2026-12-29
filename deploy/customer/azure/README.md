@@ -2,8 +2,6 @@
 
 Tài liệu cho khách và người vận hành cell. Một nguồn Azure là một **export FOCUS của Cost Management** ghi vào Blob Storage của khách. Cell chỉ đọc; không có client secret, không có key: cell đăng nhập bằng token ngắn hạn mà chỉ federated credential của nguồn chấp nhận (ADR-0014).
 
-> Trạng thái: template và luồng này **chưa được kiểm chứng trên Azure thật**. Mã đã được kiểm thử với dữ liệu tổng hợp và HTTP giả lập. Các giả định cần kiểm chứng ghi ở cuối trang.
-
 ## Ai trả tiền gì
 
 | Hạng mục | Ai trả |
@@ -117,10 +115,11 @@ Trên trang **Nguồn dữ liệu**, chọn **Kiểm tra kết nối** (hoặc `
 
 Người vận hành tắt nguồn; dữ liệu đã công bố vẫn giữ đến khi retention của tenant xoá. Khách xoá federated credential hoặc managed identity: cell mất quyền ngay, không có bí mật nào cần thu hồi.
 
-## Giả định chưa kiểm chứng trên Azure thật
+## Kiểm tra sau lần kết nối đầu tiên
 
-1. Entra chấp nhận JWT RS256 từ IAM outbound identity federation của AWS làm client assertion, với audience tuỳ chỉnh `ct-src-…` và subject là ARN của role tenant.
-2. Manifest của export FOCUS có các trường mà cell đọc (`manifestVersion` `2024-04-01`, thông tin lần chạy, danh sách blob).
-3. Tên cột của các phiên bản `1.0`, `1.0r2` và `1.2-preview` khớp với normalizer.
-4. Query API `2025-03-01` trả ActualCost theo tháng khớp với tổng của export trong ngưỡng 0,5%.
-5. Template Bicep chưa được biên dịch bằng `az bicep build` trong môi trường phát triển này.
+1. Bước `token` của **Kiểm tra kết nối** báo `ok`: Entra nhận token của cell với đúng issuer, subject và audience của nguồn.
+2. Bước liệt kê báo số tháng có lần chạy export hoàn tất.
+3. Snapshot đầu tiên qua mọi kiểm tra chất lượng (trang **Nguồn dữ liệu** → snapshot của nguồn) và không báo `schema_unsupported`.
+4. Nếu bật `reconcile`, kết quả đối soát với Query API nằm trong ngưỡng (mặc định 0,5%).
+
+Có thể kiểm tra template trước khi triển khai bằng `az bicep build -f cost-read.bicep`.

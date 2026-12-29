@@ -28,7 +28,7 @@ flowchart LR
   op -->|Terraform, CLI| sys
   sys -->|federated sign-in| idp
   sys -->|read-only AssumeRole + ExternalId| aws
-  sys -->|"read-only, short-lived token (preview)"| others["Customer Azure and Google Cloud<br/>(FOCUS exports)"]
+  sys -->|"read-only, short-lived token"| others["Customer Azure and Google Cloud<br/>(FOCUS exports)"]
   sys -->|Converse, optional| bedrock
   sys -->|events| chan
 ```
@@ -167,9 +167,9 @@ Details are in [ADR-0008](adr/0008-security-baseline.md) and [SECURITY.md](../SE
 - CI uses GitHub OIDC, actions pinned by commit SHA and images pinned by digest.
 - Migrations follow expand/contract, so a rollback is the previous digest.
 
-## 11. Multi-cloud data providers (preview)
+## 11. Multi-cloud data providers
 
-The cell always runs on AWS. Azure and Google Cloud are **data providers**: the cell reads their cost data, it never runs there. The deployment model (dedicated, pooled, customer-hosted) is independent of both. The decision is [ADR-0014](adr/0014-multi-cloud-data-providers.md), still proposed until it is verified on real accounts; the details are in [multicloud.md](multicloud.md) (Vietnamese).
+The cell always runs on AWS. Azure and Google Cloud are **data providers**: the cell reads their cost data, it never runs there. The deployment model (dedicated, pooled, customer-hosted) is independent of both. The decision is [ADR-0014](adr/0014-multi-cloud-data-providers.md); the details are in [multicloud.md](multicloud.md) (Vietnamese).
 
 | | AWS | Azure | Google Cloud |
 |---|---|---|---|

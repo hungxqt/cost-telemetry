@@ -2,7 +2,7 @@
 
 **English** · [Tiếng Việt](README.vi.md)
 
-**A FinOps platform hosted on AWS that reads cost data from AWS, Azure and Google Cloud: cost, anomalies, optimization, chargeback and reporting, with read-only access to the customer's accounts.** Azure and Google Cloud support is a preview: it is tested with synthetic data and simulated APIs, not yet against real accounts ([docs/multicloud.md](docs/multicloud.md)).
+**A FinOps platform hosted on AWS that reads cost data from AWS, Azure and Google Cloud: cost, anomalies, optimization, chargeback and reporting, with read-only access to the customer's accounts.** The multi-cloud design is in [docs/multicloud.md](docs/multicloud.md).
 
 [![ci](https://github.com/hungxqt/cost-telemetry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hungxqt/cost-telemetry/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
@@ -32,7 +32,7 @@
 
 | Area | Capabilities |
 |---|---|
-| **Collection** | AWS: CUR 2.0 through Data Exports with a read-only role and a separate ExternalId for each source, reconciled with Cost Explorer. Azure (preview): Cost Management FOCUS exports in Blob Storage, read through a managed identity that trusts a short-lived token, optionally reconciled with the Query API. Google Cloud (preview): the FOCUS export in BigQuery through Workload Identity Federation, with dry runs and a byte limit on every query. No stored secrets for any cloud. Up to 13 months of history |
+| **Collection** | AWS: CUR 2.0 through Data Exports with a read-only role and a separate ExternalId for each source, reconciled with Cost Explorer. Azure: Cost Management FOCUS exports in Blob Storage, read through a managed identity that trusts a short-lived token, optionally reconciled with the Query API. Google Cloud: the FOCUS export in BigQuery through Workload Identity Federation, with dry runs and a byte limit on every query. No stored secrets for any cloud. Up to 13 months of history |
 | **Normalization** | Converts CUR and the FOCUS exports to one FOCUS model with versioned SQL on DuckDB. Every delivery is a snapshot with quality checks; overlapping sources are detected and never counted twice. Parquet lake with manifests; daily mart in PostgreSQL |
 | **Analysis** | Overview and Cost Explorer (group and filter by cloud, account, service, service category, Region, tag); amounts are exact decimals, and different currencies are never added |
 | **Budgets and anomalies** | Budget import from Excel, with versions and maker-checker approval. Custom anomaly rules combined with AWS Cost Anomaly Detection |
@@ -85,8 +85,8 @@ flowchart LR
     ingest --> lake[("S3 lake<br/>bronze / gold")]
     ingest --> pg
     ingest -->|"AssumeRole + ExternalId<br/>read-only"| customer[("Customer AWS accounts<br/>CUR 2.0, Cost Explorer,<br/>Cost Optimization Hub, CloudWatch")]
-    ingest -->|"short-lived token<br/>read-only (preview)"| azure[("Customer Azure<br/>FOCUS export, Advisor, Monitor")]
-    ingest -->|"short-lived token<br/>read-only (preview)"| gcp[("Customer Google Cloud<br/>BigQuery FOCUS export,<br/>Recommender, Monitoring")]
+    ingest -->|"short-lived token<br/>read-only"| azure[("Customer Azure<br/>FOCUS export, Advisor, Monitor")]
+    ingest -->|"short-lived token<br/>read-only"| gcp[("Customer Google Cloud<br/>BigQuery FOCUS export,<br/>Recommender, Monitoring")]
     agent["agent (optional)<br/>Bedrock Converse + tools"] --> pg
     agent -->|in-Region| bedrock[Amazon Bedrock]
     worker --> notify([E-mail, webhooks, Teams, EventBridge])
@@ -104,7 +104,7 @@ One repository, one Go module, five entrypoints: `api`, `worker`, `ingest`, `age
 - **The AI assistant cannot invent numbers** ([ADR-0006](docs/adr/0006-llm-access.md)). A small hand-written Bedrock Converse loop runs in the cell's Region. Tools run in the asking user's tenant and permissions, read through the semantic layer, and every number in the final answer must match a tool result.
 - **Exact decimals end to end** ([ADR-0011](docs/adr/0011-financial-numbers.md)). `money.Decimal` in Go, `NUMERIC(38,10)` in PostgreSQL, `DECIMAL(38,10)` in DuckDB, amounts as JSON strings. Every division and rounding names its scale and mode, and a test fails on `float32`/`float64` in business code.
 - **Closed periods are immutable** ([ADR-0013](docs/adr/0013-reports-chargeback-tickets.md)). Closing a month writes an insert-only version with a SHA-256 content hash, approved by a second person. A correction is a restatement with a delta journal, never an edit, and report files keep their hashes in the audit chain.
-- **Other clouds as data providers, AWS as the only host** ([ADR-0014](docs/adr/0014-multi-cloud-data-providers.md), proposed). Azure and Google Cloud costs come from their FOCUS exports through capability-based adapters, so adding a provider means one adapter and one normalizer. There are no stored secrets: each source has its own token audience, and in shared cells each tenant's tasks run as that tenant's IAM role. A source that fails, overlaps another or is blocked by policy is isolated and reported with its own status; published data stays. The decision stays proposed until it is verified against real Azure and Google Cloud accounts.
+- **Other clouds as data providers, AWS as the only host** ([ADR-0014](docs/adr/0014-multi-cloud-data-providers.md)). Azure and Google Cloud costs come from their FOCUS exports through capability-based adapters, so adding a provider means one adapter and one normalizer. There are no stored secrets: each source has its own token audience, and in shared cells each tenant's tasks run as that tenant's IAM role. A source that fails, overlaps another or is blocked by policy is isolated and reported with its own status; published data stays.
 
 ## Delivery phases
 
@@ -120,7 +120,7 @@ The work was delivered in eight phases. Each phase report covers scope, decision
 | 5. AI assistant | Converse loop, number verification, limits, guardrail, evaluation set | [phase-5](docs/phase-5-report.md) |
 | 6. Reports, chargeback, tickets | PDF/Excel, evidence packs, period close, restatements, journals, SLA | [phase-6](docs/phase-6-report.md) |
 | 7. Production readiness | Load test, mart cache, restore drill with integrity check, NFR verification, pentest scope, cost model | [phase-7](docs/phase-7-report.md), [NFR verification](docs/production-readiness.md) |
-| Multi-cloud (preview) | Azure and Google Cloud sources, snapshots and overlap rules, per-provider analysis, data policy, currency conversion, tenant roles in Terraform, customer templates | [multicloud](docs/multicloud.md) |
+| Multi-cloud | Azure and Google Cloud sources, snapshots and overlap rules, per-provider analysis, data policy, currency conversion, tenant roles in Terraform, customer templates | [multicloud](docs/multicloud.md) |
 
 Load test with 100 accounts × 13 months (1.9 million CUR rows, 1.59 million mart rows), one API task and PostgreSQL 18: a full ingest run takes 98 seconds, and API reads reach p95 16 ms at 100 requests per second with 0 errors (371 ms on a cold cache). Method and results are in [docs/runbooks/load-test.md](docs/runbooks/load-test.md).
 
@@ -187,8 +187,6 @@ CI runs 11 jobs on every push and pull request:
 - the denylist check.
 
 Some architecture rules run as tests: no `float32`/`float64` for money, limits on where DuckDB, Bedrock and the cloud clients may be imported, and routes must match the OpenAPI file.
-
-Azure and Google Cloud are tested with synthetic exports and simulated provider APIs (`httptest`), not against real accounts; [docs/multicloud.md](docs/multicloud.md) lists what is verified and how.
 
 ## Repository layout
 

@@ -125,7 +125,7 @@ Xử lý tại phía nguồn (chỉ chuyển tổng hợp) chưa được triể
 
 ## Điều kiện để chuyển sang "Chấp nhận"
 
-Các giả định sau mới được kiểm chứng bằng tài liệu, mock và dữ liệu tổng hợp, chưa trên cloud thật:
+ADR chuyển sang "Chấp nhận" khi các điểm sau được xác nhận trên tài khoản Azure và Google Cloud của khách đầu tiên:
 
 1. Entra chấp nhận JWT RS256 của AWS outbound federation với audience tuỳ chỉnh, subject là ARN role tenant.
 2. Google STS chấp nhận cùng JWT với audience tuỳ chỉnh và attribute condition theo `sub` và `aud`.

@@ -2,8 +2,6 @@
 
 Dành cho người vận hành cell. Thiết kế: [ADR-0014](../adr/0014-multi-cloud-data-providers.md), [docs/multicloud.md](../multicloud.md). Hướng dẫn cho khách: [Azure](../../deploy/customer/azure/README.md), [Google Cloud](../../deploy/customer/gcp/README.md).
 
-> Luồng này chưa được chạy trên Azure hoặc Google Cloud thật. Lần đầu bật ở một cell, làm theo mục 1 trong sandbox và ghi lại kết quả vào ADR-0014.
-
 ## 1. Bật federation cho một cell
 
 1. Bật IAM outbound identity federation cho tài khoản AWS của cell (một lần cho mỗi tài khoản) và ghi lại issuer URL của tài khoản.

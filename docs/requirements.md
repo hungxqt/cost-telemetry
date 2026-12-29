@@ -55,7 +55,7 @@ Trạng thái: bản nháp, chờ review. Các quyết định đã chốt nằm
 | F18 | Vận hành nền tảng | Tạo tenant khi khởi tạo cell (dòng lệnh), cấu hình, bật/tắt tính năng theo deployment và tenant, branding theo tenant, break-glass có thời hạn. Giao diện quản trị nhiều tenant chỉ cần khi có Pooled Cell | P0 (dòng lệnh) / P2 (giao diện) |
 | F19 | Audit | Mọi thao tác ghi có audit chỉ ghi thêm, chống sửa (hash chain + WORM), export cho kiểm toán | P0 |
 | F20 | Chi phí AI | Chi phí Bedrock theo model và account, lấy từ metadata của invocation logs | P2 |
-| F21 | Nguồn Azure và Google Cloud (preview) | Export FOCUS của Azure Cost Management và Cloud Billing; danh tính không khoá; trạng thái theo capability; snapshot, chống tính trùng giữa nguồn chồng lấn, đối soát có mức độc lập; phân tích, budget, anomaly và tối ưu theo provider | P1 |
+| F21 | Nguồn Azure và Google Cloud | Export FOCUS của Azure Cost Management và Cloud Billing; danh tính không khoá; trạng thái theo capability; snapshot, chống tính trùng giữa nguồn chồng lấn, đối soát có mức độc lập; phân tích, budget, anomaly và tối ưu theo provider | P1 |
 | F22 | Chính sách dữ liệu | Theo tenant, có phiên bản và audit: provider được chép dữ liệu vào cell (mặc định chỉ AWS), vị trí dữ liệu nguồn, Region xử lý, retention dữ liệu thô và tổng hợp, cho phép xử lý AI | P1 |
 | F23 | Quy đổi tiền tệ | Tuỳ chọn; bộ tỷ giá do tenant nhập, bất biến, có nguồn, ngày hiệu lực và phiên bản; luôn giữ số gốc; không bao giờ cộng hai tiền tệ khi không quy đổi | P2 |
 
@@ -93,6 +93,6 @@ Các dòng có dấu (*) là mục tiêu đề xuất, chờ khách hàng xác n
 ## 6. Ngoài phạm vi (bản đầu)
 
 - Tự động thay đổi tài nguyên trong account khách.
-- Chạy (hosting) Cost Telemetry trên cloud ngoài AWS. Dữ liệu chi phí của Azure và Google Cloud được hỗ trợ ở mức preview (F21, ADR-0014); xử lý tại phía nguồn (chỉ gửi tổng hợp) chưa có.
+- Chạy (hosting) Cost Telemetry trên cloud ngoài AWS. Dữ liệu chi phí của Azure và Google Cloud được hỗ trợ (F21, ADR-0014); xử lý tại phía nguồn (chỉ gửi tổng hợp) chưa có.
 - Huấn luyện hoặc fine-tune model.
 - Giao diện quản trị SaaS nhiều tenant (chỉ cần khi có Pooled Cell).

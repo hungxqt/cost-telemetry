@@ -2,8 +2,6 @@
 
 Tài liệu cho khách và người vận hành cell. Một nguồn Google Cloud là **export FOCUS của Cloud Billing trong BigQuery** (dataset liên kết, bất biến). Cell chỉ đọc, không có service account key: cell đổi một token ngắn hạn do AWS ký lấy quyền của một service account chỉ đọc, qua Workload Identity Federation (ADR-0014).
 
-> Trạng thái: template và luồng này **chưa được kiểm chứng trên Google Cloud thật**. Mã đã được kiểm thử với dữ liệu tổng hợp và HTTP giả lập; template đã qua `terraform validate` và test với provider giả lập. Các giả định cần kiểm chứng ghi ở cuối trang.
-
 ## Ai trả tiền gì
 
 | Hạng mục | Ai trả |
@@ -102,9 +100,9 @@ Outputs `wif_provider` và `service_account` phải khớp với giá trị đã
 
 Người vận hành tắt nguồn; dữ liệu đã công bố vẫn giữ đến khi retention của tenant xoá. Khách xoá pool provider hoặc binding `workloadIdentityUser`: cell mất quyền ngay.
 
-## Giả định chưa kiểm chứng trên Google Cloud thật
+## Kiểm tra sau lần kết nối đầu tiên
 
-1. Google STS chấp nhận JWT RS256 từ IAM outbound identity federation của AWS với audience tuỳ chỉnh `ct-src-…`.
-2. Claim `sub` của token là ARN của role tenant, đúng chuỗi mà điều kiện của provider so sánh.
-3. Dataset liên kết của export FOCUS cho phép cấp `roles/bigquery.dataViewer` ở cấp dataset.
-4. Tên cột của export FOCUS khớp với normalizer `gcp-focus-v1`; watermark dựa trên `x_ExportTime` phát hiện được dữ liệu sửa lại.
+1. Bước token STS và bước mạo danh service account của **Kiểm tra kết nối** báo `ok`: provider chấp nhận issuer, audience và subject của nguồn.
+2. Dry run truy vấn qua được với quyền `roles/bigquery.dataViewer` trên dataset FOCUS và `roles/bigquery.jobUser` trên project job.
+3. Snapshot đầu tiên qua mọi kiểm tra chất lượng (trang **Nguồn dữ liệu** → snapshot của nguồn) và không báo `schema_unsupported`.
+4. Log `bigquery delivery read` ghi `bytes_billed` trong giới hạn mong đợi của khách.

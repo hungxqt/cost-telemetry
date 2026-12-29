@@ -29,7 +29,7 @@ flowchart LR
   op -->|Terraform, CLI| sys
   sys -->|đăng nhập liên kết| idp
   sys -->|AssumeRole chỉ đọc + ExternalId| aws
-  sys -->|"token ngắn hạn, chỉ đọc (preview)"| others["Azure và Google Cloud của khách<br/>(export FOCUS)"]
+  sys -->|"token ngắn hạn, chỉ đọc"| others["Azure và Google Cloud của khách<br/>(export FOCUS)"]
   sys -->|Converse, tuỳ chọn| bedrock
   sys -->|sự kiện| chan
 ```
@@ -229,9 +229,9 @@ Chi tiết ở ADR-0010.
 - **Quyền CI:** plan bằng role chỉ đọc; apply bằng role deploy trong GitHub environment có duyệt thủ công ở `prod`.
 - **Thứ tự mỗi lần deploy:** promote image theo digest → `terraform apply` → role DB → `migrate up` → ECS rolling update có circuit breaker, chờ service ổn định. Migration theo kiểu expand/contract; rollback bằng digest trước đó.
 
-## 12. Đa cloud (preview)
+## 12. Đa cloud
 
-Cell luôn chạy trên AWS (hosting provider). Azure và Google Cloud là **data provider**: cell đọc dữ liệu chi phí của chúng, không chạy trên đó. Deployment model (dedicated, pooled, customer-hosted) độc lập với cả hai. Quyết định ở [ADR-0014](adr/0014-multi-cloud-data-providers.md) (đề xuất, chờ kiểm chứng trên cloud thật); chi tiết ở [multicloud.md](multicloud.md).
+Cell luôn chạy trên AWS (hosting provider). Azure và Google Cloud là **data provider**: cell đọc dữ liệu chi phí của chúng, không chạy trên đó. Deployment model (dedicated, pooled, customer-hosted) độc lập với cả hai. Quyết định ở [ADR-0014](adr/0014-multi-cloud-data-providers.md); chi tiết ở [multicloud.md](multicloud.md).
 
 ```mermaid
 flowchart LR

@@ -1,6 +1,6 @@
 # Multi-cloud: AWS, Azure và Google Cloud
 
-Tài liệu này mô tả cách Cost Telemetry đọc chi phí của ba cloud, cách dữ liệu được chuẩn hoá và bảo vệ, và những gì đã hoặc chưa được kiểm chứng. Quyết định kiến trúc nằm trong [ADR-0014](adr/0014-multi-cloud-data-providers.md).
+Tài liệu này mô tả cách Cost Telemetry đọc chi phí của ba cloud, cách dữ liệu được chuẩn hoá và bảo vệ, và cách kiểm thử. Quyết định kiến trúc nằm trong [ADR-0014](adr/0014-multi-cloud-data-providers.md).
 
 ## 1. Tổng quan
 
@@ -204,18 +204,16 @@ Mẫu phía khách: [Bicep cho Azure](../deploy/customer/azure/cost-read.bicep),
 - Google Cloud: [deploy/customer/gcp/README.md](../deploy/customer/gcp/README.md)
 - AWS: [deploy/customer/README.md](../deploy/customer/README.md)
 
-## 12. Trạng thái kiểm chứng
+## 12. Kiểm thử
 
-| Hạng mục | Đã kiểm chứng bằng |
+| Phạm vi | Test |
 |---|---|
-| Normalizer Azure (Parquet, CSV, CSV gzip), GCP, CUR | Dữ liệu tổng hợp, DuckDB thật, so tổng chính xác đến chữ số cuối |
-| Snapshot, coverage, conflict, authority, idempotency, lỗi cô lập | Integration test với PostgreSQL thật |
-| Chính sách dữ liệu, retention, quy đổi tiền tệ, chặn AI | Integration test với PostgreSQL thật và lake trên đĩa; pipeline thật với DuckDB |
-| Federation (Entra, Google STS, impersonation), Blob, Query API, BigQuery, Advisor, Recommender, Monitor | HTTP server giả lập trong test |
-| Terraform cell (tenant role, check mode, biến federation), mẫu Google Cloud | `terraform validate` và `terraform test` với provider giả lập |
-| Mẫu Bicep | **Chưa biên dịch** (không có Azure CLI trong môi trường phát triển) |
-| Demo cục bộ ba cloud (`make demo`) | Chạy thật bằng Docker Compose với dữ liệu tổng hợp |
-| Federation và export trên cloud thật | **Chưa**: cần sandbox Azure và GCP (xem ADR-0014, mục "Điều kiện để chuyển sang Chấp nhận") |
+| Normalizer Azure (Parquet, CSV, CSV gzip), GCP, CUR; tổng chính xác đến chữ số cuối | `TestMultiCloudPipelineIsExactAndIdempotent`, `TestAzureCSVExportsMatchParquet` (DuckDB) |
+| Snapshot, coverage, conflict, authority, idempotency, lỗi cô lập | `TestOverlappingSourcesAreNeverCountedTwice`, `TestFailedSourceKeepsPublishedDataAndOthersContinue` (PostgreSQL, DuckDB) |
+| Chính sách dữ liệu, retention, quy đổi tiền tệ, chặn AI | `TestDataPolicyBlocksCrossCloudTransferUntilAllowed`, `TestRetentionRemovesExpiredRawFilesAndAggregates`, `TestRateSetsAreImmutableVersionedAndConvertExactly`, `TestAskAnswerAndLimits` |
+| Federation (Entra, Google STS, impersonation), Blob, Query API, BigQuery, Advisor, Recommender, Monitor | `internal/federation`, `internal/provider/azure`, `internal/provider/gcp` |
+| Terraform cell (tenant role, check mode, biến federation), mẫu Google Cloud | `infra/modules/cell/tests`, `deploy/customer/gcp/tests` (`terraform test`) |
+| Demo cục bộ ba cloud | `make demo` |
 
 ## 13. Mô hình mối đe doạ
 

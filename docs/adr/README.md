@@ -25,4 +25,4 @@ Dòng trạng thái của từng ADR ghi các quyết định D1–D12 liên qua
 | [0011](0011-financial-numbers.md) | Số tài chính dùng decimal chính xác và PostgreSQL NUMERIC | **Chấp nhận** |
 | [0012](0012-repository-structure.md) | Cấu trúc monorepo và công cụ phát triển | **Chấp nhận** |
 | [0013](0013-reports-chargeback-tickets.md) | Báo cáo, khoá kỳ chargeback và ticket | **Chấp nhận** (D12) |
-| [0014](0014-multi-cloud-data-providers.md) | Dữ liệu chi phí AWS, Azure, Google Cloud qua export FOCUS; hosting vẫn trên AWS; danh tính không khoá; chính sách dữ liệu theo tenant | Đề xuất (chờ kiểm chứng trên cloud thật) |
+| [0014](0014-multi-cloud-data-providers.md) | Dữ liệu chi phí AWS, Azure, Google Cloud qua export FOCUS; hosting vẫn trên AWS; danh tính không khoá; chính sách dữ liệu theo tenant | Đề xuất |
