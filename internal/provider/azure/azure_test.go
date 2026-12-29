@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hungxqt/cost-telemetry/internal/azureid"
 	"github.com/hungxqt/cost-telemetry/internal/blob"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/devdata"
@@ -57,7 +58,7 @@ func TestBlobStoreListsPagesAndMapsErrors(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	s := &BlobStore{Endpoint: srv.URL, Container: "costs", Root: "focus/demo", Token: token, HTTP: srv.Client()}
+	s := newBlobStore(srv.URL, "costs", "focus/demo", token, srv.Client())
 	objs, err := s.List(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
@@ -253,5 +254,39 @@ func TestCostQueryPermissionDenied(t *testing.T) {
 	_, err := q.MonthlyTotals(context.Background(), time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
 	if st, _ := provider.StatusOf(err); st != provider.StatusPermissionDenied {
 		t.Errorf("error = %v", err)
+	}
+}
+
+func TestCellIdentityReadsOnlySourcesThatNameIt(t *testing.T) {
+	const client = "11111111-2222-3333-4444-555555555555"
+	const tenantID = "66666666-7777-8888-9999-000000000000"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("resource") != "https://storage.azure.com" || r.URL.Query().Get("client_id") != client {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = io.WriteString(w, `{"access_token":"cell-token","expires_in":3600}`)
+	}))
+	defer srv.Close()
+	id := &azureid.Source{ClientID: client, HTTP: srv.Client(), Lookup: func(k string) (string, bool) {
+		return map[string]string{"IDENTITY_ENDPOINT": srv.URL, "IDENTITY_HEADER": "h"}[k], true
+	}}
+	a := Adapter{Identity: id, IdentityTenantID: tenantID}
+	src := func(tenant, clientID string) provider.Source {
+		return provider.Source{Row: dbgen.CtDataSource{SourceID: "az", Kind: "azure_focus", Provider: "azure"},
+			Azure: &dbgen.CtDataSourceAzure{EntraTenantID: tenant, ClientID: clientID}}
+	}
+	tok, err := a.token(src(tenantID, strings.ToUpper(client)), federation.ScopeStorage)(context.Background())
+	if err != nil || tok.Value() != "cell-token" {
+		t.Fatalf("own identity: %q, %v", tok.Value(), err)
+	}
+	for name, s := range map[string]provider.Source{
+		"other tenant":   src("aaaaaaaa-7777-8888-9999-000000000000", client),
+		"other identity": src(tenantID, "bbbbbbbb-2222-3333-4444-555555555555"),
+	} {
+		_, err := a.token(s, federation.ScopeStorage)(context.Background())
+		if status, _ := provider.StatusOf(err); status != provider.StatusNotConfigured || !strings.Contains(err.Error(), client) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

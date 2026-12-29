@@ -8,12 +8,14 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hungxqt/cost-telemetry/internal/azureid"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/db/rdsca"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
@@ -40,6 +42,12 @@ func Open(ctx context.Context, cfg config.Database, applicationName string) (*pg
 		// verify-full: trusted chain and matching host name; no plaintext fallback.
 		pcfg.ConnConfig.TLSConfig = &tls.Config{RootCAs: roots, ServerName: pcfg.ConnConfig.Host, MinVersion: tls.VersionTLS12}
 		pcfg.ConnConfig.Fallbacks = nil
+	}
+	if cfg.Auth == "entra" {
+		src := &azureid.Source{ClientID: cfg.AzureClientID, Lookup: os.LookupEnv}
+		if err := useEntraAuth(pcfg, src.Bearer(azureid.ResourcePostgres)); err != nil {
+			return nil, err
+		}
 	}
 	if cfg.IAMAuth {
 		if err := useIAMAuth(ctx, pcfg, cfg.Region); err != nil {

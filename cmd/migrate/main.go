@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"strings"
 	"text/tabwriter"
@@ -24,6 +25,7 @@ import (
 	"github.com/pressly/goose/v3"
 
 	"github.com/hungxqt/cost-telemetry/internal/audit"
+	"github.com/hungxqt/cost-telemetry/internal/azureid"
 	"github.com/hungxqt/cost-telemetry/internal/chargeback"
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
@@ -33,6 +35,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 	"github.com/hungxqt/cost-telemetry/internal/rbac"
 	"github.com/hungxqt/cost-telemetry/internal/report"
+	"github.com/hungxqt/cost-telemetry/internal/secretref"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
 
@@ -49,14 +52,20 @@ commands:
   bootstrap-tenant -id ID -name NAME   create or rename a tenant (idempotent)
   bootstrap-roles                      create ct_owner, ct_app_rw and ct_app with the RDS master
                                        user (CT_BOOTSTRAP_DATABASE_*); run once per cell
+  bootstrap-roles -entra-owner OID -entra-logins ct_app_api=OID,... [-database ct]
+                                       Azure (ADR-0015): as the Microsoft Entra administrator on the
+                                       server's postgres database, map the roles to managed identities,
+                                       create the database, then grant the logins ct_app_rw
   bootstrap-admin -tenant T -email E [-name N]
                                        make a user tenant_admin without approval (first admin)
-  configure-sso -tenant T -issuer URL -client-id ID [-client-secret-ref env:VAR|aws-sm:ARN]
+  configure-sso -tenant T -issuer URL -client-id ID [-client-secret-ref env:VAR|aws-sm:ARN|azure-kv:URL]
                 [-domains a.com,b.com] [-roles-claim groups -role-map value=role,...]
                                        set the tenant's OIDC provider
-  breakglass-issue -tenant T -email E [-name N] [-roles tenant_admin] [-hours 4] [-secret-arn ARN]
+  breakglass-issue -tenant T -email E [-name N] [-roles tenant_admin] [-hours 4]
+                   [-secret-arn ARN | -secret-ref azure-kv:URL]
                                        issue time-limited password + TOTP credentials (ADR-0008);
-                                       outside local they are written to the Secrets Manager secret
+                                       outside local they are written to the Secrets Manager or
+                                       Key Vault secret
   breakglass-revoke -tenant T -email E revoke break-glass credentials and end the user's sessions
   seed-demo -tenant T [-period YYYY-MM]
                                        fill a tenant that has cost data with demo users, cost centers, a
@@ -130,17 +139,69 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 	case "seed-demo":
 		return seedDemo(ctx, rt, pool, cmdArgs, out, errOut)
 	case "bootstrap-roles":
+		return bootstrapRoles(ctx, rt, pool, dbCfg, cmdArgs, errOut)
+	default:
+		return bootstrapTenant(ctx, rt, pool, cmdArgs, errOut)
+	}
+}
+
+// bootstrapRoles prepares the database roles of a cell. On AWS the pool is
+// the RDS master user. On Azure (ADR-0015) it is the Microsoft Entra
+// administrator connected to the server's postgres database: roles are
+// mapped to managed identities there, then the application database is
+// prepared over a second connection.
+func bootstrapRoles(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg config.Database, args []string, errOut io.Writer) error {
+	fs := flag.NewFlagSet("bootstrap-roles", flag.ContinueOnError)
+	fs.SetOutput(errOut)
+	ownerOID := fs.String("entra-owner", "", "object ID of the migrate managed identity (role ct_owner)")
+	loginList := fs.String("entra-logins", "", "application logins as role=objectID, comma-separated (for example ct_app_api=...,ct_app_worker=...)")
+	database := fs.String("database", "ct", "application database (Azure only)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *ownerOID == "" && *loginList == "" {
 		iam, err := db.BootstrapRoles(ctx, pool)
 		if err != nil {
 			return err
 		}
 		rt.Logger.InfoContext(ctx, "database roles ready", slog.Bool("iam_authentication", iam))
 		return nil
-	default:
-		return bootstrapTenant(ctx, rt, pool, cmdArgs, errOut)
 	}
+	if cfg.Auth != "entra" {
+		return errors.New("bootstrap-roles: -entra-owner and -entra-logins need CT_BOOTSTRAP_DATABASE_AUTH=entra")
+	}
+	owner := db.EntraPrincipal{Role: "ct_owner", ObjectID: strings.ToLower(*ownerOID)}
+	var logins []db.EntraPrincipal
+	var names []string
+	for _, pair := range strings.Split(*loginList, ",") {
+		role, oid, ok := strings.Cut(strings.TrimSpace(pair), "=")
+		if !ok {
+			return fmt.Errorf("bootstrap-roles: %q is not role=objectID", pair)
+		}
+		logins = append(logins, db.EntraPrincipal{Role: role, ObjectID: strings.ToLower(oid)})
+		names = append(names, role)
+	}
+	if err := db.PrepareEntra(ctx, pool, owner, logins, *database); err != nil {
+		return err
+	}
+	u, err := url.Parse(cfg.URL)
+	if err != nil {
+		return fmt.Errorf("parse database URL: %w", err)
+	}
+	u.Path = "/" + *database
+	appCfg := cfg
+	appCfg.URL = u.String()
+	appPool, err := db.Open(ctx, appCfg, "ct-migrate")
+	if err != nil {
+		return err
+	}
+	defer appPool.Close()
+	if err := db.BootstrapEntraRoles(ctx, appPool, owner.Role, names); err != nil {
+		return err
+	}
+	rt.Logger.InfoContext(ctx, "database roles ready", slog.String("authentication", "entra"), slog.Any("logins", names))
+	return nil
 }
-
 func migrator(pool *pgxpool.Pool) (*goose.Provider, func(), error) {
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	p, err := db.NewMigrator(sqlDB)
@@ -332,6 +393,7 @@ func breakglass(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cmd st
 	roles := fs.String("roles", "tenant_admin", "comma-separated roles granted without approval")
 	hours := fs.Int("hours", 4, "validity in hours (at most 24)")
 	secretARN := fs.String("secret-arn", "", "Secrets Manager secret that receives the credentials")
+	secretRef := fs.String("secret-ref", "", "azure-kv:<secret URL> that receives the credentials (Azure cells)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -350,8 +412,14 @@ func breakglass(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cmd st
 		rt.Logger.WarnContext(ctx, "break-glass credentials revoked", slog.String("tenant_id", tenant.String()), slog.String("alarm", "breakglass_used"))
 		return nil
 	}
-	if *secretARN == "" && rt.Base.Environment != config.EnvLocal {
-		return errors.New("-secret-arn is required outside CT_ENVIRONMENT=local, so that credentials never reach the logs")
+	if *secretARN != "" && *secretRef != "" {
+		return errors.New("use -secret-arn or -secret-ref, not both")
+	}
+	if *secretRef != "" && (!strings.HasPrefix(*secretRef, "azure-kv:") || !secretref.Valid(*secretRef)) {
+		return errors.New("-secret-ref must be azure-kv:https://<vault>.vault.azure.net/secrets/<name>")
+	}
+	if *secretARN == "" && *secretRef == "" && rt.Base.Environment != config.EnvLocal {
+		return errors.New("-secret-arn or -secret-ref is required outside CT_ENVIRONMENT=local, so that credentials never reach the logs")
 	}
 	var roleList []string
 	for _, r := range strings.Split(*roles, ",") {
@@ -370,6 +438,17 @@ func breakglass(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cmd st
 	}
 	rt.Logger.WarnContext(ctx, "break-glass credentials issued", slog.String("tenant_id", tenant.String()),
 		slog.Time("expires_at", creds.ExpiresAt), slog.String("alarm", "breakglass_used"))
+	if *secretRef != "" {
+		if rt.Identity == nil {
+			return errors.New("-secret-ref requires CT_CLOUD=azure")
+		}
+		res := &secretref.Resolver{KeyVault: rt.Identity.Bearer(azureid.ResourceKeyVault)}
+		if err := res.Put(ctx, *secretRef, string(raw)); err != nil {
+			return fmt.Errorf("store credentials in Key Vault: %w", err)
+		}
+		rt.Logger.InfoContext(ctx, "break-glass credentials stored", slog.String("secret", *secretRef))
+		return nil
+	}
 	if *secretARN == "" {
 		_, err = fmt.Fprintf(out, "%s\n", raw)
 		return err

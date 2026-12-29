@@ -1,0 +1,36 @@
+# Copy to prod.tfvars and replace the placeholders. The environment is
+# internal: the customer's Application Gateway WAF or Front Door forwards
+# domain_name to the API's internal host name (output cell.api_fqdn).
+subscription_id = "<subscription-guid>"
+location        = "southeastasia"
+cell_id         = "<cell-id>"
+environment     = "prod"
+
+audit_retention_days = 1825
+
+domain_name     = "<cell-host-name>"
+default_tenant  = "<tenant-id>"
+alarm_emails    = ["<on-call-address>"]
+registry_server = "<registry>.azurecr.io"
+registry_id     = "/subscriptions/<subscription-guid>/resourceGroups/<rg>/providers/Microsoft.ContainerRegistry/registries/<registry>"
+backend_image   = "<registry>.azurecr.io/cost-telemetry/backend@sha256:<digest>"
+ingest_image    = "<registry>.azurecr.io/cost-telemetry/ingest@sha256:<digest>"
+
+runtime = {
+  db_sku_name          = "GP_Standard_D2ds_v5"
+  db_high_availability = true
+  scheduled_tenants    = ["<tenant-id>"]
+}
+
+# SMTP through the customer's relay, for example Azure Communication Services.
+notifications = {
+  email_transport      = "smtp"
+  email_from           = "<sender-address>"
+  smtp_address         = "<smtp-host>:587"
+  smtp_username        = "<smtp-username>"
+  smtp_password_secret = "smtp-password"
+}
+
+tags = {
+  Owner = "<team-or-owner>"
+}

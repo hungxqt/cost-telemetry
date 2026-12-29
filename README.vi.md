@@ -2,7 +2,7 @@
 
 [English](README.md) · **Tiếng Việt**
 
-**Nền tảng FinOps chạy trên AWS, đọc dữ liệu chi phí của AWS, Azure và Google Cloud: chi phí, bất thường, tối ưu, chargeback và báo cáo, với quyền chỉ đọc vào account của khách.** Thiết kế đa cloud ở [docs/multicloud.md](docs/multicloud.md).
+**Nền tảng FinOps đọc dữ liệu chi phí của AWS, Azure và Google Cloud: chi phí, bất thường, tối ưu, chargeback và báo cáo, với quyền chỉ đọc vào account của khách.** Cell chạy trên AWS; cell dedicated cũng chạy được trong subscription Azure của khách ([ADR-0015](docs/adr/0015-cloud-neutral-hosting-azure-cell.md), [runbook](docs/runbooks/azure-cell.md)). Thiết kế đa cloud ở [docs/multicloud.md](docs/multicloud.md).
 
 [![ci](https://github.com/hungxqt/cost-telemetry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hungxqt/cost-telemetry/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)

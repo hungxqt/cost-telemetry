@@ -26,7 +26,7 @@ flowchart LR
   ING --> PG --> API
 ```
 
-Hosting provider (nơi Cost Telemetry chạy) luôn là AWS trong phiên bản này. Data provider là bất kỳ cloud nào có adapter. Deployment model (shared SaaS, dedicated cell, cài trong tài khoản khách) không phụ thuộc hai khái niệm trên.
+Hosting provider (nơi Cost Telemetry chạy) là AWS, hoặc Azure cho cell dedicated ([ADR-0015](adr/0015-cloud-neutral-hosting-azure-cell.md), [runbook](runbooks/azure-cell.md)). Cell trên Azure đọc nguồn Azure của chính tenant Entra của nó bằng managed identity; nguồn AWS và GCP cần cell chạy trên AWS. Data provider là bất kỳ cloud nào có adapter. Deployment model (shared SaaS, dedicated cell, cài trong tài khoản khách) không phụ thuộc hai khái niệm trên.
 
 ## 2. Ma trận tính năng
 

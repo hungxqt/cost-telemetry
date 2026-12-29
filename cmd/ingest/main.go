@@ -14,7 +14,7 @@
 //
 //	ingest check
 //	ingest run    -tenant T                      all steps in this process
-//	ingest work                                  run ingest.start jobs (local)
+//	ingest work [-drain]                         run pipeline jobs (local; Azure job execution)
 //	ingest source add  -tenant T -id ID -name N -export URI [-role-arn ARN] [-region R] [-tag-keys a,b]
 //	ingest source add  -tenant T -id ID -kind azure_focus -config azure.json
 //	ingest source add  -tenant T -id ID -kind gcp_focus -config gcp.json
@@ -47,6 +47,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hungxqt/cost-telemetry/internal/anomaly"
+	"github.com/hungxqt/cost-telemetry/internal/azureid"
 	"github.com/hungxqt/cost-telemetry/internal/blob"
 	"github.com/hungxqt/cost-telemetry/internal/budget"
 	"github.com/hungxqt/cost-telemetry/internal/db"
@@ -153,7 +154,7 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 	case "check":
 		return check(ctx, rt, p)
 	case "work":
-		return work(ctx, rt, pool, p)
+		return work(ctx, rt, pool, p, rest, errOut)
 	case "check-source":
 		return checkSource(ctx, p, rest, out, errOut)
 	}
@@ -229,11 +230,18 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 		return nil, nil, err
 	}
 	var lakeStore blob.Store
-	if loc.Scheme == "file" {
-		if lakeStore, err = blob.NewFS(loc.Path); err != nil {
-			return nil, nil, err
+	switch loc.Scheme {
+	case "file":
+		lakeStore, err = blob.NewFS(loc.Path)
+	case "azblob":
+		if rt.Identity == nil {
+			return nil, nil, errors.New("an azblob:// lake requires CT_CLOUD=azure")
 		}
-	} else if lakeStore, err = blob.NewS3(s3.NewFromConfig(awsCfg), loc); err != nil {
+		lakeStore, err = blob.NewAzure(loc, rt.Identity.Bearer(azureid.ResourceStorage), nil)
+	default:
+		lakeStore, err = blob.NewS3(s3.NewFromConfig(awsCfg), loc)
+	}
+	if err != nil {
 		return nil, nil, err
 	}
 
@@ -242,11 +250,12 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 		return nil, nil, err
 	}
 	awsAdapter := set.aws
+	onAzure := rt.Hosting.Cloud == config.CloudAzure
 	enforcer := &governance.Enforcer{Pool: pool, Region: cfg.AWSRegion}
 	detector := &anomaly.Detector{Pool: pool, Logger: rt.Logger,
 		CAD: func(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource) (anomaly.CADAPI, error) {
 			// A source the tenant's data policy blocks is not read at all.
-			if enforcer.Allow(ctx, provider.Source{Tenant: tenant, Row: src}) != nil {
+			if onAzure || enforcer.Allow(ctx, provider.Source{Tenant: tenant, Row: src}) != nil {
 				return nil, nil
 			}
 			c, err := awsAdapter.CostExplorer(ctx, tenant, src)
@@ -265,6 +274,9 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 			provider.GCP:   gcp.Monitoring{Adapter: set.gcp},
 		},
 		COH: func(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource) (optimize.COHAPI, error) {
+			if onAzure {
+				return nil, nil
+			}
 			c, err := awsAdapter.CostOptimizationHub(ctx, tenant, src)
 			if c == nil || err != nil {
 				return nil, err
@@ -272,6 +284,9 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 			return c, nil
 		},
 		CloudWatch: func(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource, account, region string) (optimize.CloudWatchAPI, error) {
+			if onAzure {
+				return nil, nil
+			}
 			c, err := awsAdapter.CloudWatch(ctx, tenant, src, account, region)
 			if c == nil || err != nil {
 				return nil, err
@@ -316,19 +331,37 @@ func check(ctx context.Context, rt *app.Runtime, p *pipeline.Pipeline) error {
 	return nil
 }
 
-// work runs ingest.start jobs in this process, for local development where
-// there is no Step Functions.
-func work(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, p *pipeline.Pipeline) error {
+// work runs pipeline jobs in this process. Locally, where there is no Step
+// Functions, it runs ingest.start and source.check. In an Azure cell
+// (ADR-0015) it runs the pipeline.execute jobs that the worker queues, and
+// -drain makes it exit once the queue is empty, as a Container Apps job
+// execution.
+func work(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, p *pipeline.Pipeline, args []string, errOut io.Writer) error {
+	fs := flag.NewFlagSet("work", flag.ContinueOnError)
+	fs.SetOutput(errOut)
+	drain := fs.Bool("drain", false, "exit when no job is left")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
 	host, _ := os.Hostname()
+	handlers := map[string]jobs.Handler{
+		pipeline.JobKind:     pipeline.JobHandler(pipeline.LocalStarter{Pipeline: p}),
+		sources.CheckJobKind: pipeline.CheckJobHandler(pipeline.LocalStarter{Pipeline: p}),
+	}
+	if rt.Hosting.Cloud == config.CloudAzure {
+		handlers = map[string]jobs.Handler{pipeline.ExecuteKind: pipeline.ExecuteHandler(p)}
+	}
 	r := &jobs.Runner{
 		Pool: pool, Logger: rt.Logger, Owner: "ingest-" + host, Concurrency: 1,
 		JobTimeout: 2 * time.Hour, LeaseDuration: 2 * time.Minute, PollInterval: 3 * time.Second,
-		Handlers: map[string]jobs.Handler{
-			pipeline.JobKind:     pipeline.JobHandler(pipeline.LocalStarter{Pipeline: p}),
-			sources.CheckJobKind: pipeline.CheckJobHandler(pipeline.LocalStarter{Pipeline: p}),
-		},
+		Handlers: handlers,
 	}
-	return r.Run(ctx)
+	if !*drain {
+		return r.Run(ctx)
+	}
+	n, err := r.Drain(ctx)
+	rt.Logger.InfoContext(ctx, "pipeline queue drained", slog.Int("jobs", n))
+	return err
 }
 
 func sample(args []string, out io.Writer) error {

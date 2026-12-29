@@ -92,7 +92,7 @@ func (r *Runner) Run(ctx context.Context) error {
 
 	r.Logger.InfoContext(ctx, "job runner started", slog.Any("kinds", kinds), slog.Int("concurrency", r.Concurrency))
 	for {
-		if err := r.poll(ctx, jobsCtx, kinds, slots, &wg); err != nil && ctx.Err() == nil {
+		if _, err := r.poll(ctx, jobsCtx, kinds, slots, &wg); err != nil && ctx.Err() == nil {
 			r.Logger.WarnContext(ctx, "job poll failed", slog.Any("error", err))
 		}
 		select {
@@ -124,21 +124,52 @@ func (r *Runner) RunOnce(ctx context.Context) error {
 	}
 	slots := make(chan struct{}, r.Concurrency)
 	var wg sync.WaitGroup
-	err := r.poll(ctx, ctx, kinds, slots, &wg)
+	_, err := r.poll(ctx, ctx, kinds, slots, &wg)
 	wg.Wait()
 	return err
 }
 
-func (r *Runner) poll(ctx, jobsCtx context.Context, kinds []string, slots chan struct{}, wg *sync.WaitGroup) error {
+// Drain claims and runs jobs until a poll finds none, then returns the
+// number of jobs it ran. A Container Apps job execution uses it to empty
+// the queue and exit (ADR-0015). A failed poll stops the drain.
+func (r *Runner) Drain(ctx context.Context) (int, error) {
+	if err := r.defaults(); err != nil {
+		return 0, err
+	}
+	kinds := make([]string, 0, len(r.Handlers))
+	for k := range r.Handlers {
+		kinds = append(kinds, k)
+	}
+	slots := make(chan struct{}, r.Concurrency)
+	total := 0
+	for ctx.Err() == nil {
+		var wg sync.WaitGroup
+		n, err := r.poll(ctx, ctx, kinds, slots, &wg)
+		wg.Wait()
+		total += n
+		if err != nil {
+			return total, err
+		}
+		if n == 0 {
+			return total, nil
+		}
+	}
+	return total, ctx.Err()
+}
+
+// poll claims jobs for every tenant while slots are free and returns how many
+// it started.
+func (r *Runner) poll(ctx, jobsCtx context.Context, kinds []string, slots chan struct{}, wg *sync.WaitGroup) (int, error) {
 	tenants, err := dbgen.New(r.Pool).ListActiveTenantIDs(ctx)
 	if err != nil {
-		return fmt.Errorf("list tenants: %w", err)
+		return 0, fmt.Errorf("list tenants: %w", err)
 	}
 	var errs []error
+	started := 0
 	for _, t := range tenants {
 		free := cap(slots) - len(slots)
 		if free == 0 {
-			return nil
+			return started, nil
 		}
 		tenant := tenancy.ID(t)
 		var claimed []dbgen.ClaimJobsRow
@@ -161,6 +192,7 @@ func (r *Runner) poll(ctx, jobsCtx context.Context, kinds []string, slots chan s
 			continue
 		}
 		for _, c := range claimed {
+			started++
 			slots <- struct{}{}
 			wg.Add(1)
 			job := Job{ID: c.JobID, Kind: c.Kind, Payload: c.Payload, Attempt: int(c.Attempts), MaxAttempts: int(c.MaxAttempts)}
@@ -171,7 +203,7 @@ func (r *Runner) poll(ctx, jobsCtx context.Context, kinds []string, slots chan s
 			}()
 		}
 	}
-	return errors.Join(errs...)
+	return started, errors.Join(errs...)
 }
 
 func (r *Runner) execute(parent context.Context, tenant tenancy.ID, job Job) {

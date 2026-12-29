@@ -14,6 +14,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/anomaly"
 	"github.com/hungxqt/cost-telemetry/internal/assistant"
 	"github.com/hungxqt/cost-telemetry/internal/audit"
+	"github.com/hungxqt/cost-telemetry/internal/azureid"
 	"github.com/hungxqt/cost-telemetry/internal/budget"
 	"github.com/hungxqt/cost-telemetry/internal/chargeback"
 	"github.com/hungxqt/cost-telemetry/internal/cost"
@@ -31,6 +32,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/platform/httpserver"
 	"github.com/hungxqt/cost-telemetry/internal/platform/money"
 	"github.com/hungxqt/cost-telemetry/internal/report"
+	"github.com/hungxqt/cost-telemetry/internal/secretref"
 	"github.com/hungxqt/cost-telemetry/internal/sources"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 	"github.com/hungxqt/cost-telemetry/internal/ticket"
@@ -117,6 +119,9 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 				return fmt.Errorf("load AWS configuration: %w", err)
 			}
 			flow.Secrets = secretsmanager.NewFromConfig(awsCfg)
+		}
+		if rt.Identity != nil {
+			flow.KeyVault = &secretref.Resolver{Lookup: lookup, KeyVault: rt.Identity.Bearer(azureid.ResourceKeyVault)}
 		}
 		login.Flow = flow
 		auth = httpapi.SessionAuthenticator{Sessions: ids}

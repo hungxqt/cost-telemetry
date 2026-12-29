@@ -197,3 +197,42 @@ func TestLeaseIsExclusivePerTenant(t *testing.T) {
 		t.Fatal("an expired lease must be acquirable")
 	}
 }
+
+func TestDrainRunsUntilTheQueueIsEmpty(t *testing.T) {
+	e := dbtest.New(t)
+	ctx := context.Background()
+	a := e.Tenant(t, "tenant-a")
+	b := e.Tenant(t, "tenant-b")
+	for i := 0; i < 3; i++ {
+		enqueue(t, e, a, "test.drain", jobs.Options{})
+	}
+	enqueue(t, e, b, "test.drain", jobs.Options{})
+	var ran atomic.Int32
+	var chained atomic.Bool
+	r := runner(e, "drain", map[string]jobs.Handler{"test.drain": func(ctx context.Context, _ jobs.Job) error {
+		ran.Add(1)
+		// A job enqueued while draining is also run before Drain returns.
+		if chained.CompareAndSwap(false, true) {
+			tenant, err := tenancy.FromContext(ctx)
+			if err != nil {
+				return err
+			}
+			return db.InTenant(ctx, e.App, tenant, func(q *dbgen.Queries) error {
+				_, _, err := jobs.Enqueue(ctx, q, "test.drain", map[string]string{}, jobs.Options{})
+				return err
+			})
+		}
+		return nil
+	}})
+	r.Concurrency = 2
+	n, err := r.Drain(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 5 || ran.Load() != 5 {
+		t.Fatalf("drain ran %d jobs (handler %d), want 5", n, ran.Load())
+	}
+	if n, err := r.Drain(ctx); err != nil || n != 0 {
+		t.Fatalf("second drain = %d, %v; want 0", n, err)
+	}
+}

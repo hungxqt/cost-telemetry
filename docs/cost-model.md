@@ -43,3 +43,33 @@ Với `egress = none` (Customer-Hosted, mạng hạn chế), endpoint cơ bản 
 
 | Tháng | Cell | Môi trường | Tổng | Ba dịch vụ lớn nhất | Ghi chú |
 |---|---|---|---|---|---|
+
+## 4. Cell trên Azure (ADR-0015)
+
+Theo giá trị mặc định của `infra/modules/cell-azure`. Đơn giá lấy từ [Azure Retail Prices API](https://prices.azure.com/api/retail/prices) (USD, `southeastasia`, giá pay-as-you-go, ngày 2026-12-29). Ước tính tháng 730 giờ, tính bằng script, chưa gồm thuế.
+
+| Thành phần | Đơn giá | `dev` (mẫu tfvars) | `prod` (mẫu tfvars) |
+|---|---|---|---|
+| PostgreSQL Flexible Server, compute | B2s 0,104 USD/giờ; D2ds v5 (2 vCore) 0,244 USD/giờ | B2s: 75,92 | D2ds v5 kèm standby zone-redundant: 356,24 |
+| PostgreSQL, lưu trữ 64 GiB | 0,138 USD/GB-tháng | 8,83 | 17,66 (cả standby) |
+| Container Apps `api` (0,5 vCPU, 1 GiB) | 0,000034 USD/vCPU-giây, 0,000004 USD/GiB-giây khi active | 1 replica: 55,19 | 2 replica: 110,38 |
+| Container Apps `worker` (0,25 vCPU, 0,5 GiB) | như trên | 27,59 | 27,59 |
+| Free grant mỗi subscription | 180.000 vCPU-giây, 360.000 GiB-giây | −7,56 | −7,56 |
+| Job `drain` mỗi giờ (4 vCPU, 8 GiB, khoảng 60 giây mỗi lần) | như trên | 7,26 | 7,26 |
+| Private endpoint (Blob, Key Vault) | 0,01 USD/giờ mỗi endpoint | 14,60 | 14,60 |
+| Log Analytics | 5 GB/tháng miễn phí, sau đó 2,99 USD/GB | khoảng 5 GB: 0 | khoảng 15 GB: 29,90 |
+| **Tổng cố định** | | **khoảng 182 USD/tháng** | **khoảng 556 USD/tháng** |
+
+Các con số trên là giới hạn trên của phần Container Apps: replica không xử lý request được tính theo đơn giá idle (0,000004 USD/vCPU-giây), thấp hơn đơn giá active ở bảng. Environment chỉ dùng workload profile Consumption nên không có phí management 0,1 USD/giờ; phí này chỉ áp dụng cho Dedicated plan, private endpoint của environment và planned maintenance.
+
+Theo lượt dùng:
+
+| Thành phần | Đơn giá | Ghi chú |
+|---|---|---|
+| Job `ingest` (4 vCPU, 8 GiB) | khoảng 0,60 USD mỗi giờ chạy | Mỗi lượt pipeline hoặc kiểm tra kết nối là một execution |
+| Blob Storage Hot LRS (lake, audit) | 0,02 USD/GB-tháng ở 50 TB đầu; ZRS ở `stg`/`prod` đắt hơn | Thêm phí giao dịch đọc ghi |
+| Key Vault | 0,03 USD mỗi 10.000 thao tác | Secret OIDC và SMTP được cache 15 phút |
+| Backup PostgreSQL vượt dung lượng DB | 0,095 USD/GB-tháng (LRS) | `prod` bật geo-redundant backup |
+| Requests của Container Apps | 2 triệu request/tháng miễn phí, sau đó 0,40 USD mỗi triệu | Không áp dụng cho job |
+
+Gắn tag `Project`, `Cell`, `Environment` (có sẵn trong module) vào cost analysis của subscription để đo theo cách ở mục 3.

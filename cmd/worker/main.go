@@ -17,6 +17,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -35,6 +36,7 @@ import (
 
 	"github.com/hungxqt/cost-telemetry/internal/anomaly"
 	"github.com/hungxqt/cost-telemetry/internal/audit"
+	"github.com/hungxqt/cost-telemetry/internal/azureid"
 	"github.com/hungxqt/cost-telemetry/internal/blob"
 	"github.com/hungxqt/cost-telemetry/internal/budget"
 	"github.com/hungxqt/cost-telemetry/internal/chargeback"
@@ -123,8 +125,19 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 		// Connection tests run in the ingest task of the tenant, like a run.
 		handlers[sources.CheckJobKind] = pipeline.CheckJobHandler(starter)
 	}
+	if wcfg.PipelineStarter == "containerapps" {
+		if rt.Identity == nil {
+			return errors.New("CT_PIPELINE_STARTER=containerapps requires CT_CLOUD=azure")
+		}
+		// The run is queued in this cell's database and the ingest job drains it
+		// (ADR-0015).
+		starter := pipeline.ContainerAppsStarter{Pool: pool, JobID: wcfg.PipelineJobID, Logger: rt.Logger,
+			Token: rt.Identity.Bearer(azureid.ResourceManagement)}
+		handlers[pipeline.JobKind] = pipeline.JobHandler(starter)
+		handlers[sources.CheckJobKind] = pipeline.CheckJobHandler(starter)
+	}
 	if wcfg.AuditArchiveURI != "" {
-		archive, err := openArchive(wcfg.AuditArchiveURI, rt.Base.Environment, loadAWS)
+		archive, err := openArchive(wcfg.AuditArchiveURI, rt, loadAWS)
 		if err != nil {
 			return err
 		}
@@ -212,13 +225,21 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 	return r.Run(ctx)
 }
 
-func openArchive(uri string, env config.Environment, loadAWS func() (aws.Config, error)) (blob.Store, error) {
+func openArchive(uri string, rt *app.Runtime, loadAWS func() (aws.Config, error)) (blob.Store, error) {
 	loc, err := blob.ParseLocation(uri)
 	if err != nil {
 		return nil, err
 	}
+	if loc.Scheme == "azblob" {
+		if rt.Identity == nil {
+			return nil, errors.New("an azblob:// audit archive requires CT_CLOUD=azure")
+		}
+		// The container's time-based immutability policy applies to every blob
+		// and refuses to replace or delete one under retention.
+		return blob.NewAzure(loc, rt.Identity.Bearer(azureid.ResourceStorage), nil)
+	}
 	if loc.Scheme == "file" {
-		if env != config.EnvLocal {
+		if rt.Base.Environment != config.EnvLocal {
 			return nil, fmt.Errorf("a file:// audit archive is only allowed when CT_ENVIRONMENT=local")
 		}
 		return blob.NewFS(loc.Path)
@@ -248,6 +269,9 @@ func newMailer(ctx context.Context, n config.Notify, rt *app.Runtime, lookup con
 		m := notify.SMTPMailer{Addr: n.SMTPAddr, From: n.EmailFrom, Username: n.SMTPUsername}
 		if n.SMTPPasswordRef != "" {
 			res := &secretref.Resolver{Lookup: lookup}
+			if strings.HasPrefix(n.SMTPPasswordRef, "azure-kv:") && rt.Identity != nil {
+				res.KeyVault = rt.Identity.Bearer(azureid.ResourceKeyVault)
+			}
 			if strings.HasPrefix(n.SMTPPasswordRef, "aws-sm:") {
 				c, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(n.AWSRegion))
 				if err != nil {

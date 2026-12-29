@@ -119,11 +119,14 @@ Mọi biến dùng prefix `CT_`. Giá trị thiếu hoặc sai được báo cù
 | Biến | Mặc định | Dùng bởi | Ý nghĩa |
 |---|---|---|---|
 | `CT_ENVIRONMENT` | bắt buộc | tất cả | `local`, `dev`, `stg`, `prod`. `stg` và `prod` áp baseline chặt |
+| `CT_CLOUD` | `aws` | tất cả | Cloud hosting của cell: `aws` hoặc `azure` (ADR-0015). `azure` bắt buộc `CT_CELL_DEDICATED=true` ngoài `local`, và từ chối `CT_FEDERATION_ENABLED`, `CT_AI_ENABLED`, `CT_EVENT_BUS_ARN`, e-mail qua `ses` |
+| `CT_AZURE_CLIENT_ID`, `CT_AZURE_TENANT_ID` | — | tất cả (Azure) | Client ID của user-assigned managed identity của process và tenant Entra của cell. Token lấy từ `IDENTITY_ENDPOINT` của Container Apps |
 | `CT_LOG_LEVEL` | `info` | tất cả | `debug`, `info`, `warn`, `error` |
 | `CT_LOG_FORMAT` | `json` | tất cả | `json` hoặc `text` |
 | `CT_TRACES_EXPORTER` | `none` | tất cả | `none` hoặc `otlp`. Khi `otlp`, endpoint lấy từ `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | `CT_DATABASE_URL` | bắt buộc | api, worker, ingest | URL PostgreSQL của role ứng dụng, không chứa mật khẩu |
 | `CT_DATABASE_PASSWORD` | — | api, worker, ingest | Mật khẩu (ECS lấy từ Secrets Manager) |
+| `CT_DATABASE_AUTH` | `password` | api, worker, ingest | `password`, `rds_iam` (token IAM của RDS; `CT_DATABASE_IAM_AUTH=true` cũ tương đương) hoặc `entra` (token Microsoft Entra của `CT_AZURE_CLIENT_ID`). Với `rds_iam` và `entra`, URL phải dùng TLS và không có mật khẩu. Biến tương ứng cho migrate và bootstrap là `CT_MIGRATION_DATABASE_AUTH`, `CT_BOOTSTRAP_DATABASE_AUTH` |
 | `CT_DATABASE_MAX_CONNS` | `10` | api, worker, ingest | 1–200 |
 | `CT_MIGRATION_DATABASE_URL`, `CT_MIGRATION_DATABASE_PASSWORD`, `CT_MIGRATION_DATABASE_MAX_CONNS` | | migrate | Như trên, cho role owner |
 | `CT_HTTP_ADDR` | `:8080` | api | |
@@ -144,7 +147,7 @@ Mọi biến dùng prefix `CT_`. Giá trị thiếu hoặc sai được báo cù
 | `CT_NOTIFY_EMAIL_TRANSPORT` | `none` | api, worker | `none`, `ses`, `smtp`; `log` chỉ ở local |
 | `CT_NOTIFY_EMAIL_FROM` | — | api, worker | Địa chỉ gửi; bắt buộc khi có transport |
 | `CT_NOTIFY_SES_CONFIGURATION_SET` | — | worker | Tuỳ chọn, với `ses` |
-| `CT_NOTIFY_SMTP_ADDR`, `CT_NOTIFY_SMTP_USERNAME`, `CT_NOTIFY_SMTP_PASSWORD_REF` | — | worker | Với `smtp`: `host:port`; mật khẩu là `env:<VAR>` hoặc `aws-sm:<ARN>` |
+| `CT_NOTIFY_SMTP_ADDR`, `CT_NOTIFY_SMTP_USERNAME`, `CT_NOTIFY_SMTP_PASSWORD_REF` | — | worker | Với `smtp`: `host:port`; mật khẩu là `env:<VAR>`, `aws-sm:<ARN>` hoặc `azure-kv:https://<vault>.vault.azure.net/secrets/<tên>` |
 | `CT_NOTIFY_WEBHOOK_HOSTS` | — | api, worker | Host được phép cho webhook và Teams: tên chính xác hoặc `*.<suffix>`, cách nhau bằng dấu phẩy |
 | `CT_PUBLIC_URL` | — | worker | URL của SPA, dùng cho liên kết trong thông báo |
 | `CT_EVENT_BUS_ARN` | — | worker | Khi có, mọi sự kiện cũng được phát lên EventBridge bus này |
@@ -155,6 +158,9 @@ Mọi biến dùng prefix `CT_`. Giá trị thiếu hoặc sai được báo cù
 | `CT_FEDERATION_TENANT_ROLE`, `CT_FEDERATION_SUBJECT` | — | api, ingest | Tên role tenant và ARN subject của token, đều có `{tenant}` khi `tenant_role` |
 | `CT_FEDERATION_STS_REGION` | — | ingest | Region của endpoint STS; bắt buộc vì API không có ở endpoint global |
 | `CT_CELL_DEDICATED` | `false` | api, ingest | Cell chỉ phục vụ một tenant (dedicated hoặc customer-hosted) |
+| `CT_PIPELINE_STARTER` | `none` | worker | `none` (local: `ingest work` nhận `ingest.start`), `stepfunctions` (AWS, cần `CT_PIPELINE_STATE_MACHINE_ARN`) hoặc `containerapps` (Azure: ghi job `pipeline.execute` rồi start job `CT_PIPELINE_JOB_ID`, ARM resource ID của job ingest, không ghi đè template) |
+| `CT_LAKE_URI` | bắt buộc | ingest | `s3://<bucket>`, `azblob://<account>/<container>` hoặc `file:///<thư mục>` (chỉ local) |
+| `CT_AUDIT_ARCHIVE_URI` | — | worker | Kho ghi một lần của archive audit: bucket Object Lock `s3://`, container có immutability policy `azblob://`, hoặc `file://` ở local |
 
 Chính sách dữ liệu, retention và bộ tỷ giá là dữ liệu của tenant (API và `ingest policy`), không phải biến cấu hình. Ở local, `ingest seed-sources` tạo nguồn Azure và Google Cloud tổng hợp và cho phép chúng trong chính sách của tenant demo.
 
@@ -179,3 +185,5 @@ Trình tự:
 3. Chạy workflow `release` (build hai image), rồi `deploy` với hai digest. `deploy` chép image vào ECR của cell theo digest, `terraform apply`, chạy task `bootstrap` (tạo role DB, IAM auth), task `migrate`, rồi chờ service ổn định.
 4. Tạo tenant: chạy task `migrate` với lệnh `bootstrap-tenant -id <tenant> -name <tên>`, rồi `configure-sso` và `bootstrap-admin` (`docs/runbooks/sso.md`).
 5. Onboarding nguồn: `deploy/customer/README.md`.
+
+Cell dedicated trên Azure (ADR-0015) có trình tự riêng ở [docs/runbooks/azure-cell.md](runbooks/azure-cell.md).

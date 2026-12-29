@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hungxqt/cost-telemetry/internal/audit"
+	"github.com/hungxqt/cost-telemetry/internal/cost"
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/devdata"
@@ -64,11 +65,39 @@ func newAdapters(ctx context.Context, rt *app.Runtime, awsCfg awssdk.Config, cfg
 		gc.Google = &federation.Google{Issuer: issuer, HTTP: federation.NewHTTPClient(30 * time.Second), Cache: cache}
 		rt.Logger.InfoContext(ctx, "outbound identity federation enabled", "isolation", f.Isolation, "sts_region", f.STSRegion)
 	}
-	return adapterSet{byKind: map[provider.Kind]pipeline.Adapter{
+	byKind := map[provider.Kind]pipeline.Adapter{
 		provider.KindAWSCUR2:    awsAdapter,
 		provider.KindAzureFOCUS: az,
 		provider.KindGCPFOCUS:   gc,
-	}, aws: awsAdapter, azure: az, gcp: gc}, nil
+	}
+	if rt.Hosting.Cloud == config.CloudAzure {
+		// An Azure cell reads Azure sources of its own tenant with the ingest
+		// identity; AWS and GCP sources need tokens those clouds trust, which
+		// an Azure cell does not issue yet (ADR-0015).
+		az.Identity, az.IdentityTenantID = rt.Identity, rt.Hosting.AzureTenantID
+		byKind[provider.KindAzureFOCUS] = az
+		byKind[provider.KindAWSCUR2] = unavailable{"aws"}
+		byKind[provider.KindGCPFOCUS] = unavailable{"gcp"}
+	}
+	return adapterSet{byKind: byKind, aws: awsAdapter, azure: az, gcp: gc}, nil
+}
+
+// unavailable is the adapter of a provider this cell cannot read.
+type unavailable struct{ provider string }
+
+func (u unavailable) err() error {
+	return provider.Errorf(provider.StatusNotConfigured, "hosting",
+		"%s sources are not available in a cell hosted on Azure (ADR-0015)", u.provider)
+}
+
+// Collector implements pipeline.Adapter.
+func (u unavailable) Collector(context.Context, provider.Source) (provider.Collector, error) {
+	return nil, u.err()
+}
+
+// Reference implements pipeline.Adapter.
+func (u unavailable) Reference(context.Context, provider.Source) (cost.Reference, error) {
+	return nil, u.err()
 }
 
 // projectRegions returns the regions of a GCP project in the source's

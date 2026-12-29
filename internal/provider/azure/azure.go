@@ -3,9 +3,11 @@
 // the Cost Management Query API for reconciliation, Azure Advisor for
 // recommendations and Azure Monitor for resource metrics.
 //
-// Access is keyless: the cell's outbound identity token is a federated
-// client assertion for the customer's user-assigned managed identity (or
-// app registration). Endpoints are built from validated names only.
+// Access is keyless. In a cell on AWS the cell's outbound identity token is a
+// federated client assertion for the customer's user-assigned managed
+// identity (or app registration). In a cell on Azure (ADR-0015) sources of
+// the cell's own Entra tenant are read with the ingest managed identity.
+// Endpoints are built from validated names only.
 package azure
 
 import (
@@ -15,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hungxqt/cost-telemetry/internal/azureid"
 	"github.com/hungxqt/cost-telemetry/internal/blob"
 	"github.com/hungxqt/cost-telemetry/internal/cost"
 	"github.com/hungxqt/cost-telemetry/internal/federation"
@@ -23,7 +26,12 @@ import (
 
 // Adapter reads Azure sources.
 type Adapter struct {
-	Entra            *federation.Entra // nil: only file:// sources work
+	Entra *federation.Entra // nil: only file:// sources work, unless Identity is set
+	// Identity is the ingest managed identity of an Azure cell and
+	// IdentityTenantID its Entra tenant. When set, it reads every source
+	// instead of Entra federation.
+	Identity         *azureid.Source
+	IdentityTenantID string
 	HTTP             *http.Client
 	AllowFileSources bool
 	// BlobEndpoint formats the Blob endpoint of an account; default
@@ -43,12 +51,31 @@ func (a Adapter) request(src provider.Source) federation.Request {
 
 func (a Adapter) token(src provider.Source, scope string) func(context.Context) (federation.Token, error) {
 	return func(ctx context.Context) (federation.Token, error) {
+		if a.Identity != nil {
+			return a.cellToken(ctx, src, scope)
+		}
 		if a.Entra == nil {
 			return federation.Token{}, provider.Errorf(provider.StatusNotConfigured, "federation_off",
 				"azure: outbound identity federation is not configured in this cell")
 		}
 		return a.Entra.AccessToken(ctx, a.request(src), src.Azure.EntraTenantID, src.Azure.ClientID, scope)
 	}
+}
+
+// cellToken returns a token of the cell's own managed identity. The source
+// must name that identity, so that a source configured for federation is
+// not silently read with other permissions.
+func (a Adapter) cellToken(ctx context.Context, src provider.Source, scope string) (federation.Token, error) {
+	if src.Azure == nil || !strings.EqualFold(src.Azure.EntraTenantID, a.IdentityTenantID) || !strings.EqualFold(src.Azure.ClientID, a.Identity.ClientID) {
+		return federation.Token{}, provider.Errorf(provider.StatusNotConfigured, "cell_identity",
+			"azure: this cell reads Azure sources of its own tenant %s with its ingest identity; set the source's tenant_id to %s and client_id to %s, and grant that identity read access (ADR-0015)",
+			a.IdentityTenantID, a.IdentityTenantID, a.Identity.ClientID)
+	}
+	t, err := a.Identity.Token(ctx, strings.TrimSuffix(scope, "/.default"))
+	if err != nil {
+		return federation.Token{}, provider.Wrap(provider.StatusUnavailable, "identity_token", err, "azure: managed identity token")
+	}
+	return federation.NewToken(t.Value(), t.Expiry), nil
 }
 
 func (a Adapter) config(src provider.Source) error {
@@ -87,13 +114,8 @@ func (a Adapter) store(src provider.Source) (blob.Store, error) {
 	if format == "" {
 		format = "https://%s.blob.core.windows.net"
 	}
-	return &BlobStore{
-		Endpoint:  fmt.Sprintf(format, src.Azure.StorageAccount),
-		Container: src.Azure.Container,
-		Root:      exportPrefix(src),
-		Token:     a.token(src, federation.ScopeStorage),
-		HTTP:      a.HTTP,
-	}, nil
+	return newBlobStore(fmt.Sprintf(format, src.Azure.StorageAccount), src.Azure.Container, exportPrefix(src),
+		a.token(src, federation.ScopeStorage), a.HTTP), nil
 }
 
 // Collector implements the pipeline's adapter.

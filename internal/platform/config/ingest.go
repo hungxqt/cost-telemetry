@@ -7,7 +7,8 @@ import (
 
 // Ingest holds the settings of cmd/ingest.
 type Ingest struct {
-	// LakeURI is the cell's lake: s3://<bucket>[/<prefix>], or file:///<dir>
+	// LakeURI is the cell's lake: s3://<bucket>[/<prefix>],
+	// azblob://<account>/<container>[/<prefix>] (ADR-0015), or file:///<dir>
 	// in local only.
 	LakeURI string
 	// WorkDir holds downloaded inputs and DuckDB spill files; empty means a
@@ -42,8 +43,8 @@ func LoadIngest(lookup LookupFunc, env Environment) (Ingest, error) {
 	switch {
 	case strings.HasPrefix(in.LakeURI, "file://") && env != EnvLocal:
 		r.fail("CT_LAKE_URI", "file:// is only allowed when CT_ENVIRONMENT=local")
-	case in.LakeURI != "" && !strings.HasPrefix(in.LakeURI, "s3://") && !strings.HasPrefix(in.LakeURI, "file://"):
-		r.fail("CT_LAKE_URI", "must start with s3:// or file://")
+	case in.LakeURI != "" && !strings.HasPrefix(in.LakeURI, "s3://") && !strings.HasPrefix(in.LakeURI, "azblob://") && !strings.HasPrefix(in.LakeURI, "file://"):
+		r.fail("CT_LAKE_URI", "must start with s3://, azblob:// or file://")
 	}
 	if !memoryLimitPattern.MatchString(in.DuckDBMemoryLimit) {
 		r.fail("CT_DUCKDB_MEMORY_LIMIT", "must look like 2GB or 512MiB, got %q", in.DuckDBMemoryLimit)

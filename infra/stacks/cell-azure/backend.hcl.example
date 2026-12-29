@@ -1,0 +1,8 @@
+# Copy to backend.hcl (git-ignored) and replace the placeholders. The state
+# container lives in a storage account outside the cell; access uses
+# Microsoft Entra ID, not account keys. One state file per cell and environment.
+resource_group_name  = "<state-resource-group>"
+storage_account_name = "<state-storage-account>"
+container_name       = "tfstate"
+key                  = "cells/<cell_id>/<environment>/terraform.tfstate"
+use_azuread_auth     = true

@@ -1,0 +1,30 @@
+# Copy to dev.tfvars and replace the placeholders.
+subscription_id = "<subscription-guid>"
+location        = "southeastasia"
+cell_id         = "<cell-id>"
+environment     = "dev"
+allow_destroy   = true
+
+# Short retention in dev so that the archive can be removed with the cell.
+audit_retention_days = 1
+
+domain_name     = "<cell-host-name>"
+default_tenant  = "<tenant-id>"
+alarm_emails    = ["<on-call-address>"]
+registry_server = "<registry>.azurecr.io"
+registry_id     = "/subscriptions/<subscription-guid>/resourceGroups/<rg>/providers/Microsoft.ContainerRegistry/registries/<registry>"
+# Images pinned by digest, copied into the customer's registry (docs/runbooks/azure-cell.md).
+backend_image = "<registry>.azurecr.io/cost-telemetry/backend@sha256:<digest>"
+ingest_image  = "<registry>.azurecr.io/cost-telemetry/ingest@sha256:<digest>"
+
+runtime = {
+  ingress               = "external"
+  allowed_ingress_cidrs = ["<client-cidr>"]
+  db_sku_name           = "B_Standard_B2s"
+  api_min_replicas      = 1
+  scheduled_tenants     = ["<tenant-id>"]
+}
+
+tags = {
+  Owner = "<team-or-owner>"
+}

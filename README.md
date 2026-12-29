@@ -2,7 +2,7 @@
 
 **English** · [Tiếng Việt](README.vi.md)
 
-**A FinOps platform hosted on AWS that reads cost data from AWS, Azure and Google Cloud: cost, anomalies, optimization, chargeback and reporting, with read-only access to the customer's accounts.** The multi-cloud design is in [docs/multicloud.md](docs/multicloud.md).
+**A FinOps platform that reads cost data from AWS, Azure and Google Cloud: cost, anomalies, optimization, chargeback and reporting, with read-only access to the customer's accounts.** Cells run on AWS; a dedicated cell can also run in the customer's Azure subscription ([ADR-0015](docs/adr/0015-cloud-neutral-hosting-azure-cell.md), [runbook](docs/runbooks/azure-cell.md)). The multi-cloud design is in [docs/multicloud.md](docs/multicloud.md).
 
 [![ci](https://github.com/hungxqt/cost-telemetry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hungxqt/cost-telemetry/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)

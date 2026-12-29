@@ -5,8 +5,8 @@ GO_CMDS      := api worker agent ingest migrate
 SQLC_IMAGE   := sqlc/sqlc:1.32.0
 GOLANGCI     ?= golangci-lint
 TERRAFORM    ?= terraform
-TF_MODULES   := infra/modules/cell infra/modules/customer-read-role infra/modules/github-oidc infra/modules/state-backend deploy/customer/gcp
-TF_STACKS    := infra/stacks/cell infra/stacks/ci-access infra/stacks/state-backend
+TF_MODULES   := infra/modules/cell infra/modules/cell-azure infra/modules/customer-read-role infra/modules/github-oidc infra/modules/state-backend deploy/customer/gcp
+TF_STACKS    := infra/stacks/cell infra/stacks/cell-azure infra/stacks/ci-access infra/stacks/state-backend
 
 .PHONY: all fmt fmt-check lint test test-integration build vuln sqlc sqlc-diff \
         web-install web-check tf-check denylist check compose-up compose-down demo

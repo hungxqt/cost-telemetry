@@ -25,6 +25,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/hungxqt/cost-telemetry/internal/identity"
+	"github.com/hungxqt/cost-telemetry/internal/secretref"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
 
@@ -46,7 +47,9 @@ type Flow struct {
 	RedirectURL string // absolute URL of GET /api/v1/auth/callback
 	HTTPClient  *http.Client
 	Secrets     SecretsAPI // nil: only env: secret references work
-	Lookup      func(string) (string, bool)
+	// KeyVault resolves azure-kv: references in an Azure cell (ADR-0015).
+	KeyVault *secretref.Resolver
+	Lookup   func(string) (string, bool)
 
 	mu        sync.Mutex
 	providers map[string]*oidc.Provider
@@ -99,6 +102,15 @@ func (f *Flow) secret(ctx context.Context, ref string) (string, error) {
 			return "", fmt.Errorf("oidcauth: read client secret: %w", err)
 		}
 		return aws.ToString(out.SecretString), nil
+	case strings.HasPrefix(ref, "azure-kv:"):
+		if f.KeyVault == nil {
+			return "", errors.New("oidcauth: Key Vault is not configured")
+		}
+		v, err := f.KeyVault.Resolve(ctx, ref)
+		if err != nil {
+			return "", fmt.Errorf("oidcauth: read client secret: %w", err)
+		}
+		return v, nil
 	default:
 		return "", fmt.Errorf("oidcauth: unsupported secret reference %q", ref)
 	}

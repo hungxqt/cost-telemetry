@@ -58,10 +58,14 @@ type Database struct {
 	URL      string
 	Password string // optional; overrides the password embedded in URL
 	MaxConns int32
-	// IAMAuth makes every new connection use an RDS IAM authentication token
-	// instead of a password; Region is then required.
-	IAMAuth bool
-	Region  string
+	// Auth is password, rds_iam or entra. With rds_iam every new connection
+	// uses an RDS IAM authentication token (Region is then required); with
+	// entra a Microsoft Entra token of the managed identity AzureClientID
+	// (ADR-0015). IAMAuth is Auth == rds_iam.
+	Auth          string
+	IAMAuth       bool
+	Region        string
+	AzureClientID string
 	// TLSRoots "rds" verifies the server certificate against the embedded
 	// Amazon RDS bundle and the host name (verify-full); "" uses the URL's sslmode.
 	TLSRoots string
@@ -127,12 +131,32 @@ func LoadDatabase(lookup LookupFunc, prefix string) (Database, error) {
 		URL:      r.required(prefix + "_URL"),
 		Password: r.str(prefix+"_PASSWORD", ""),
 		MaxConns: int32(r.int64(prefix+"_MAX_CONNS", 10, 1, 200)), //nolint:gosec // bounded to [1, 200] above
-		IAMAuth:  r.boolean(prefix+"_IAM_AUTH", false),
 		Region:   r.str("CT_AWS_REGION", ""),
 		TLSRoots: r.oneOf(prefix+"_TLS_CA", "none", "none", "rds"),
 	}
 	if d.TLSRoots == "none" {
 		d.TLSRoots = ""
+	}
+	iam := r.boolean(prefix+"_IAM_AUTH", false)
+	if _, set := r.raw(prefix + "_AUTH"); set {
+		d.Auth = r.oneOf(prefix+"_AUTH", "password", "password", "rds_iam", "entra")
+		if iam && d.Auth != "rds_iam" {
+			r.fail(prefix+"_IAM_AUTH", "conflicts with %s_AUTH=%s", prefix, d.Auth)
+		}
+	} else if iam {
+		d.Auth = "rds_iam"
+	} else {
+		d.Auth = "password"
+	}
+	d.IAMAuth = d.Auth == "rds_iam"
+	if d.Auth == "entra" {
+		d.AzureClientID = r.str("CT_AZURE_CLIENT_ID", "")
+		if !ValidGUID(d.AzureClientID) {
+			r.fail("CT_AZURE_CLIENT_ID", "is required when %s_AUTH=entra", prefix)
+		}
+		if d.Password != "" {
+			r.fail(prefix+"_PASSWORD", "must be empty when %s_AUTH=entra", prefix)
+		}
 	}
 	if d.IAMAuth {
 		if !ValidRegion(d.Region) {

@@ -17,7 +17,7 @@ type Notify struct {
 	SESConfigurationSet string
 	SMTPAddr            string // host:port
 	SMTPUsername        string
-	SMTPPasswordRef     string // env:<VAR> or aws-sm:<ARN>
+	SMTPPasswordRef     string // env:<VAR>, aws-sm:<ARN> or azure-kv:<secret URL>
 	// WebhookHosts are the hosts that webhook and Teams URLs may use: exact
 	// names or "*.<suffix>". Empty disables both channel kinds.
 	WebhookHosts []string
@@ -33,7 +33,7 @@ type Notify struct {
 var (
 	hostPatternRe = regexp.MustCompile(`^(\*\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
 	emailRe       = regexp.MustCompile(`^[^@\s]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}$`)
-	secretRefRe   = regexp.MustCompile(`^(env:[A-Z][A-Z0-9_]*|aws-sm:arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+)$`)
+	secretRefRe   = regexp.MustCompile(`^(env:[A-Z][A-Z0-9_]*|aws-sm:arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+|azure-kv:https://[a-z0-9-]{3,24}\.vault\.azure\.net/secrets/[A-Za-z0-9-]{1,127}(/[0-9a-f]{32})?)$`)
 	eventBusARNRe = regexp.MustCompile(`^arn:aws[a-z-]*:events:[a-z0-9-]+:[0-9]{12}:event-bus/[A-Za-z0-9._-]{1,256}$`)
 )
 
@@ -76,7 +76,7 @@ func LoadNotify(lookup LookupFunc, env Environment) (Notify, error) {
 			r.fail("CT_NOTIFY_SMTP_ADDR", "must be host:port with CT_NOTIFY_EMAIL_TRANSPORT=smtp")
 		}
 		if n.SMTPPasswordRef != "" && !secretRefRe.MatchString(n.SMTPPasswordRef) {
-			r.fail("CT_NOTIFY_SMTP_PASSWORD_REF", "must be env:<VARIABLE> or aws-sm:<secret ARN>")
+			r.fail("CT_NOTIFY_SMTP_PASSWORD_REF", "must be env:<VARIABLE>, aws-sm:<secret ARN> or azure-kv:<secret URL>")
 		}
 		if (n.SMTPPasswordRef == "") != (n.SMTPUsername == "") {
 			r.fail("CT_NOTIFY_SMTP_USERNAME", "and CT_NOTIFY_SMTP_PASSWORD_REF must be set together")
