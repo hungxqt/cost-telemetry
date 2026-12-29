@@ -93,7 +93,7 @@ flowchart LR
     pg -.->|"hourly audit export"| worm[("S3 Object Lock")]
 ```
 
-One repository, one Go module, five entrypoints: `api`, `worker`, `ingest`, `agent`, `migrate`. Every deployment model uses the same Terraform module, `cell`. Details are in the English [architecture overview](docs/architecture.en.md); the full design documents and [ADRs](docs/adr/README.md) are in Vietnamese.
+One repository, one Go module, five entrypoints: `api`, `worker`, `ingest`, `agent`, `migrate`. Cells on AWS use the Terraform module `cell` for every deployment model; dedicated cells on Azure use `cell-azure`. Details are in the English [architecture overview](docs/architecture.en.md); the full design documents and [ADRs](docs/adr/README.md) are in Vietnamese.
 
 ## Key design decisions
 
@@ -121,6 +121,7 @@ The work was delivered in eight phases. Each phase report covers scope, decision
 | 6. Reports, chargeback, tickets | PDF/Excel, evidence packs, period close, restatements, journals, SLA | [phase-6](docs/phase-6-report.md) |
 | 7. Production readiness | Load test, mart cache, restore drill with integrity check, NFR verification, pentest scope, cost model | [phase-7](docs/phase-7-report.md), [NFR verification](docs/production-readiness.md) |
 | Multi-cloud | Azure and Google Cloud sources, snapshots and overlap rules, per-provider analysis, data policy, currency conversion, tenant roles in Terraform, customer templates | [multicloud](docs/multicloud.md) |
+| Azure hosting | Dedicated cell on Azure: Container Apps, PostgreSQL Flexible Server with Microsoft Entra authentication, Blob Storage, Key Vault, a managed identity per role ([ADR-0015](docs/adr/0015-cloud-neutral-hosting-azure-cell.md)) | [runbook](docs/runbooks/azure-cell.md) |
 
 Load test with 100 accounts × 13 months (1.9 million CUR rows, 1.59 million mart rows), one API task and PostgreSQL 18: a full ingest run takes 98 seconds, and API reads reach p95 16 ms at 100 requests per second with 0 errors (371 ms on a cold cache). Method and results are in [docs/runbooks/load-test.md](docs/runbooks/load-test.md).
 
@@ -131,11 +132,11 @@ Load test with 100 accounts × 13 months (1.9 million CUR rows, 1.59 million mar
 | Backend | Go is the only backend language ([ADR-0009](docs/adr/0009-language-and-runtime.md)). CGO only in `ingest` (DuckDB) |
 | Database | PostgreSQL 18, pgx, sqlc, goose; Row Level Security on every tenant table |
 | Data | Parquet on S3; SQL transforms on embedded DuckDB ([ADR-0004](docs/adr/0004-ingest-and-lake-format.md)) |
-| Queue | Jobs in PostgreSQL (`FOR UPDATE SKIP LOCKED`) and Step Functions for the pipeline ([ADR-0003](docs/adr/0003-async-jobs-and-orchestration.md)) |
+| Queue | Jobs in PostgreSQL (`FOR UPDATE SKIP LOCKED`) and, for the pipeline, Step Functions on AWS or Container Apps Jobs on Azure ([ADR-0003](docs/adr/0003-async-jobs-and-orchestration.md)) |
 | AI | Amazon Bedrock Converse with tool use, written directly in Go; in-Region only unless approved ([ADR-0006](docs/adr/0006-llm-access.md)) |
 | Reports | excelize (Excel) and maroto (PDF) with embedded Noto Sans fonts ([ADR-0013](docs/adr/0013-reports-chargeback-tickets.md)) |
 | Frontend | React 19, TypeScript, Vite; a static SPA served by the API, with types generated from OpenAPI. Its own components and one stylesheet (no UI framework, no inline styles under the strict CSP), light and dark themes |
-| Infrastructure | Terraform (modules `cell`, `github-oidc`, `customer-read-role`, `state-backend`); ECS Fargate, RDS, S3, KMS, WAF. Customer templates: CloudFormation (AWS), Bicep (Azure), Terraform (Google Cloud) |
+| Infrastructure | Terraform (modules `cell`, `cell-azure`, `github-oidc`, `customer-read-role`, `state-backend`). AWS: ECS Fargate, RDS, S3, KMS, WAF. Azure: Container Apps, PostgreSQL Flexible Server, Blob Storage, Key Vault. Customer templates: CloudFormation (AWS), Bicep (Azure), Terraform (Google Cloud) |
 | Cloud data sources | AWS SDK for Go v2 for AWS. Azure and Google Cloud through small standard-library REST clients (no SDKs), with short-lived federated tokens from `sts:GetWebIdentityToken` ([ADR-0014](docs/adr/0014-multi-cloud-data-providers.md)) |
 | CI/CD | GitHub Actions with OIDC, actions pinned by SHA, images pinned by digest |
 
@@ -179,7 +180,7 @@ CI runs 11 jobs on every push and pull request:
 - integration tests on a real PostgreSQL;
 - a check that sqlc-generated code is up to date;
 - web: types match OpenAPI, lint, typecheck, tests, build, npm audit;
-- Terraform: fmt, validate, tests with mocked AWS and Google providers, for the `cell` modules and the Google Cloud customer template;
+- Terraform: fmt, validate, tests with mocked AWS, Azure and Google providers, for the `cell` and `cell-azure` modules and the Google Cloud customer template;
 - builds of the `backend` and `ingest` images;
 - the transform on linux/arm64;
 - Trivy (vulnerabilities, secrets, misconfiguration);
@@ -205,8 +206,8 @@ internal/
   archtest/          architecture tests
 api/openapi/         HTTP contract shared by Go and TypeScript
 web/                 SPA (React + TypeScript)
-infra/modules/       cell, github-oidc, customer-read-role, state-backend
-infra/stacks/        state-backend, ci-access, cell
+infra/modules/       cell, cell-azure, github-oidc, customer-read-role, state-backend
+infra/stacks/        state-backend, ci-access, cell, cell-azure
 deploy/customer/     customer templates: AWS CloudFormation, Azure Bicep, Google Cloud Terraform
 tools/loadtest/      load test tool (not part of any image)
 docs/                documentation in Vietnamese: requirements, architecture, ADRs, runbooks, reports
@@ -221,20 +222,21 @@ The [architecture overview](docs/architecture.en.md) is in English. The other do
 | [requirements.md](docs/requirements.md) | Goals, users, features F01–F20, non-functional requirements |
 | [architecture.en.md](docs/architecture.en.md) | English overview: components, main flows, tenancy, data, security, operations, delivery |
 | [architecture.md](docs/architecture.md) | The full architecture document |
-| [adr/](docs/adr/README.md) | 14 architecture decision records |
+| [adr/](docs/adr/README.md) | 15 architecture decision records |
 | [multicloud.md](docs/multicloud.md) | Azure and Google Cloud: feature matrix, data model, identity, overlap rules, reconciliation, currencies, data policy, verification status |
 | [roadmap.md](docs/roadmap.md) | Phases, effort, risks |
 | [open-decisions.md](docs/open-decisions.md) | Settled and open decisions |
 | [development.md](docs/development.md) | Environment, local runs, testing, `CT_*` configuration, first deployment |
 | [production-readiness.md](docs/production-readiness.md) | How each non-functional requirement is verified, with evidence in the repo |
-| [runbooks/](docs/runbooks) | SSO, notifications, break-glass, AI assistant, period close, tickets, load test, restore, Customer-Hosted install, security incidents, Azure and Google Cloud sources |
+| [runbooks/](docs/runbooks) | SSO, notifications, break-glass, AI assistant, period close, tickets, load test, restore, Customer-Hosted install, Azure cell, security incidents, Azure and Google Cloud sources |
 
 ## Security
 
 - Baseline in [ADR-0008](docs/adr/0008-security-baseline.md):
   - TLS 1.3 at the ALB, WAF, a KMS key per cell, IAM authentication to RDS;
   - no ECS Exec, read-only containers, distroless images pinned by digest;
-  - least-privilege IAM for each task.
+  - least-privilege IAM for each task;
+  - on Azure: Microsoft Entra authentication to PostgreSQL, no shared keys or passwords, private endpoints, a managed identity per role, a write-once audit container ([ADR-0015](docs/adr/0015-cloud-neutral-hosting-azure-cell.md)).
 - CSRF protection, a strict CSP, `Secure`/`HttpOnly`/`SameSite` cookies. Every route is denied by default.
 - Webhooks go only to allow-listed hosts and never follow redirects.
 - No stored secrets for Azure or Google Cloud: each source has its own token audience, tokens last five minutes, and in pooled cells each tenant's ingest tasks run as that tenant's IAM role. Azure and Google Cloud data is not copied until the tenant's data policy allows it. Threat model: [docs/multicloud.md](docs/multicloud.md#13-mô-hình-mối-đe-doạ).
