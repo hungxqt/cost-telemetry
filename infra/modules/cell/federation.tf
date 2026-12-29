@@ -38,12 +38,21 @@ locals {
     { sid = "LakeKey", actions = ["kms:Decrypt", "kms:GenerateDataKey"], resources = [aws_kms_key.cell.arn], conditions = [] },
     # AWS sources of the tenant: the customer's read role must trust this role.
     { sid = "AssumeCustomerReadRoles", actions = ["sts:AssumeRole"], resources = ["arn:${local.partition}:iam::*:role/${var.customer_role_name_prefix}*"], conditions = [] },
-    { sid = "SourceTokens", actions = ["sts:GetWebIdentityToken"], resources = ["*"], conditions = [
-      { test = "StringLike", variable = "sts:IdentityTokenAudience", values = ["ct-src-*"] },
-      { test = "StringEquals", variable = "sts:SigningAlgorithm", values = ["RS256"] },
-      { test = "NumericLessThanEquals", variable = "sts:DurationSeconds", values = ["300"] },
-    ] },
+    { sid = "SourceTokens", actions = local.token_actions, resources = ["*"], conditions = local.token_conditions },
   ] }
+
+  # The token carries the tenant and source as request tags, which STS
+  # authorizes with sts:TagGetWebIdentityToken. sts:IdentityTokenAudience is
+  # multivalued: a plain StringLike never matches, so every audience must
+  # match (ForAllValues) and the key must be present (Null false). Checked
+  # against AWS STS on 2026-12-29.
+  token_actions = ["sts:GetWebIdentityToken", "sts:TagGetWebIdentityToken"]
+  token_conditions = [
+    { test = "ForAllValues:StringLike", variable = "sts:IdentityTokenAudience", values = ["ct-src-*"] },
+    { test = "Null", variable = "sts:IdentityTokenAudience", values = ["false"] },
+    { test = "StringEquals", variable = "sts:SigningAlgorithm", values = ["RS256"] },
+    { test = "NumericLessThanEquals", variable = "sts:DurationSeconds", values = ["300"] },
+  ]
 }
 
 data "aws_iam_policy_document" "tenant_ingest" {
@@ -88,22 +97,15 @@ data "aws_iam_policy_document" "shared_tokens" {
   count = var.federation.enabled && !local.tenant_roles ? 1 : 0
   statement {
     sid       = "SourceTokens"
-    actions   = ["sts:GetWebIdentityToken"]
+    actions   = local.token_actions
     resources = ["*"]
-    condition {
-      test     = "StringLike"
-      variable = "sts:IdentityTokenAudience"
-      values   = ["ct-src-*"]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "sts:SigningAlgorithm"
-      values   = ["RS256"]
-    }
-    condition {
-      test     = "NumericLessThanEquals"
-      variable = "sts:DurationSeconds"
-      values   = ["300"]
+    dynamic "condition" {
+      for_each = local.token_conditions
+      content {
+        test     = condition.value.test
+        variable = condition.value.variable
+        values   = condition.value.values
+      }
     }
   }
 }

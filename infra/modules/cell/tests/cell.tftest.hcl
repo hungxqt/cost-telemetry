@@ -450,6 +450,15 @@ run "federation_runs_each_tenant_as_its_own_role" {
     condition     = contains([for e in jsondecode(aws_ecs_task_definition.this["api"].container_definitions)[0].environment : "${e.name}=${e.value}"], "CT_FEDERATION_ISSUER=https://issuer.example.com/111122223333")
     error_message = "The API shows the issuer to customers."
   }
+  assert {
+    condition     = one([for s in data.aws_iam_policy_document.tenant_ingest["acme"].statement : s.actions if s.sid == "SourceTokens"]) == toset(["sts:GetWebIdentityToken", "sts:TagGetWebIdentityToken"])
+    error_message = "Tokens carry the tenant and source as request tags, so the tenant role also needs sts:TagGetWebIdentityToken."
+  }
+  assert {
+    condition = length(setintersection(toset([for c in one([for s in data.aws_iam_policy_document.tenant_ingest["acme"].statement : s.condition if s.sid == "SourceTokens"]) : "${c.test} ${c.variable} ${join(",", c.values)}"]),
+    toset(["ForAllValues:StringLike sts:IdentityTokenAudience ct-src-*", "Null sts:IdentityTokenAudience false"]))) == 2
+    error_message = "sts:IdentityTokenAudience is multivalued: the audience condition needs ForAllValues and a Null check."
+  }
 }
 
 run "federation_off_by_default" {
@@ -477,6 +486,12 @@ run "dedicated_cell_may_share_the_ingest_role" {
   assert {
     condition     = length(aws_iam_role_policy.shared_tokens) == 1 && length(aws_iam_role.tenant_ingest) == 0
     error_message = "A dedicated cell's ingest role requests the tokens itself."
+  }
+  assert {
+    condition = one([for s in data.aws_iam_policy_document.shared_tokens[0].statement : s.actions if s.sid == "SourceTokens"]) == toset(["sts:GetWebIdentityToken", "sts:TagGetWebIdentityToken"]) && length(setintersection(
+      toset([for c in one([for s in data.aws_iam_policy_document.shared_tokens[0].statement : s.condition if s.sid == "SourceTokens"]) : "${c.test} ${c.variable} ${join(",", c.values)}"]),
+    toset(["ForAllValues:StringLike sts:IdentityTokenAudience ct-src-*", "Null sts:IdentityTokenAudience false"]))) == 2
+    error_message = "The shared ingest role gets the same token permissions and conditions as a tenant role."
   }
 }
 

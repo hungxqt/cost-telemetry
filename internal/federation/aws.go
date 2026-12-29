@@ -83,8 +83,11 @@ func (g *Guard) callerARN(ctx context.Context) (string, error) {
 	return g.caller, g.err
 }
 
-// Check returns the role ARN that will be the token's subject, after
-// verifying that it belongs to the tenant when tenant isolation is on.
+// Check verifies that the process role belongs to the tenant when tenant
+// isolation is on, and returns that role's ARN. The ARN has no IAM path,
+// since an assumed-role session ARN does not carry it, so it differs from the
+// token's subject for a role with a path: STS puts the full role ARN, path
+// included, in sub (checked against AWS STS on 2026-12-29).
 func (g *Guard) Check(ctx context.Context, tenant tenancy.ID) (string, error) {
 	arn, err := g.callerARN(ctx)
 	if err != nil {
