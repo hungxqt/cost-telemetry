@@ -49,7 +49,7 @@ The product **never changes customer resources**. All access to customer account
 
 ## Screenshots
 
-The data is synthetic: 100 accounts and 13 months of CUR 2.0 from `ingest sample`, with cost centers, an invoice and a closed period.
+The data is synthetic: 100 accounts and 13 months of CUR 2.0 from `ingest sample`, with cost centers, an invoice and a closed period. The screenshots predate the Azure and Google Cloud sources.
 
 | Overview | Cost Explorer |
 |---|---|
@@ -135,18 +135,19 @@ Load test with 100 accounts × 13 months (1.9 million CUR rows, 1.59 million mar
 | AI | Amazon Bedrock Converse with tool use, written directly in Go; in-Region only unless approved ([ADR-0006](docs/adr/0006-llm-access.md)) |
 | Reports | excelize (Excel) and maroto (PDF) with embedded Noto Sans fonts ([ADR-0013](docs/adr/0013-reports-chargeback-tickets.md)) |
 | Frontend | React 19, TypeScript, Vite; a static SPA served by the API, with types generated from OpenAPI. Its own components and one stylesheet (no UI framework, no inline styles under the strict CSP), light and dark themes |
-| Infrastructure | Terraform (modules `cell`, `github-oidc`, `customer-read-role`, `state-backend`); ECS Fargate, RDS, S3, KMS, WAF |
+| Infrastructure | Terraform (modules `cell`, `github-oidc`, `customer-read-role`, `state-backend`); ECS Fargate, RDS, S3, KMS, WAF. Customer templates: CloudFormation (AWS), Bicep (Azure), Terraform (Google Cloud) |
+| Cloud data sources | AWS SDK for Go v2 for AWS. Azure and Google Cloud through small standard-library REST clients (no SDKs), with short-lived federated tokens from `sts:GetWebIdentityToken` ([ADR-0014](docs/adr/0014-multi-cloud-data-providers.md)) |
 | CI/CD | GitHub Actions with OIDC, actions pinned by SHA, images pinned by digest |
 
 ## Run it locally
 
-You need Docker, Go 1.27 and Node.js. No AWS account is needed.
+You need Docker, Go 1.27 and Node.js. No AWS, Azure or Google Cloud account is needed.
 
 ```sh
 cp .env.example .env          # replace the <...> placeholders with local-only passwords
 docker compose up --build     # postgres, migrate, api, worker, ingest-worker
 
-# A demo tenant with 13 months of synthetic CUR 2.0 data
+# A demo tenant with 13 months of synthetic AWS, Azure and Google Cloud cost data
 docker compose run --rm migrate /usr/local/bin/migrate bootstrap-tenant -id demo -name Demo
 docker compose run --rm ingest-worker /usr/local/bin/ingest sample -out /data/exports/sample-cur
 docker compose run --rm ingest-worker /usr/local/bin/ingest source add -tenant demo -id sample \
@@ -171,19 +172,23 @@ make test-integration   # tests against a real PostgreSQL in Docker (testcontain
 go run ./tools/loadtest -month 2026-11 -rate 20 -duration 60s   # load test (docs/runbooks/load-test.md)
 ```
 
+On Windows without a C compiler, `scripts/test-cgo.ps1 -Integration` runs the DuckDB tests (transform, pipeline) in a Go container.
+
 CI runs 11 jobs on every push and pull request:
 - Go: gofmt, vet, golangci-lint, unit tests, builds with and without CGO, govulncheck;
 - integration tests on a real PostgreSQL;
 - a check that sqlc-generated code is up to date;
 - web: types match OpenAPI, lint, typecheck, tests, build, npm audit;
-- Terraform: fmt, validate, tests with a mocked provider;
+- Terraform: fmt, validate, tests with mocked AWS and Google providers, for the `cell` modules and the Google Cloud customer template;
 - builds of the `backend` and `ingest` images;
 - the transform on linux/arm64;
 - Trivy (vulnerabilities, secrets, misconfiguration);
 - actionlint;
 - the denylist check.
 
-Some architecture rules run as tests: no `float32`/`float64` for money, limits on where DuckDB and Bedrock may be imported, and routes must match the OpenAPI file.
+Some architecture rules run as tests: no `float32`/`float64` for money, limits on where DuckDB, Bedrock and the cloud clients may be imported, and routes must match the OpenAPI file.
+
+Azure and Google Cloud are tested with synthetic exports and simulated provider APIs (`httptest`), not against real accounts; [docs/multicloud.md](docs/multicloud.md) lists what is verified and how.
 
 ## Repository layout
 
@@ -234,6 +239,7 @@ The [architecture overview](docs/architecture.en.md) is in English. The other do
   - least-privilege IAM for each task.
 - CSRF protection, a strict CSP, `Secure`/`HttpOnly`/`SameSite` cookies. Every route is denied by default.
 - Webhooks go only to allow-listed hosts and never follow redirects.
+- No stored secrets for Azure or Google Cloud: each source has its own token audience, tokens last five minutes, and in pooled cells each tenant's ingest tasks run as that tenant's IAM role. Azure and Google Cloud data is not copied until the tenant's data policy allows it. Threat model: [docs/multicloud.md](docs/multicloud.md#13-mô-hình-mối-đe-doạ).
 - The audit log is append-only, hash-chained and copied to WORM storage; `migrate verify-integrity` re-checks it after a restore.
 - Reporting vulnerabilities: see [SECURITY.md](SECURITY.md). Do not open public issues for vulnerabilities.
 

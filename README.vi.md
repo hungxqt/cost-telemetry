@@ -49,7 +49,7 @@ Sản phẩm **không bao giờ thay đổi tài nguyên của khách**. Mọi q
 
 ## Ảnh chụp màn hình
 
-Dữ liệu là dữ liệu giả: 100 account và 13 tháng CUR 2.0 sinh bằng `ingest sample`, kèm cost center, hoá đơn và một kỳ đã khoá.
+Dữ liệu là dữ liệu giả: 100 account và 13 tháng CUR 2.0 sinh bằng `ingest sample`, kèm cost center, hoá đơn và một kỳ đã khoá. Ảnh chụp có từ trước khi thêm nguồn Azure và Google Cloud.
 
 | Tổng quan | Cost Explorer |
 |---|---|
@@ -135,18 +135,19 @@ Load test với 100 account × 13 tháng (1,9 triệu dòng CUR, 1,59 triệu d�
 | AI | Amazon Bedrock Converse với tool use, viết trực tiếp bằng Go; chỉ in-Region khi chưa có phê duyệt ([ADR-0006](docs/adr/0006-llm-access.md)) |
 | Báo cáo | excelize (Excel), maroto (PDF) với font Noto Sans nhúng sẵn ([ADR-0013](docs/adr/0013-reports-chargeback-tickets.md)) |
 | Frontend | React 19, TypeScript, Vite; SPA tĩnh do API phục vụ, type sinh từ OpenAPI. Bộ component và một stylesheet riêng (không dùng UI framework, không có inline style dưới CSP chặt), có giao diện sáng và tối |
-| Hạ tầng | Terraform (module `cell`, `github-oidc`, `customer-read-role`, `state-backend`); ECS Fargate, RDS, S3, KMS, WAF |
+| Hạ tầng | Terraform (module `cell`, `github-oidc`, `customer-read-role`, `state-backend`); ECS Fargate, RDS, S3, KMS, WAF. Template cho khách: CloudFormation (AWS), Bicep (Azure), Terraform (Google Cloud) |
+| Nguồn dữ liệu cloud | AWS SDK for Go v2 cho AWS. Azure và Google Cloud qua client REST nhỏ viết bằng thư viện chuẩn (không dùng SDK), với token liên kết ngắn hạn từ `sts:GetWebIdentityToken` ([ADR-0014](docs/adr/0014-multi-cloud-data-providers.md)) |
 | CI/CD | GitHub Actions với OIDC, action ghim theo SHA, image ghim theo digest |
 
 ## Chạy thử ở local
 
-Cần Docker, Go 1.27 và Node.js. Không cần tài khoản AWS.
+Cần Docker, Go 1.27 và Node.js. Không cần tài khoản AWS, Azure hay Google Cloud.
 
 ```sh
 cp .env.example .env          # thay các placeholder <...> bằng mật khẩu chỉ dùng local
 docker compose up --build     # postgres, migrate, api, worker, ingest-worker
 
-# Tenant demo với 13 tháng CUR 2.0 giả
+# Tenant demo với 13 tháng dữ liệu chi phí giả của AWS, Azure và Google Cloud
 docker compose run --rm migrate /usr/local/bin/migrate bootstrap-tenant -id demo -name Demo
 docker compose run --rm ingest-worker /usr/local/bin/ingest sample -out /data/exports/sample-cur
 docker compose run --rm ingest-worker /usr/local/bin/ingest source add -tenant demo -id sample \
@@ -171,19 +172,23 @@ make test-integration   # test với PostgreSQL thật trong Docker (testcontain
 go run ./tools/loadtest -month 2026-11 -rate 20 -duration 60s   # load test (docs/runbooks/load-test.md)
 ```
 
+Trên Windows không có C compiler, `scripts/test-cgo.ps1 -Integration` chạy các test DuckDB (transform, pipeline) trong một container Go.
+
 CI chạy 11 job trên mỗi push và pull request:
 - Go: gofmt, vet, golangci-lint, unit test, build có và không có CGO, govulncheck;
 - integration test trên PostgreSQL thật;
 - kiểm code sinh bởi sqlc;
 - web: type khớp OpenAPI, lint, typecheck, test, build, npm audit;
-- Terraform: fmt, validate, test với provider giả;
+- Terraform: fmt, validate, test với provider AWS và Google giả, cho các module `cell` và template Google Cloud của khách;
 - build image `backend` và `ingest`;
 - transform trên linux/arm64;
 - Trivy (lỗ hổng, secret, cấu hình);
 - actionlint;
 - denylist.
 
-Một số kiểm tra kiến trúc chạy như test: cấm `float32`/`float64` cho tiền, giới hạn nơi được import DuckDB và Bedrock, route và OpenAPI phải khớp nhau.
+Một số kiểm tra kiến trúc chạy như test: cấm `float32`/`float64` cho tiền, giới hạn nơi được import DuckDB, Bedrock và các client cloud, route và OpenAPI phải khớp nhau.
+
+Azure và Google Cloud được kiểm thử bằng export tổng hợp và API giả lập (`httptest`), chưa chạy với tài khoản thật; [docs/multicloud.md](docs/multicloud.md) ghi rõ phần nào đã kiểm chứng và bằng cách nào.
 
 ## Cấu trúc repo
 
@@ -232,6 +237,7 @@ docs/                tài liệu tiếng Việt: yêu cầu, kiến trúc, ADR, 
   - quyền IAM tối thiểu cho từng task.
 - Chống CSRF, CSP chặt, cookie `Secure`/`HttpOnly`/`SameSite`. Mặc định từ chối với mọi route.
 - Webhook chỉ gửi tới host trong allow-list, không theo redirect.
+- Không lưu bí mật cho Azure hay Google Cloud: mỗi nguồn có audience token riêng, token chỉ sống năm phút, và trong cell dùng chung, task ingest của mỗi tenant chạy bằng IAM role của tenant đó. Dữ liệu Azure và Google Cloud chỉ được chép khi chính sách dữ liệu của tenant cho phép. Mô hình mối đe doạ: [docs/multicloud.md](docs/multicloud.md#13-mô-hình-mối-đe-doạ).
 - Audit chỉ ghi thêm, có hash chain, bản sao WORM; `migrate verify-integrity` kiểm lại sau khi khôi phục.
 - Báo cáo lỗ hổng: xem [SECURITY.md](SECURITY.md). Không mở issue công khai cho lỗ hổng.
 
