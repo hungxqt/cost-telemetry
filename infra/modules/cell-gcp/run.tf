@@ -16,12 +16,13 @@ locals {
   db_ca  = join("", [for c in data.google_sql_ca_certs.this.certs : c.cert])
   db_url = { for k in ["api", "worker", "ingest"] : k => "postgres://${urlencode(local.db_logins[k])}@${local.db_host}:5432/ct?sslmode=require" }
 
-  common_env = {
+  # CT_REMEDIATION_MODE is set only when the mode is not off.
+  common_env = merge({
     CT_ENVIRONMENT    = var.environment
     CT_LOG_FORMAT     = "json"
     CT_CLOUD          = "gcp"
     CT_CELL_DEDICATED = "true"
-  }
+  }, var.remediation_mode == "off" ? {} : { CT_REMEDIATION_MODE = var.remediation_mode })
   db_tls = { CT_DATABASE_TLS_CA = "pem", CT_DATABASE_TLS_CA_PEM = local.db_ca }
   app_db_env = {
     for k, url in local.db_url : k => merge({ CT_DATABASE_URL = url, CT_DATABASE_AUTH = "cloudsql_iam" }, local.db_tls)

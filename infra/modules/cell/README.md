@@ -25,6 +25,7 @@ Một cell là một bộ hạ tầng đầy đủ của Cost Telemetry. Module 
 - EventBridge bus và e-mail qua SES (`notifications.tf`), bật theo biến.
 - Trợ lý AI với Bedrock và guardrail (`ai.tf`), mặc định tắt.
 - Federation cho nguồn Azure và Google Cloud (`federation.tf`), mặc định tắt: role ingest riêng cho từng tenant (`tenant_role`), quyền `sts:GetWebIdentityToken` chỉ cho audience `ct-src-*`, RS256, tối đa 300 giây; Step Functions truyền role của tenant cho mọi bước và có nhánh `CheckSource` khi `mode = "check"`.
+- Optimization Playbooks (`remediation.tf`, ADR-0017), mặc định tắt. `assisted`: task ingest đọc thêm trạng thái tài nguyên qua role đọc của khách; không role nào của cell khởi chạy được gì ở tài khoản khách. `managed`: thêm role remediation (`<cell>-remediate`, hoặc `<cell>-r-<tenant>` cho từng tenant ở cell `pooled` hay cell dùng `tenant_role`), role duy nhất được assume trigger role `ct-remediation-trigger*` của khách. Step Functions có nhánh `Playbook` khi `mode = "playbook"`; chỉ thao tác `execute` chạy bằng role remediation. Mọi role task khác bị Deny `sts:AssumeRole` trên trigger role.
 
 ## Biến chính
 
@@ -36,6 +37,7 @@ Một cell là một bộ hạ tầng đầy đủ của Cost Telemetry. Module 
 | `audit_retention_days` | Thời gian khoá bản lưu audit, mặc định 1825 ngày. Cần khách hàng xác nhận |
 | `allow_destroy` | Chỉ được bật ở `dev` |
 | `federation` | `enabled`, `issuer` (issuer URL của outbound identity federation của tài khoản cell), `isolation` (`tenant_role` hoặc `shared`; cell `pooled` ngoài `dev` phải dùng `tenant_role`), `tenants` (mọi tenant của cell khi `tenant_role`). Xem `docs/runbooks/multicloud-sources.md` |
+| `remediation` | `mode` (`off` mặc định, `assisted`, `managed`) và `tenants` (tenant đã opt-in Managed, khi cell có role theo tenant). Output `remediation_role_arns` là ARN khách đặt vào trust policy của trigger role. Xem `docs/runbooks/optimization-playbooks.md` |
 
 Module không chứa account ID, Region hay tên miền. Root stack (`infra/stacks/cell`) truyền các giá trị này qua provider và biến.
 

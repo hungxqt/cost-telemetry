@@ -97,6 +97,12 @@ variable "runtime" {
   default = {}
 }
 
+variable "remediation_mode" {
+  description = "Optimization Playbooks (ADR-0017): off or assisted. Managed remediation needs a cell on AWS."
+  type        = string
+  default     = "off"
+}
+
 variable "notifications" {
   description = "Optional notification settings: email_transport (none or smtp), email_from, smtp_address, smtp_username, smtp_password_secret (secret name in the cell's Key Vault), webhook_hosts."
   type = object({
@@ -159,6 +165,8 @@ module "cell" {
   run_cron              = var.runtime.run_cron
 
   notifications = var.notifications
+
+  remediation_mode = var.remediation_mode
 }
 
 output "cell" {

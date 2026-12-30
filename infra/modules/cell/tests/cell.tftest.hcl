@@ -221,8 +221,8 @@ run "runtime_defaults_are_private_and_encrypted" {
     error_message = "With NAT egress only the S3 gateway endpoint is created."
   }
   assert {
-    condition     = length(jsondecode(aws_sfn_state_machine.pipeline.definition).States) == 11 && jsondecode(aws_sfn_state_machine.pipeline.definition).States.Reconcile.Next == "Analyze" && jsondecode(aws_sfn_state_machine.pipeline.definition).StartAt == "Mode"
-    error_message = "The state machine has five steps (analyze last), a failure handler, and two terminal states."
+    condition     = length(jsondecode(aws_sfn_state_machine.pipeline.definition).States) == 12 && jsondecode(aws_sfn_state_machine.pipeline.definition).States.Reconcile.Next == "Analyze" && jsondecode(aws_sfn_state_machine.pipeline.definition).StartAt == "Mode"
+    error_message = "The state machine has five steps (analyze last), a failure handler, the connection test, the refusal of playbook operations and the terminal states."
   }
   assert {
     condition     = length(aws_scheduler_schedule.pipeline) == 0
@@ -245,8 +245,8 @@ run "runtime_defaults_are_private_and_encrypted" {
     error_message = "Application tasks verify the database certificate."
   }
   assert {
-    condition     = length(aws_cloudwatch_metric_alarm.log) == 7 && length(aws_cloudwatch_metric_alarm.metric) == 6
-    error_message = "Security and health alarms exist, including failed notifications and break-glass use."
+    condition     = length(aws_cloudwatch_metric_alarm.log) == 10 && length(aws_cloudwatch_metric_alarm.metric) == 6
+    error_message = "Security and health alarms exist, including failed notifications, break-glass use and remediation."
   }
   assert {
     condition     = aws_cloudwatch_event_bus.events[0].kms_key_identifier == aws_kms_key.cell.arn && aws_secretsmanager_secret.breakglass.kms_key_id == aws_kms_key.cell.arn
@@ -538,4 +538,151 @@ run "rejects_plain_http_issuer" {
   }
 
   expect_failures = [var.federation]
+}
+run "remediation_off_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(aws_iam_role.remediation) == 0 && length(aws_iam_role.tenant_remediation) == 0 && length(data.aws_iam_policy_document.remediation) == 0
+    error_message = "By default no role of the cell can assume a customer's trigger role."
+  }
+  assert {
+    condition = one([for c in jsondecode(aws_sfn_state_machine.pipeline.definition).States.Mode.Choices : c.Next if c.And[1].StringEquals == "playbook"]) == "PlaybookRefused" && alltrue([
+    for s in ["Playbook", "PlaybookRead", "PlaybookExecute"] : !contains(keys(jsondecode(aws_sfn_state_machine.pipeline.definition).States), s)])
+    error_message = "With remediation off a playbook execution is refused before any task runs."
+  }
+  assert {
+    condition = alltrue([for t in ["api", "worker", "ingest"] :
+    !contains([for e in jsondecode(aws_ecs_task_definition.this[t].container_definitions)[0].environment : e.name], "CT_REMEDIATION_MODE")])
+    error_message = "The tasks must not be told a remediation mode unless it is set."
+  }
+  assert {
+    condition = length(aws_iam_role_policy.deny_trigger_roles) == length(aws_iam_role.task) && one(data.aws_iam_policy_document.deny_trigger_roles.statement).effect == "Deny" && one(
+    data.aws_iam_policy_document.deny_trigger_roles.statement).resources == toset(["arn:aws:iam::*:role/ct-remediation-trigger*"])
+    error_message = "Every task role is denied the customers' trigger roles, whatever the mode."
+  }
+  assert {
+    condition     = alltrue([for a in ["remediation_unknown", "remediation_failed", "remediation_kill_switch"] : aws_cloudwatch_metric_alarm.log[a].threshold == 1])
+    error_message = "An unknown outcome, a failed execution and a kill switch change must raise an alarm."
+  }
+}
+
+run "assisted_remediation_only_reads" {
+  command = plan
+
+  variables {
+    remediation = { mode = "assisted" }
+  }
+
+  assert {
+    condition     = length(aws_iam_role.remediation) == 0 && length(aws_iam_role.tenant_remediation) == 0
+    error_message = "Assisted mode must not create a role that can start customer automation."
+  }
+  assert {
+    condition = jsondecode(aws_sfn_state_machine.pipeline.definition).States.Playbook.Choices[0].Next == "PlaybookRead" && jsondecode(
+      aws_sfn_state_machine.pipeline.definition).States.Playbook.Choices[1].Next == "PlaybookRefused" && !contains(keys(jsondecode(
+    aws_sfn_state_machine.pipeline.definition).States), "PlaybookExecute")
+    error_message = "Assisted mode inspects and verifies; an execute operation is refused."
+  }
+  assert {
+    condition     = jsondecode(aws_sfn_state_machine.pipeline.definition).States.PlaybookRead.Parameters.Overrides.ContainerOverrides[0]["Command.$"] == "States.Array('/usr/local/bin/ingest', 'playbook', '-tenant', $.tenant_id, '-op', $.op, '-id', $.id)"
+    error_message = "A playbook task runs ingest playbook with the tenant, the operation and the ID."
+  }
+  assert {
+    condition = alltrue([for t in ["api", "worker", "ingest"] :
+    contains([for e in jsondecode(aws_ecs_task_definition.this[t].container_definitions)[0].environment : "${e.name}=${e.value}"], "CT_REMEDIATION_MODE=assisted")])
+    error_message = "The API, the worker and the ingest task must agree on the mode."
+  }
+}
+
+run "managed_dedicated_cell_has_one_remediation_role" {
+  command = apply
+
+  variables {
+    environment      = "prod"
+    deployment_model = "dedicated"
+    remediation      = { mode = "managed" }
+  }
+
+  assert {
+    condition     = aws_iam_role.remediation[0].name == "ct-test-cell-prod-remediate" && length(aws_iam_role.tenant_remediation) == 0
+    error_message = "A dedicated cell has one remediation role."
+  }
+  assert {
+    condition = toset([for s in data.aws_iam_policy_document.remediation[0].statement : s.sid]) == toset(["ConnectAsApp", "AssumeCustomerReadRoles", "AssumeCustomerTriggerRoles"]) && one([
+    for s in data.aws_iam_policy_document.remediation[0].statement : s.resources if s.sid == "AssumeCustomerTriggerRoles"]) == toset(["arn:aws:iam::*:role/ct-remediation-trigger*"])
+    error_message = "The remediation role connects to the database and assumes customer read and trigger roles; it has no access to the lake."
+  }
+  assert {
+    condition = jsondecode(aws_sfn_state_machine.pipeline.definition).States.Playbook.Choices[1].Next == "PlaybookExecute" && jsondecode(
+    aws_sfn_state_machine.pipeline.definition).States.PlaybookExecute.Parameters.Overrides.TaskRoleArn == aws_iam_role.remediation[0].arn
+    error_message = "Only the execute task runs as the remediation role."
+  }
+  assert {
+    condition     = !contains(keys(jsondecode(aws_sfn_state_machine.pipeline.definition).States.PlaybookRead.Parameters.Overrides), "TaskRoleArn")
+    error_message = "Inspect and verify keep the ingest role."
+  }
+  assert {
+    condition     = contains(one([for s in data.aws_iam_policy_document.sfn.statement : s.resources if s.sid == "PassIngestRoles"]), aws_iam_role.remediation[0].arn)
+    error_message = "The state machine must be allowed to pass the remediation role to ECS."
+  }
+  assert {
+    condition     = output.remediation_role_arns["*"] == aws_iam_role.remediation[0].arn
+    error_message = "The role ARN customers trust must be an output."
+  }
+}
+
+run "managed_pooled_cell_has_a_remediation_role_per_tenant" {
+  command = apply
+
+  variables {
+    deployment_model = "pooled"
+    federation = {
+      enabled = true
+      issuer  = "https://issuer.example.com/111122223333"
+      tenants = ["acme", "globex"]
+    }
+    remediation = { mode = "managed", tenants = ["acme"] }
+  }
+
+  assert {
+    condition     = length(aws_iam_role.remediation) == 0 && keys(aws_iam_role.tenant_remediation) == ["acme"] && aws_iam_role.tenant_remediation["acme"].name == "ct-test-cell-dev-r-acme"
+    error_message = "Only tenants that opted in get a remediation role, named <cell>-r-<tenant>."
+  }
+  assert {
+    condition     = jsondecode(aws_sfn_state_machine.pipeline.definition).States.PlaybookExecute.Parameters.Overrides["TaskRoleArn.$"] == "States.Format('arn:aws:iam::111122223333:role/ct-test-cell-dev-r-{}', $.tenant_id)"
+    error_message = "The execute task of a tenant runs as that tenant's remediation role."
+  }
+  assert {
+    condition     = jsondecode(aws_sfn_state_machine.pipeline.definition).States.PlaybookRead.Parameters.Overrides["TaskRoleArn.$"] == "States.Format('arn:aws:iam::111122223333:role/ct-test-cell-dev-t-{}', $.tenant_id)"
+    error_message = "Inspect and verify run as the tenant's ingest role."
+  }
+  assert {
+    condition     = contains([for e in jsondecode(aws_ecs_task_definition.this["ingest"].container_definitions)[0].environment : "${e.name}=${e.value}"], "CT_FEDERATION_REMEDIATION_ROLE=ct-test-cell-dev-r-{tenant}")
+    error_message = "The federation guard must accept the tenant's remediation role."
+  }
+  assert {
+    condition     = contains([for s in data.aws_iam_policy_document.remediation[0].statement : s.sid], "SourceTokens") && length(aws_iam_role_policy.tenant_deny_trigger_roles) == 2
+    error_message = "The remediation role requests source tokens under the same limits, and every tenant ingest role is denied the trigger roles."
+  }
+}
+
+run "rejects_unknown_remediation_mode" {
+  command = plan
+
+  variables {
+    remediation = { mode = "auto" }
+  }
+
+  expect_failures = [var.remediation]
+}
+
+run "remediation_tenants_need_managed_mode" {
+  command = plan
+
+  variables {
+    remediation = { mode = "assisted", tenants = ["acme"] }
+  }
+
+  expect_failures = [var.remediation]
 }

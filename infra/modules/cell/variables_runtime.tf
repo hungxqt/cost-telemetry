@@ -377,3 +377,32 @@ variable "federation" {
     error_message = "With tenant_role isolation every scheduled tenant needs a tenant role: add it to federation.tenants."
   }
 }
+variable "remediation" {
+  description = <<-EOT
+    Optimization Playbooks (ADR-0017). off (default): the cell only reads customer accounts. assisted: the
+    ingest task also inspects resources for playbook plans and for verification; no role of the cell can start
+    anything in a customer account. managed: a separate remediation role may assume the customers' trigger
+    roles (ct-remediation-trigger*) to start automation that the customer owns; the change itself is made by
+    the customer's automation. A cell that is pooled or uses tenant roles has one remediation role per tenant:
+    list in tenants every tenant that opted in.
+  EOT
+  type = object({
+    mode    = optional(string, "off")
+    tenants = optional(list(string), [])
+  })
+  default = {}
+
+  validation {
+    condition     = contains(["off", "assisted", "managed"], var.remediation.mode)
+    error_message = "remediation.mode must be off, assisted or managed."
+  }
+  validation {
+    condition     = length(var.remediation.tenants) == 0 || var.remediation.mode == "managed"
+    error_message = "remediation.tenants only applies to managed mode."
+  }
+  validation {
+    condition = alltrue([for t in var.remediation.tenants : can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", t)) &&
+    length("${var.name_prefix}-${var.cell_id}-${var.environment}-r-${t}") <= 64])
+    error_message = "remediation.tenants must contain tenant IDs short enough for the role name <prefix>-<cell>-<env>-r-<tenant> (64 characters)."
+  }
+}

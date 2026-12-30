@@ -6,6 +6,8 @@
 # runs "ingest fail", which marks the run failed and releases the tenant lease.
 # EventBridge Scheduler starts a run per scheduled tenant. An execution with
 # mode = "check" only tests the connection of one source (ingest check-source).
+# An execution with mode = "playbook" runs one playbook operation
+# (remediation.tf).
 # With tenant_role isolation every task runs as the role of its tenant.
 
 locals {
@@ -52,12 +54,15 @@ locals {
   state_machine = {
     Comment = "Ingest pipeline of cell ${local.name}"
     StartAt = "Mode"
-    States = merge(local.step_states, {
+    States = merge(local.step_states, local.playbook_states, {
       Mode = {
         Type = "Choice"
         Choices = [{
           And  = [{ Variable = "$.mode", IsPresent = true }, { Variable = "$.mode", StringEquals = "check" }]
           Next = "CheckSource"
+          }, {
+          And  = [{ Variable = "$.mode", IsPresent = true }, { Variable = "$.mode", StringEquals = "playbook" }]
+          Next = local.playbook_entry
         }]
         Default = "Collect"
       }
@@ -141,9 +146,10 @@ data "aws_iam_policy_document" "sfn" {
     resources = ["arn:${local.partition}:ecs:${local.region}:${local.account_id}:task/${aws_ecs_cluster.this.name}/*"]
   }
   statement {
-    sid       = "PassIngestRoles"
-    actions   = ["iam:PassRole"]
-    resources = concat([aws_iam_role.execution.arn, aws_iam_role.task["ingest"].arn], [for r in aws_iam_role.tenant_ingest : r.arn])
+    sid     = "PassIngestRoles"
+    actions = ["iam:PassRole"]
+    resources = concat([aws_iam_role.execution.arn, aws_iam_role.task["ingest"].arn], [for r in aws_iam_role.tenant_ingest : r.arn],
+    aws_iam_role.remediation[*].arn, [for r in aws_iam_role.tenant_remediation : r.arn])
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"

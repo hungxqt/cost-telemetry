@@ -284,3 +284,16 @@ variable "notifications" {
     error_message = "notifications.email_transport must be none or smtp on GCP."
   }
 }
+
+# --- Optimization Playbooks
+
+variable "remediation_mode" {
+  description = "Optimization Playbooks (ADR-0017). off (default): the cell only reads. assisted: the ingest job also reads the state of resources for playbook plans and verification. A cell on Google Cloud has one ingest identity, so it never starts customer automation: managed needs a cell on AWS."
+  type        = string
+  default     = "off"
+
+  validation {
+    condition     = contains(["off", "assisted"], var.remediation_mode)
+    error_message = "remediation_mode must be off or assisted on Google Cloud; managed remediation needs a cell on AWS."
+  }
+}

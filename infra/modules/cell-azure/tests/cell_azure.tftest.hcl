@@ -251,3 +251,36 @@ run "destroy_only_in_dev" {
 
   expect_failures = [var.allow_destroy]
 }
+run "remediation_is_off_by_default" {
+  command = plan
+
+  assert {
+    condition = alltrue([for e in azurerm_container_app.this["api"].template[0].container[0].env : e.name != "CT_REMEDIATION_MODE"]) && alltrue([
+    for e in azurerm_container_app_job.this["ingest"].template[0].container[0].env : e.name != "CT_REMEDIATION_MODE"])
+    error_message = "Without a remediation mode the cell only reads."
+  }
+}
+
+run "assisted_remediation_reaches_every_app" {
+  command = plan
+
+  variables {
+    remediation_mode = "assisted"
+  }
+
+  assert {
+    condition = alltrue([for app in ["api", "worker"] : contains([for e in azurerm_container_app.this[app].template[0].container[0].env : "${e.name}=${e.value}"], "CT_REMEDIATION_MODE=assisted")]) && contains(
+    [for e in azurerm_container_app_job.this["ingest"].template[0].container[0].env : "${e.name}=${e.value}"], "CT_REMEDIATION_MODE=assisted")
+    error_message = "The API, the worker and the ingest job must agree on the mode."
+  }
+}
+
+run "managed_remediation_needs_a_cell_on_aws" {
+  command = plan
+
+  variables {
+    remediation_mode = "managed"
+  }
+
+  expect_failures = [var.remediation_mode]
+}

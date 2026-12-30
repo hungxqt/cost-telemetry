@@ -26,6 +26,9 @@ locals {
     reconciliation_out_of_tolerance = { threshold = 1, description = "Mart differs from Cost Explorer by more than 0.5%" }
     notification_failed             = { threshold = 1, description = "A notification could not be delivered after every retry" }
     breakglass_used                 = { threshold = 1, description = "Break-glass credentials were issued, used or revoked" }
+    remediation_unknown             = { threshold = 1, description = "A playbook execution ended with an unknown outcome; a person must check the resource and resolve it" }
+    remediation_failed              = { threshold = 1, description = "A playbook execution failed or timed out" }
+    remediation_kill_switch         = { threshold = 1, description = "The remediation kill switch of a tenant was turned on or off" }
   }
 }
 

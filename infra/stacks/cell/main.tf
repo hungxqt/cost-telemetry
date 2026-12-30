@@ -144,6 +144,15 @@ variable "federation" {
   default = {}
 }
 
+variable "remediation" {
+  description = "Optional Optimization Playbooks (ADR-0017): mode (off, assisted or managed) and, for a cell with per-tenant roles, the tenants that opted in to managed remediation. See docs/runbooks/optimization-playbooks.md."
+  type = object({
+    mode    = optional(string, "off")
+    tenants = optional(list(string), [])
+  })
+  default = {}
+}
+
 variable "tags" {
   description = "Extra tags, for example Owner and CostCenter."
   type        = map(string)
@@ -208,6 +217,7 @@ module "cell" {
   ai_price_output_per_mtok     = var.ai.price_output_per_mtok
 
   federation               = var.federation
+  remediation              = var.remediation
   ai_user_daily_questions  = var.ai.user_daily_questions
   ai_tenant_monthly_budget = var.ai.tenant_monthly_budget
 }
@@ -227,5 +237,6 @@ output "cell" {
     alb_dns_name               = module.cell.alb_dns_name
     pipeline_state_machine_arn = module.cell.pipeline_state_machine_arn
     ingest_task_role_arn       = module.cell.ingest_task_role_arn
+    remediation_role_arns      = module.cell.remediation_role_arns
   }
 }

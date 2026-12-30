@@ -22,15 +22,17 @@ locals {
   db_host = azurerm_postgresql_flexible_server.this.fqdn
   db_url  = { for k, v in local.db_logins : k => "postgres://${v}@${local.db_host}:5432/ct?sslmode=verify-full" }
 
+  # Set only when the mode is not off, so that an unset variable means off.
+  remediation_env = var.remediation_mode == "off" ? {} : { CT_REMEDIATION_MODE = var.remediation_mode }
   common_env = {
-    for k in local.roles : k => {
+    for k in local.roles : k => merge({
       CT_ENVIRONMENT     = var.environment
       CT_LOG_FORMAT      = "json"
       CT_CLOUD           = "azure"
       CT_CELL_DEDICATED  = "true"
       CT_AZURE_TENANT_ID = local.tenant_id
       CT_AZURE_CLIENT_ID = azurerm_user_assigned_identity.this[k].client_id
-    }
+    }, local.remediation_env)
   }
   app_db_env = {
     for k, url in local.db_url : k => { CT_DATABASE_URL = url, CT_DATABASE_AUTH = "entra" }

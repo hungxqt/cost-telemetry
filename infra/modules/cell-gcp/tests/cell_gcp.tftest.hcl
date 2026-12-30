@@ -493,3 +493,37 @@ run "server_ca_bundle_has_every_ca_of_the_instance" {
     error_message = "migrate trusts the same CA bundle."
   }
 }
+run "remediation_is_off_by_default" {
+  command = plan
+
+  assert {
+    condition = alltrue([for e in google_cloud_run_v2_service.api.template[0].containers[0].env : e.name != "CT_REMEDIATION_MODE"]) && alltrue([
+    for e in google_cloud_run_v2_job.this["ingest"].template[0].template[0].containers[0].env : e.name != "CT_REMEDIATION_MODE"])
+    error_message = "Without a remediation mode the cell only reads."
+  }
+}
+
+run "assisted_remediation_reaches_every_service" {
+  command = plan
+
+  variables {
+    remediation_mode = "assisted"
+  }
+
+  assert {
+    condition = anytrue([for e in google_cloud_run_v2_service.api.template[0].containers[0].env : e.name == "CT_REMEDIATION_MODE" && e.value == "assisted"]) && anytrue([
+      for e in google_cloud_run_v2_worker_pool.worker.template[0].containers[0].env : e.name == "CT_REMEDIATION_MODE" && e.value == "assisted"]) && anytrue([
+    for e in google_cloud_run_v2_job.this["ingest"].template[0].template[0].containers[0].env : e.name == "CT_REMEDIATION_MODE" && e.value == "assisted"])
+    error_message = "The API, the worker and the ingest job must agree on the mode."
+  }
+}
+
+run "managed_remediation_needs_a_cell_on_aws" {
+  command = plan
+
+  variables {
+    remediation_mode = "managed"
+  }
+
+  expect_failures = [var.remediation_mode]
+}

@@ -97,3 +97,10 @@ output "federation_subject_template" {
   description = "Token subject that customers trust, with {tenant}; empty when federation is off."
   value       = one([for e in local.federation_env : e.value if e.name == "CT_FEDERATION_SUBJECT"])
 }
+output "remediation_role_arns" {
+  description = "Remediation roles (managed Optimization Playbooks): the only principals a customer's trigger role trusts. Keyed by tenant, or \"*\" for the single role of a dedicated or customer-hosted cell. Empty unless remediation.mode is managed."
+  value = merge(
+    { for t, r in aws_iam_role.tenant_remediation : t => r.arn },
+    { for r in aws_iam_role.remediation : "*" => r.arn },
+  )
+}
