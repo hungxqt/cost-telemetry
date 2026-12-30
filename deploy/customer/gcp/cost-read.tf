@@ -93,6 +93,23 @@ variable "service_account_id" {
   default     = "ct-cost-read"
 }
 
+variable "remediation_subject" {
+  description = "Only for managed remediation (ADR-0017): the ARN of the cell's remediation role for your tenant. The pool provider then also accepts it, and it may read as this service account right before and after it starts your workflow. It gets no other access here; the trigger account is in remediation/gcp."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.remediation_subject == "" || can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_-]+$", var.remediation_subject))
+    error_message = "remediation_subject must be empty or an IAM role ARN without a path."
+  }
+}
+
+variable "inspection_projects" {
+  description = "Projects whose Compute Engine instances the cell may describe for Optimization Playbooks (roles/compute.viewer, read-only)."
+  type        = list(string)
+  default     = []
+}
+
 variable "recommender_projects" {
   description = "Projects whose Recommender cost recommendations and Cloud Monitoring CPU metrics the cell may read."
   type        = list(string)
@@ -101,6 +118,12 @@ variable "recommender_projects" {
 
 data "google_project" "pool" {
   project_id = var.pool_project_id
+}
+
+locals {
+  # Subjects the pool provider accepts: the role that reads and, with managed
+  # remediation, the remediation role.
+  subjects = compact([var.subject, var.remediation_subject])
 }
 
 resource "google_iam_workload_identity_pool" "this" {
@@ -121,7 +144,7 @@ resource "google_iam_workload_identity_pool_provider" "this" {
   attribute_mapping = {
     "google.subject" = "assertion.sub"
   }
-  attribute_condition = "assertion.sub == \"${var.subject}\""
+  attribute_condition = join(" || ", [for s in local.subjects : "assertion.sub == \"${s}\""])
 
   oidc {
     issuer_uri        = var.issuer
@@ -140,6 +163,22 @@ resource "google_service_account_iam_member" "federated" {
   service_account_id = google_service_account.read.name
   role               = "roles/iam.workloadIdentityUser"
   member             = "principal://iam.googleapis.com/projects/${data.google_project.pool.number}/locations/global/workloadIdentityPools/${google_iam_workload_identity_pool.this.workload_identity_pool_id}/subject/${var.subject}"
+}
+
+# Managed remediation: the remediation role reads the state of a resource
+# with the same read-only account.
+resource "google_service_account_iam_member" "remediation" {
+  count              = var.remediation_subject == "" ? 0 : 1
+  service_account_id = google_service_account.read.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principal://iam.googleapis.com/projects/${data.google_project.pool.number}/locations/global/workloadIdentityPools/${google_iam_workload_identity_pool.this.workload_identity_pool_id}/subject/${var.remediation_subject}"
+}
+
+resource "google_project_iam_member" "inspection" {
+  for_each = toset(var.inspection_projects)
+  project  = each.key
+  role     = "roles/compute.viewer"
+  member   = "serviceAccount:${google_service_account.read.email}"
 }
 
 resource "google_bigquery_dataset_iam_member" "focus" {

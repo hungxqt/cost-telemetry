@@ -49,6 +49,37 @@ run "trusts_only_the_source" {
   }
 }
 
+run "remediation_role_is_trusted_only_on_request" {
+  command = apply
+
+  variables {
+    remediation_subject = "arn:aws:iam::111122223333:role/ct-cell-prod-r-acme"
+    inspection_projects = ["dev-project"]
+  }
+
+  assert {
+    condition     = google_iam_workload_identity_pool_provider.this.attribute_condition == "assertion.sub == \"arn:aws:iam::111122223333:role/ct-cell-prod-t-acme\" || assertion.sub == \"arn:aws:iam::111122223333:role/ct-cell-prod-r-acme\""
+    error_message = "The provider accepts the reading role and the remediation role, nothing else."
+  }
+  assert {
+    condition     = google_service_account_iam_member.remediation[0].member == "principal://iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/cost-telemetry/subject/arn:aws:iam::111122223333:role/ct-cell-prod-r-acme"
+    error_message = "The remediation role reads with the read-only account."
+  }
+  assert {
+    condition     = google_project_iam_member.inspection["dev-project"].role == "roles/compute.viewer"
+    error_message = "Resource inspection is read-only."
+  }
+}
+
+run "no_remediation_trust_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(google_service_account_iam_member.remediation) == 0 && length(google_project_iam_member.inspection) == 0
+    error_message = "Without remediation_subject only the reading role is trusted."
+  }
+}
+
 run "rejects_a_bad_audience" {
   command = plan
 

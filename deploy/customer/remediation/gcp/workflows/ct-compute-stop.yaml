@@ -1,0 +1,61 @@
+# Stops one Compute Engine instance (Cost Telemetry playbook
+# gcp.compute.stop-idle-nonprod). You own this workflow; Cost Telemetry starts
+# it with the arguments project, zone, instance and execution_id and cannot
+# change it. It acts only on an instance labelled ct-remediation=allowed in a
+# project listed in CT_TARGET_PROJECTS, never on an instance that has the
+# label ct-protect, and stops when CT_AUTOMATION_STATE is not "allowed". The
+# instance is stopped, not deleted. Stopping a stopped instance does nothing,
+# so running the workflow twice is harmless.
+main:
+  params: [args]
+  steps:
+    - check_automation_state:
+        switch:
+          - condition: ${sys.get_env("CT_AUTOMATION_STATE") != "allowed"}
+            raise: "automation is blocked (CT_AUTOMATION_STATE)"
+    - check_arguments:
+        switch:
+          - condition: ${not("project" in args and "zone" in args and "instance" in args and "execution_id" in args)}
+            raise: "the arguments project, zone, instance and execution_id are required"
+          - condition: ${not(args.project in text.split(sys.get_env("CT_TARGET_PROJECTS"), ","))}
+            raise: "the project is not a target project of this workflow"
+    - read_instance:
+        call: googleapis.compute.v1.instances.get
+        args:
+          project: ${args.project}
+          zone: ${args.zone}
+          instance: ${args.instance}
+        result: instance
+    - check_labels:
+        switch:
+          - condition: ${not("labels" in instance)}
+            raise: "the instance is not labelled ct-remediation=allowed"
+          - condition: ${"ct-protect" in instance.labels}
+            raise: "the instance has the label ct-protect"
+          - condition: ${not("ct-remediation" in instance.labels)}
+            raise: "the instance is not labelled ct-remediation=allowed"
+          - condition: ${instance.labels["ct-remediation"] != "allowed"}
+            raise: "the instance is not labelled ct-remediation=allowed"
+    - stop_instance:
+        call: googleapis.compute.v1.instances.stop
+        args:
+          project: ${args.project}
+          zone: ${args.zone}
+          instance: ${args.instance}
+        result: operation
+    - read_result:
+        call: googleapis.compute.v1.instances.get
+        args:
+          project: ${args.project}
+          zone: ${args.zone}
+          instance: ${args.instance}
+        result: after
+    - check_result:
+        switch:
+          - condition: ${after.status != "TERMINATED"}
+            raise: '${"the instance is " + after.status + ", not TERMINATED"}'
+    - done:
+        return:
+          execution_id: ${args.execution_id}
+          instance: ${args.instance}
+          status: ${after.status}

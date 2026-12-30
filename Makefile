@@ -5,7 +5,7 @@ GO_CMDS      := api worker agent ingest migrate
 SQLC_IMAGE   := sqlc/sqlc:1.32.0
 GOLANGCI     ?= golangci-lint
 TERRAFORM    ?= terraform
-TF_MODULES   := infra/modules/cell infra/modules/cell-azure infra/modules/cell-gcp infra/modules/customer-read-role infra/modules/github-oidc infra/modules/state-backend deploy/customer/gcp
+TF_MODULES   := infra/modules/cell infra/modules/cell-azure infra/modules/cell-gcp infra/modules/customer-read-role infra/modules/github-oidc infra/modules/state-backend deploy/customer/gcp deploy/customer/remediation/gcp
 TF_STACKS    := infra/stacks/cell infra/stacks/cell-azure infra/stacks/cell-gcp infra/stacks/ci-access infra/stacks/state-backend
 
 .PHONY: all fmt fmt-check lint test test-integration build vuln sqlc sqlc-diff \
@@ -48,7 +48,7 @@ web-check:
 	cd web && npm run gen:api && npm run lint && npm run typecheck && npm test && npm run build
 
 tf-check:
-	$(TERRAFORM) fmt -check -recursive infra deploy/customer/gcp
+	$(TERRAFORM) fmt -check -recursive infra deploy/customer/gcp deploy/customer/remediation/gcp
 	@for d in $(TF_MODULES) $(TF_STACKS); do \
 	  (cd $$d && $(TERRAFORM) init -backend=false -input=false >/dev/null && $(TERRAFORM) validate) || exit 1; \
 	done

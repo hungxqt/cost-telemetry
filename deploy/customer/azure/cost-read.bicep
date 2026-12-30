@@ -35,6 +35,9 @@ param subject string = ''
 @maxLength(39)
 param audience string = ''
 
+@description('Only for managed remediation (ADR-0017): the ARN of the cell\'s remediation role for your tenant. It may then sign in as this read-only identity to read the state of a resource right before and after it starts your runbook. Empty otherwise.')
+param remediationSubject string = ''
+
 @description('Name of the user-assigned managed identity.')
 param identityName string = 'ct-cost-read'
 
@@ -56,6 +59,23 @@ resource credential 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedI
   properties: {
     issuer: issuer
     subject: subject
+    audiences: [
+      audience
+    ]
+  }
+}
+
+// Managed remediation: the remediation role reads with the same read-only
+// identity. The identity that starts runbooks is in remediation/azure.
+resource remediationCredential 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials@2023-01-31' = if (!empty(audience) && !empty(remediationSubject)) {
+  parent: identity
+  name: 'cost-telemetry-remediation-${uniqueString(audience)}'
+  dependsOn: [
+    credential
+  ]
+  properties: {
+    issuer: issuer
+    subject: remediationSubject
     audiences: [
       audience
     ]

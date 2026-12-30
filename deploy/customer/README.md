@@ -58,6 +58,8 @@ Người vận hành khai báo tên role cho nguồn:
 ingest source telemetry -tenant <tenant-id> -id <source-id> -role-name ct-cost-read-telemetry
 ```
 
+Với Optimization Playbooks (ADR-0017), đặt thêm `AllowResourceInspection=true`: role có thêm các quyền `Describe*` trên EBS, EC2, Auto Scaling, load balancer và RDS để dựng plan và xác minh thay đổi. Role vẫn chỉ đọc.
+
 Mỗi lượt pipeline đọc tối đa 200 tài nguyên có tiết kiệm lớn nhất, mỗi tài nguyên một lần mỗi ngày, 2 metric theo ngày trong 14 ngày (khoảng vài nghìn metric mỗi tháng; xem giá `GetMetricData`). Thiếu role ở một account thì các đề xuất của account đó ở trạng thái `unverified` và lượt chạy có cảnh báo.
 
 ## 6. Nguồn Azure và Google Cloud
@@ -66,3 +68,7 @@ Mỗi lượt pipeline đọc tối đa 200 tài nguyên có tiết kiệm lớn
 - Google Cloud: [gcp/README.md](gcp/README.md) (Terraform: workload identity pool, service account chỉ đọc, BigQuery Data Viewer và Job User).
 
 Trong cell có `federation.isolation = "tenant_role"`, task ingest của mỗi tenant chạy bằng role riêng (output `tenant_ingest_role_arns` của cell). Khi đó `CellIngestRoleArn` của role đọc AWS phải là role của tenant, không phải role ingest chung.
+
+## 7. Managed remediation (tuỳ chọn, opt-in)
+
+Mọi template ở các mục trên chỉ cấp quyền đọc. Thư mục [remediation/](remediation/README.md) là phần duy nhất cho phép cell kích hoạt thay đổi, và chỉ cần khi khách chọn chế độ Managed của Optimization Playbooks: trigger role, role thực thi, automation và kill switch đều do khách sở hữu trong account của mình. Đọc [remediation/README.md](remediation/README.md) và `docs/optimization-playbooks/operating-model.md` trước khi triển khai.

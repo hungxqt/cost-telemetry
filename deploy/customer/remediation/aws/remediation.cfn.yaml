@@ -1,0 +1,811 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Cost Telemetry managed remediation in one workload account (Optimization
+  Playbooks, ADR-0017). Opt-in. You own everything here: the Automation
+  documents that change resources, the execution role they run with, and the
+  trigger role through which the cell may start approved document versions.
+  The cell cannot change a resource itself, and no document deletes anything.
+  Deploy with DeployRoles=true in one Region, and with DeployRoles=false in
+  every other Region where the documents are needed.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: Trust }
+        Parameters: [CellRemediationRoleArn, ExternalId, TriggerRoleName, ExecutionRoleName, DeployRoles, Regions]
+      - Label: { default: Approved document versions (empty means the cell may not start the document) }
+        Parameters:
+          - VersionEbsGp2ToGp3
+          - VersionEbsGp3ToGp2
+          - VersionEc2StopInstance
+          - VersionEc2StartInstance
+          - VersionEbsCreateSnapshot
+      - Label: { default: Guardrails }
+        Parameters: [AutomationState, AutomationStateParameterName, ApproverArns, VolumeKmsKeyArns]
+
+Parameters:
+  CellRemediationRoleArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_-]+$"
+    Description: >-
+      The cell's remediation role for your tenant (Terraform output remediation_role_arns). Only this role can
+      assume the trigger role. It is not the role that reads cost data.
+  ExternalId:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+    MaxLength: 1224
+    AllowedPattern: "^[A-Za-z0-9+=,.@:/-]+$"
+    Description: The ExternalId of the remediation connection (shown when the connection is created). It differs from the data source's ExternalId.
+  TriggerRoleName:
+    Type: String
+    Default: ct-remediation-trigger
+    AllowedPattern: "^ct-remediation-trigger[A-Za-z0-9+=,.@_-]{0,40}$"
+    Description: Must start with ct-remediation-trigger; the cell can assume no other role name to start automation.
+  ExecutionRoleName:
+    Type: String
+    Default: ct-remediation-execution
+    AllowedPattern: "^[A-Za-z0-9+=,.@_-]{3,64}$"
+    Description: Role the Automation documents run with. It trusts only Systems Manager in this account.
+  DeployRoles:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Create the two IAM roles (true in exactly one Region per account; IAM is global).
+  Regions:
+    Type: CommaDelimitedList
+    Description: Regions where the cell may start the documents, for example ap-southeast-1,us-east-1. Deploy this template in each of them.
+  VersionEbsGp2ToGp3:
+    Type: String
+    Default: ""
+    AllowedPattern: "^([1-9][0-9]{0,5})?$"
+    Description: Version of CT-EbsGp2ToGp3 the cell may start (for example 1). Set the same number in the remediation connection.
+  VersionEbsGp3ToGp2:
+    Type: String
+    Default: ""
+    AllowedPattern: "^([1-9][0-9]{0,5})?$"
+    Description: Version of CT-EbsGp3ToGp2 (the rollback of CT-EbsGp2ToGp3) the cell may start.
+  VersionEc2StopInstance:
+    Type: String
+    Default: ""
+    AllowedPattern: "^([1-9][0-9]{0,5})?$"
+    Description: Version of CT-Ec2StopInstance the cell may start.
+  VersionEc2StartInstance:
+    Type: String
+    Default: ""
+    AllowedPattern: "^([1-9][0-9]{0,5})?$"
+    Description: Version of CT-Ec2StartInstance (the rollback of CT-Ec2StopInstance) the cell may start.
+  VersionEbsCreateSnapshot:
+    Type: String
+    Default: ""
+    AllowedPattern: "^([1-9][0-9]{0,5})?$"
+    Description: Version of CT-EbsCreateSnapshot the cell may start.
+  AutomationState:
+    Type: String
+    Default: allowed
+    AllowedValues: [allowed, blocked]
+    Description: Your kill switch in this Region. blocked makes every document stop at its first step. You can also change the parameter directly in Parameter Store.
+  AutomationStateParameterName:
+    Type: String
+    Default: /ct-remediation/automation
+    AllowedPattern: "^/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$"
+    Description: Name of the Parameter Store parameter that holds the kill switch.
+  ApproverArns:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: >-
+      Optional IAM user or role ARNs in this account. When set, the three documents that make a change wait for one
+      of them to approve in Systems Manager before changing anything. Rollback documents never wait.
+  VolumeKmsKeyArns:
+    Type: CommaDelimitedList
+    Default: ""
+    Description: >-
+      Optional customer managed KMS keys of encrypted EBS volumes. Starting an instance again (CT-Ec2StartInstance)
+      needs a grant on the key of its volumes.
+
+Conditions:
+  CreateRoles: !Equals [!Ref DeployRoles, "true"]
+  AllowEbsGp2ToGp3: !Not [!Equals [!Ref VersionEbsGp2ToGp3, ""]]
+  AllowEbsGp3ToGp2: !Not [!Equals [!Ref VersionEbsGp3ToGp2, ""]]
+  AllowEc2StopInstance: !Not [!Equals [!Ref VersionEc2StopInstance, ""]]
+  AllowEc2StartInstance: !Not [!Equals [!Ref VersionEc2StartInstance, ""]]
+  AllowEbsCreateSnapshot: !Not [!Equals [!Ref VersionEbsCreateSnapshot, ""]]
+  RequireApproval: !Not [!Equals [!Join ["", !Ref ApproverArns], ""]]
+  HasVolumeKeys: !Not [!Equals [!Join ["", !Ref VolumeKmsKeyArns], ""]]
+
+Resources:
+  TriggerRole:
+    Type: AWS::IAM::Role
+    Condition: CreateRoles
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: The only way into this account for the cell's remediation role. It starts, reads and stops approved Automation documents.
+        must:
+          - Never grant an action that changes a resource; changes belong to ExecutionRole.
+          - Keep the trust on CellRemediationRoleArn with the connection's ExternalId.
+          - Allow ssm:StartAutomationExecution only on pinned document versions.
+    Properties:
+      RoleName: !Ref TriggerRoleName
+      Description: Cost Telemetry starts approved Systems Manager Automation document versions through this role
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref CellRemediationRoleArn
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: start-approved-automation
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Finding an automation by its tag. DescribeAutomationExecutions
+              # has no resource-level permissions; it lists names and
+              # statuses, not parameters or outputs.
+              - Sid: FindAutomations
+                Effect: Allow
+                Action: ssm:DescribeAutomationExecutions
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref Regions
+              # Details and stopping: only automations this role started,
+              # which carry the tag.
+              - Sid: ReadAndStopOwnAutomations
+                Effect: Allow
+                Action:
+                  - ssm:GetAutomationExecution
+                  - ssm:StopAutomationExecution
+                Resource: !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:automation-execution/*"
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/ct-remediation: execution
+                    aws:RequestedRegion: !Ref Regions
+              # StartAutomationExecution with tags also needs AddTagsToResource.
+              # ForAllValues is true for an empty set, so the key must be present.
+              - Sid: TagOwnAutomations
+                Effect: Allow
+                Action: ssm:AddTagsToResource
+                Resource: !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:automation-execution/*"
+                Condition:
+                  ForAllValues:StringLike:
+                    aws:TagKeys: ["ct-execution-*", "ct-remediation"]
+                  "Null":
+                    aws:TagKeys: "false"
+              # Systems Manager checks that the caller may hand the document's
+              # role to it. Nothing else can receive the role.
+              - Sid: PassExecutionRoleToAutomation
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ExecutionRoleName}"
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: ssm.amazonaws.com
+              - !If
+                - AllowEbsGp2ToGp3
+                - Sid: StartEbsGp2ToGp3
+                  Effect: Allow
+                  Action: ssm:StartAutomationExecution
+                  Resource:
+                    - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:automation-definition/CT-EbsGp2ToGp3:${VersionEbsGp2ToGp3}"
+                    - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:document/CT-EbsGp2ToGp3"
+                    - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:automation-execution/*"
+                  Condition:
+                    StringEquals:
+                      ssm:DocumentVersion: !Ref VersionEbsGp2ToGp3
+                      aws:RequestedRegion: !Ref Regions
+                - !Ref AWS::NoValue
+              - !If
+                - AllowEbsGp3ToGp2
+                - Sid: StartEbsGp3ToGp2
+                  Effect: Allow
+                  Action: ssm:StartAutomationExecution
+                  Resource:
+                    - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:automation-definition/CT-EbsGp3ToGp2:${VersionEbsGp3ToGp2}"
+                    - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:document/CT-EbsGp3ToGp2"
+                    - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:automation-execution/*"
+                  Condition:
+                    StringEquals:
+                      ssm:DocumentVersion: !Ref VersionEbsGp3ToGp2
+                      aws:RequestedRegion: !Ref Regions
+                - !Ref AWS::NoValue
+              - !If
+                - AllowEc2StopInstance
+                - Sid: StartEc2StopInstance
+                  Effect: Allow
+                  Action: ssm:StartAutomationExecution
+                  Resource:
+                    - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:automation-definition/CT-Ec2StopInstance:${VersionEc2StopInstance}"
+                    - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:document/CT-Ec2StopInstance"
+                    - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:automation-execution/*"
+                  Condition:
+                    StringEquals:
+                      ssm:DocumentVersion: !Ref VersionEc2StopInstance
+                      aws:RequestedRegion: !Ref Regions
+                - !Ref AWS::NoValue
+              - !If
+                - AllowEc2StartInstance
+                - Sid: StartEc2StartInstance
+                  Effect: Allow
+                  Action: ssm:StartAutomationExecution
+                  Resource:
+                    - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:automation-definition/CT-Ec2StartInstance:${VersionEc2StartInstance}"
+                    - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:document/CT-Ec2StartInstance"
+                    - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:automation-execution/*"
+                  Condition:
+                    StringEquals:
+                      ssm:DocumentVersion: !Ref VersionEc2StartInstance
+                      aws:RequestedRegion: !Ref Regions
+                - !Ref AWS::NoValue
+              - !If
+                - AllowEbsCreateSnapshot
+                - Sid: StartEbsCreateSnapshot
+                  Effect: Allow
+                  Action: ssm:StartAutomationExecution
+                  Resource:
+                    - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:automation-definition/CT-EbsCreateSnapshot:${VersionEbsCreateSnapshot}"
+                    - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:document/CT-EbsCreateSnapshot"
+                    - !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:automation-execution/*"
+                  Condition:
+                    StringEquals:
+                      ssm:DocumentVersion: !Ref VersionEbsCreateSnapshot
+                      aws:RequestedRegion: !Ref Regions
+                - !Ref AWS::NoValue
+
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Condition: CreateRoles
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: The role the documents change resources with. Only Systems Manager Automation in this account can assume it.
+        must:
+          - Never add a principal other than ssm.amazonaws.com to the trust policy.
+          - Never add an action that deletes or terminates a resource, or that buys a commitment.
+          - Keep every change limited to resources tagged ct:remediation=allowed and denied on ct:protect.
+    Properties:
+      RoleName: !Ref ExecutionRoleName
+      Description: Systems Manager Automation changes tagged resources with this role (Cost Telemetry playbooks)
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ssm.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:automation-execution/*"
+      Policies:
+        - PolicyName: change-allowed-resources
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Describe calls do not support resource-level permissions.
+              - Sid: ReadState
+                Effect: Allow
+                Action:
+                  - ec2:DescribeInstances
+                  - ec2:DescribeInstanceStatus
+                  - ec2:DescribeSnapshots
+                  - ec2:DescribeVolumes
+                  - ec2:DescribeVolumesModifications
+                Resource: "*"
+              - Sid: ReadKillSwitch
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub "arn:${AWS::Partition}:ssm:*:${AWS::AccountId}:parameter${AutomationStateParameterName}"
+              - Sid: ModifyAllowedVolumes
+                Effect: Allow
+                Action: ec2:ModifyVolume
+                Resource: !Sub "arn:${AWS::Partition}:ec2:*:${AWS::AccountId}:volume/*"
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/ct:remediation: allowed
+                    aws:RequestedRegion: !Ref Regions
+              - Sid: StopAndStartAllowedInstances
+                Effect: Allow
+                Action:
+                  - ec2:StartInstances
+                  - ec2:StopInstances
+                Resource: !Sub "arn:${AWS::Partition}:ec2:*:${AWS::AccountId}:instance/*"
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/ct:remediation: allowed
+                    aws:RequestedRegion: !Ref Regions
+              - Sid: SnapshotAllowedVolumes
+                Effect: Allow
+                Action: ec2:CreateSnapshot
+                Resource: !Sub "arn:${AWS::Partition}:ec2:*:${AWS::AccountId}:volume/*"
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/ct:remediation: allowed
+                    aws:RequestedRegion: !Ref Regions
+              - Sid: CreateMarkedSnapshots
+                Effect: Allow
+                Action: ec2:CreateSnapshot
+                Resource: !Sub "arn:${AWS::Partition}:ec2:*::snapshot/*"
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/ct:created-by: cost-telemetry
+                    aws:RequestedRegion: !Ref Regions
+              - Sid: TagSnapshotsAtCreation
+                Effect: Allow
+                Action: ec2:CreateTags
+                Resource: !Sub "arn:${AWS::Partition}:ec2:*::snapshot/*"
+                Condition:
+                  StringEquals:
+                    ec2:CreateAction: CreateSnapshot
+              - !If
+                - HasVolumeKeys
+                - Sid: GrantVolumeKeysToEc2
+                  Effect: Allow
+                  Action: kms:CreateGrant
+                  Resource: !Ref VolumeKmsKeyArns
+                  Condition:
+                    Bool:
+                      kms:GrantIsForAWSResource: "true"
+                    StringLike:
+                      kms:ViaService: "ec2.*.amazonaws.com"
+                - !Ref AWS::NoValue
+              # A resource with the tag key ct:protect, whatever its value, is
+              # never changed. An explicit deny wins over every allow.
+              - Sid: NeverChangeProtectedResources
+                Effect: Deny
+                Action:
+                  - ec2:CreateSnapshot
+                  - ec2:ModifyVolume
+                  - ec2:StartInstances
+                  - ec2:StopInstances
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ec2:*:${AWS::AccountId}:instance/*"
+                  - !Sub "arn:${AWS::Partition}:ec2:*:${AWS::AccountId}:volume/*"
+                Condition:
+                  "Null":
+                    aws:ResourceTag/ct:protect: "false"
+
+  AutomationStateParameter:
+    Type: AWS::SSM::Parameter
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: The customer's own kill switch. Every document reads it first and stops unless the value is allowed.
+        must:
+          - Keep the name equal to the one the documents and ExecutionRole use.
+    Properties:
+      Name: !Ref AutomationStateParameterName
+      Type: String
+      AllowedPattern: "^(allowed|blocked)$"
+      Value: !Ref AutomationState
+      Description: Cost Telemetry managed remediation in this Region (allowed or blocked)
+
+  EbsGp2ToGp3:
+    Type: AWS::SSM::Document
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Changes one tagged gp2 volume to gp3 in place (playbook aws.ebs.gp2-to-gp3).
+        must:
+          - Keep the name and the parameter names; the cell sends exactly VolumeId, TargetIops, TargetThroughput and ExecutionId.
+          - Keep assumeRole fixed in the document; the caller must not choose the role.
+          - A changed document gets a new version; approve it in the Version parameter and in the connection.
+    Properties:
+      Name: CT-EbsGp2ToGp3
+      DocumentType: Automation
+      DocumentFormat: YAML
+      UpdateMethod: NewVersion
+      TargetType: /AWS::EC2::Volume
+      Content:
+        schemaVersion: "0.3"
+        description: Change one gp2 EBS volume that is tagged ct:remediation=allowed to gp3, with the IOPS and throughput given. The volume stays attached. EBS cannot cancel a modification, and the next one is possible only after this one is completed.
+        assumeRole: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ExecutionRoleName}"
+        parameters:
+          VolumeId:
+            type: String
+            allowedPattern: "^vol-[0-9a-f]{8,17}$"
+          TargetIops:
+            type: Integer
+            description: gp3 IOPS, 3000 to 80000.
+          TargetThroughput:
+            type: Integer
+            description: gp3 throughput in MiB/s, 125 to 2000.
+          ExecutionId:
+            type: String
+            allowedPattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            description: The Cost Telemetry execution that started this automation.
+        mainSteps:
+          - name: AssertAutomationAllowed
+            action: aws:assertAwsResourceProperty
+            onFailure: Abort
+            inputs:
+              Service: ssm
+              Api: GetParameter
+              Name: !Ref AutomationStateParameterName
+              PropertySelector: "$.Parameter.Value"
+              DesiredValues: ["allowed"]
+          - !If
+            - RequireApproval
+            - name: WaitForApproval
+              action: aws:approve
+              onFailure: Abort
+              inputs:
+                Approvers: !Ref ApproverArns
+                MinRequiredApprovals: 1
+                Message: "Cost Telemetry execution {{ ExecutionId }}: change volume {{ VolumeId }} from gp2 to gp3."
+            - !Ref AWS::NoValue
+          - name: AssertVolumeIsAllowedGp2
+            action: aws:assertAwsResourceProperty
+            onFailure: Abort
+            inputs:
+              Service: ec2
+              Api: DescribeVolumes
+              Filters:
+                - Name: volume-id
+                  Values: ["{{ VolumeId }}"]
+                - Name: "tag:ct:remediation"
+                  Values: ["allowed"]
+              PropertySelector: "$.Volumes[0].VolumeType"
+              DesiredValues: ["gp2"]
+          - name: ModifyVolume
+            action: aws:executeAwsApi
+            onFailure: Abort
+            inputs:
+              Service: ec2
+              Api: ModifyVolume
+              VolumeId: "{{ VolumeId }}"
+              VolumeType: gp3
+              Iops: "{{ TargetIops }}"
+              Throughput: "{{ TargetThroughput }}"
+          - name: WaitForModification
+            action: aws:waitForAwsResourceProperty
+            timeoutSeconds: 900
+            onFailure: Abort
+            inputs:
+              Service: ec2
+              Api: DescribeVolumesModifications
+              VolumeIds: ["{{ VolumeId }}"]
+              PropertySelector: "$.VolumesModifications[0].ModificationState"
+              DesiredValues: ["optimizing", "completed"]
+          - name: AssertVolumeIsGp3
+            action: aws:assertAwsResourceProperty
+            isEnd: true
+            inputs:
+              Service: ec2
+              Api: DescribeVolumes
+              VolumeIds: ["{{ VolumeId }}"]
+              PropertySelector: "$.Volumes[0].VolumeType"
+              DesiredValues: ["gp3"]
+      Tags:
+        - Key: ct:purpose
+          Value: remediation
+
+  EbsGp3ToGp2:
+    Type: AWS::SSM::Document
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: The rollback of CT-EbsGp2ToGp3. It changes one tagged gp3 volume back to gp2.
+        must:
+          - Keep the name and the parameter names; the cell sends exactly VolumeId and ExecutionId.
+          - Never add an approval step; a rollback must not wait.
+    Properties:
+      Name: CT-EbsGp3ToGp2
+      DocumentType: Automation
+      DocumentFormat: YAML
+      UpdateMethod: NewVersion
+      TargetType: /AWS::EC2::Volume
+      Content:
+        schemaVersion: "0.3"
+        description: Change one gp3 EBS volume that is tagged ct:remediation=allowed back to gp2. EBS refuses it while an earlier modification is not completed, and after four modifications in 24 hours.
+        assumeRole: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ExecutionRoleName}"
+        parameters:
+          VolumeId:
+            type: String
+            allowedPattern: "^vol-[0-9a-f]{8,17}$"
+          ExecutionId:
+            type: String
+            allowedPattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            description: The Cost Telemetry execution that started this automation.
+        mainSteps:
+          - name: AssertAutomationAllowed
+            action: aws:assertAwsResourceProperty
+            onFailure: Abort
+            inputs:
+              Service: ssm
+              Api: GetParameter
+              Name: !Ref AutomationStateParameterName
+              PropertySelector: "$.Parameter.Value"
+              DesiredValues: ["allowed"]
+          - name: AssertVolumeIsAllowedGp3
+            action: aws:assertAwsResourceProperty
+            onFailure: Abort
+            inputs:
+              Service: ec2
+              Api: DescribeVolumes
+              Filters:
+                - Name: volume-id
+                  Values: ["{{ VolumeId }}"]
+                - Name: "tag:ct:remediation"
+                  Values: ["allowed"]
+              PropertySelector: "$.Volumes[0].VolumeType"
+              DesiredValues: ["gp3"]
+          - name: ModifyVolume
+            action: aws:executeAwsApi
+            onFailure: Abort
+            inputs:
+              Service: ec2
+              Api: ModifyVolume
+              VolumeId: "{{ VolumeId }}"
+              VolumeType: gp2
+          - name: WaitForModification
+            action: aws:waitForAwsResourceProperty
+            timeoutSeconds: 900
+            onFailure: Abort
+            inputs:
+              Service: ec2
+              Api: DescribeVolumesModifications
+              VolumeIds: ["{{ VolumeId }}"]
+              PropertySelector: "$.VolumesModifications[0].ModificationState"
+              DesiredValues: ["optimizing", "completed"]
+          - name: AssertVolumeIsGp2
+            action: aws:assertAwsResourceProperty
+            isEnd: true
+            inputs:
+              Service: ec2
+              Api: DescribeVolumes
+              VolumeIds: ["{{ VolumeId }}"]
+              PropertySelector: "$.Volumes[0].VolumeType"
+              DesiredValues: ["gp2"]
+      Tags:
+        - Key: ct:purpose
+          Value: remediation
+
+  Ec2StopInstance:
+    Type: AWS::SSM::Document
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Stops one tagged EC2 instance (playbook aws.ec2.stop-idle-nonprod). It never terminates.
+        must:
+          - Keep the name and the parameter names; the cell sends exactly InstanceId and ExecutionId.
+          - Never use Force and never set DesiredState to terminated.
+    Properties:
+      Name: CT-Ec2StopInstance
+      DocumentType: Automation
+      DocumentFormat: YAML
+      UpdateMethod: NewVersion
+      TargetType: /AWS::EC2::Instance
+      Content:
+        schemaVersion: "0.3"
+        description: Stop one EC2 instance that is tagged ct:remediation=allowed. The instance is not terminated. Instance store data is lost on stop and an automatic public IPv4 address changes on the next start.
+        assumeRole: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ExecutionRoleName}"
+        parameters:
+          InstanceId:
+            type: String
+            allowedPattern: "^i-[0-9a-f]{8,17}$"
+          ExecutionId:
+            type: String
+            allowedPattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            description: The Cost Telemetry execution that started this automation.
+        mainSteps:
+          - name: AssertAutomationAllowed
+            action: aws:assertAwsResourceProperty
+            onFailure: Abort
+            inputs:
+              Service: ssm
+              Api: GetParameter
+              Name: !Ref AutomationStateParameterName
+              PropertySelector: "$.Parameter.Value"
+              DesiredValues: ["allowed"]
+          - !If
+            - RequireApproval
+            - name: WaitForApproval
+              action: aws:approve
+              onFailure: Abort
+              inputs:
+                Approvers: !Ref ApproverArns
+                MinRequiredApprovals: 1
+                Message: "Cost Telemetry execution {{ ExecutionId }}: stop instance {{ InstanceId }}."
+            - !Ref AWS::NoValue
+          - name: AssertInstanceIsAllowed
+            action: aws:assertAwsResourceProperty
+            onFailure: Abort
+            inputs:
+              Service: ec2
+              Api: DescribeInstances
+              Filters:
+                - Name: instance-id
+                  Values: ["{{ InstanceId }}"]
+                - Name: "tag:ct:remediation"
+                  Values: ["allowed"]
+              PropertySelector: "$.Reservations[0].Instances[0].State.Name"
+              DesiredValues: ["running", "stopping", "stopped"]
+          - name: StopInstance
+            action: aws:changeInstanceState
+            timeoutSeconds: 900
+            isEnd: true
+            inputs:
+              InstanceIds: ["{{ InstanceId }}"]
+              DesiredState: stopped
+      Tags:
+        - Key: ct:purpose
+          Value: remediation
+
+  Ec2StartInstance:
+    Type: AWS::SSM::Document
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: The rollback of CT-Ec2StopInstance. It starts one tagged EC2 instance again.
+        must:
+          - Keep the name and the parameter names; the cell sends exactly InstanceId and ExecutionId.
+          - Never add an approval step; a rollback must not wait.
+    Properties:
+      Name: CT-Ec2StartInstance
+      DocumentType: Automation
+      DocumentFormat: YAML
+      UpdateMethod: NewVersion
+      TargetType: /AWS::EC2::Instance
+      Content:
+        schemaVersion: "0.3"
+        description: Start one EC2 instance that is tagged ct:remediation=allowed. Volumes encrypted with a customer managed key need the key in VolumeKmsKeyArns.
+        assumeRole: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ExecutionRoleName}"
+        parameters:
+          InstanceId:
+            type: String
+            allowedPattern: "^i-[0-9a-f]{8,17}$"
+          ExecutionId:
+            type: String
+            allowedPattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            description: The Cost Telemetry execution that started this automation.
+        mainSteps:
+          - name: AssertAutomationAllowed
+            action: aws:assertAwsResourceProperty
+            onFailure: Abort
+            inputs:
+              Service: ssm
+              Api: GetParameter
+              Name: !Ref AutomationStateParameterName
+              PropertySelector: "$.Parameter.Value"
+              DesiredValues: ["allowed"]
+          - name: AssertInstanceIsAllowed
+            action: aws:assertAwsResourceProperty
+            onFailure: Abort
+            inputs:
+              Service: ec2
+              Api: DescribeInstances
+              Filters:
+                - Name: instance-id
+                  Values: ["{{ InstanceId }}"]
+                - Name: "tag:ct:remediation"
+                  Values: ["allowed"]
+              PropertySelector: "$.Reservations[0].Instances[0].State.Name"
+              DesiredValues: ["stopped", "pending", "running"]
+          - name: StartInstance
+            action: aws:changeInstanceState
+            timeoutSeconds: 900
+            isEnd: true
+            inputs:
+              InstanceIds: ["{{ InstanceId }}"]
+              DesiredState: running
+      Tags:
+        - Key: ct:purpose
+          Value: remediation
+
+  EbsCreateSnapshot:
+    Type: AWS::SSM::Document
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Creates one snapshot of a tagged EBS volume (playbook aws.ebs.snapshot-volume). It never deletes a volume or a snapshot.
+        must:
+          - Keep the name and the parameter names; the cell sends exactly VolumeId, Purpose, RetentionNote and ExecutionId.
+          - Keep the ct:created-by tag; ExecutionRole may create a snapshot only with it.
+    Properties:
+      Name: CT-EbsCreateSnapshot
+      DocumentType: Automation
+      DocumentFormat: YAML
+      UpdateMethod: NewVersion
+      TargetType: /AWS::EC2::Volume
+      Content:
+        schemaVersion: "0.3"
+        description: Create one snapshot of an EBS volume that is tagged ct:remediation=allowed. The automation ends when the snapshot exists; it can still be pending. Wait until it is completed before you delete the volume. Snapshot storage is billed until you delete the snapshot.
+        assumeRole: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ExecutionRoleName}"
+        parameters:
+          VolumeId:
+            type: String
+            allowedPattern: "^vol-[0-9a-f]{8,17}$"
+          Purpose:
+            type: String
+            allowedPattern: "^[A-Za-z0-9 _.,:/()#-]{10,200}$"
+            description: Why the snapshot is taken; it becomes the snapshot's description.
+          RetentionNote:
+            type: String
+            allowedPattern: "^[A-Za-z0-9 _.,:/()#-]{1,200}$"
+            description: How long the snapshot is meant to be kept; it becomes a tag.
+          ExecutionId:
+            type: String
+            allowedPattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            description: The Cost Telemetry execution that started this automation.
+        outputs:
+          - CreateSnapshot.SnapshotId
+        mainSteps:
+          - name: AssertAutomationAllowed
+            action: aws:assertAwsResourceProperty
+            onFailure: Abort
+            inputs:
+              Service: ssm
+              Api: GetParameter
+              Name: !Ref AutomationStateParameterName
+              PropertySelector: "$.Parameter.Value"
+              DesiredValues: ["allowed"]
+          - !If
+            - RequireApproval
+            - name: WaitForApproval
+              action: aws:approve
+              onFailure: Abort
+              inputs:
+                Approvers: !Ref ApproverArns
+                MinRequiredApprovals: 1
+                Message: "Cost Telemetry execution {{ ExecutionId }}: create a snapshot of volume {{ VolumeId }}."
+            - !Ref AWS::NoValue
+          - name: AssertVolumeIsAllowed
+            action: aws:assertAwsResourceProperty
+            onFailure: Abort
+            inputs:
+              Service: ec2
+              Api: DescribeVolumes
+              Filters:
+                - Name: volume-id
+                  Values: ["{{ VolumeId }}"]
+                - Name: "tag:ct:remediation"
+                  Values: ["allowed"]
+              PropertySelector: "$.Volumes[0].State"
+              DesiredValues: ["available", "in-use"]
+          - name: CreateSnapshot
+            action: aws:executeAwsApi
+            onFailure: Abort
+            inputs:
+              Service: ec2
+              Api: CreateSnapshot
+              VolumeId: "{{ VolumeId }}"
+              Description: "{{ Purpose }}"
+              TagSpecifications:
+                - ResourceType: snapshot
+                  Tags:
+                    - Key: ct:created-by
+                      Value: cost-telemetry
+                    - Key: ct:execution-id
+                      Value: "{{ ExecutionId }}"
+                    - Key: ct:retention-note
+                      Value: "{{ RetentionNote }}"
+            outputs:
+              - Name: SnapshotId
+                Selector: "$.SnapshotId"
+                Type: String
+          - name: AssertSnapshotExists
+            action: aws:waitForAwsResourceProperty
+            timeoutSeconds: 300
+            isEnd: true
+            inputs:
+              Service: ec2
+              Api: DescribeSnapshots
+              SnapshotIds: ["{{ CreateSnapshot.SnapshotId }}"]
+              PropertySelector: "$.Snapshots[0].State"
+              DesiredValues: ["pending", "completed"]
+      Tags:
+        - Key: ct:purpose
+          Value: remediation
+
+Outputs:
+  TriggerRoleName:
+    Description: Role name to set in the remediation connection (trigger_role_name).
+    Value: !Ref TriggerRoleName
+  ExecutionRoleArn:
+    Description: Role the documents run with.
+    Value: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ExecutionRoleName}"
+  AutomationStateParameter:
+    Description: Set this parameter to blocked to stop every document in this Region.
+    Value: !Ref AutomationStateParameter

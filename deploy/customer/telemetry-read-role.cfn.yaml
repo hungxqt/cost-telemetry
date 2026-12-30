@@ -1,9 +1,15 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  Cost Telemetry read-only CloudWatch access in one workload account. Deploy it
-  to every workload account with a service-managed StackSet. The cell reads a
-  few utilization metrics of the resources that have optimization
-  recommendations, as evidence; it never changes anything.
+  Cost Telemetry read-only access in one workload account. Deploy it to every
+  workload account with a service-managed StackSet. The cell reads a few
+  utilization metrics of the resources that have optimization recommendations,
+  as evidence. With AllowResourceInspection it also reads the state of those
+  resources (Describe calls only) for Optimization Playbooks. This role never
+  changes anything.
+
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
 
 Parameters:
   RoleName:
@@ -22,20 +28,48 @@ Parameters:
     AllowedPattern: "^[A-Za-z0-9+=,.@:/-]+$"
     NoEcho: true
     Description: The ExternalId of the data source (shown by "ingest source add").
+  AllowResourceInspection:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: >-
+      Let the cell read the state of EBS volumes, EC2 instances, load balancer targets and RDS instances (Describe
+      calls only). Optimization Playbooks need it to build a plan and to verify a change (ADR-0017).
+  CellRemediationRoleArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^(arn:aws[a-z-]*:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_-]+)?$"
+    Description: >-
+      Only for managed remediation: the cell's remediation role for your tenant (Terraform output
+      remediation_role_arns). It reads the state of a resource right before and after it starts your automation.
+      Leave empty otherwise.
+
+Conditions:
+  InspectResources: !Equals [!Ref AllowResourceInspection, "true"]
+  TrustRemediationRole: !Not [!Equals [!Ref CellRemediationRoleArn, ""]]
 
 Resources:
   TelemetryReadRole:
     Type: AWS::IAM::Role
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Read-only evidence for recommendations and playbook plans in a workload account.
+        must:
+          - Only read actions; a change to a resource is never made through this role.
+          - Trust only the cell's ingest role and, for managed remediation, its remediation role, with the data source's ExternalId.
     Properties:
       RoleName: !Ref RoleName
-      Description: Cost Telemetry read-only CloudWatch metrics for optimization evidence
+      Description: Cost Telemetry read-only metrics and resource state for optimization evidence
       MaxSessionDuration: 3600
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
           - Effect: Allow
             Principal:
-              AWS: !Ref CellIngestRoleArn
+              AWS: !If
+                - TrustRemediationRole
+                - [!Ref CellIngestRoleArn, !Ref CellRemediationRoleArn]
+                - !Ref CellIngestRoleArn
             Action: sts:AssumeRole
             Condition:
               StringEquals:
@@ -50,6 +84,29 @@ Resources:
                 Effect: Allow
                 Action: cloudwatch:GetMetricData
                 Resource: "*"
+        - !If
+          - InspectResources
+          - PolicyName: inspect-resource-state
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                # Describe calls do not support resource-level permissions.
+                - Sid: DescribeResources
+                  Effect: Allow
+                  Action:
+                    - autoscaling:DescribeAutoScalingInstances
+                    - ec2:DescribeInstanceAttribute
+                    - ec2:DescribeInstanceTypes
+                    - ec2:DescribeInstances
+                    - ec2:DescribeSnapshots
+                    - ec2:DescribeVolumes
+                    - ec2:DescribeVolumesModifications
+                    - elasticloadbalancing:DescribeLoadBalancers
+                    - elasticloadbalancing:DescribeTargetGroups
+                    - elasticloadbalancing:DescribeTargetHealth
+                    - rds:DescribeDBInstances
+                  Resource: "*"
+          - !Ref AWS::NoValue
 
 Outputs:
   RoleArn:
