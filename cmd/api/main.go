@@ -20,6 +20,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/cost"
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/fx"
+	"github.com/hungxqt/cost-telemetry/internal/gcpid"
 	"github.com/hungxqt/cost-telemetry/internal/governance"
 	"github.com/hungxqt/cost-telemetry/internal/httpapi"
 	"github.com/hungxqt/cost-telemetry/internal/identity"
@@ -121,7 +122,10 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 			flow.Secrets = secretsmanager.NewFromConfig(awsCfg)
 		}
 		if rt.Identity != nil {
-			flow.KeyVault = &secretref.Resolver{Lookup: lookup, KeyVault: rt.Identity.Bearer(azureid.ResourceKeyVault)}
+			flow.CloudSecrets = &secretref.Resolver{Lookup: lookup, KeyVault: rt.Identity.Bearer(azureid.ResourceKeyVault)}
+		}
+		if rt.Google != nil {
+			flow.CloudSecrets = &secretref.Resolver{Lookup: lookup, SecretManager: rt.Google.Bearer(gcpid.ScopeCloudPlatform)}
 		}
 		login.Flow = flow
 		auth = httpapi.SessionAuthenticator{Sessions: ids}

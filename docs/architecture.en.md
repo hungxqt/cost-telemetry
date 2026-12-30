@@ -169,7 +169,7 @@ Details are in [ADR-0008](adr/0008-security-baseline.md) and [SECURITY.md](../SE
 
 ## 11. Multi-cloud data providers
 
-Cells run on AWS; a dedicated cell can also run on Azure ([ADR-0015](adr/0015-cloud-neutral-hosting-azure-cell.md)). Azure and Google Cloud are **data providers**: the cell reads their cost data. The deployment model (dedicated, pooled, customer-hosted) is independent of both. The decision is [ADR-0014](adr/0014-multi-cloud-data-providers.md); the details are in [multicloud.md](multicloud.md) (Vietnamese).
+Cells run on AWS; a dedicated cell can also run on Azure ([ADR-0015](adr/0015-cloud-neutral-hosting-azure-cell.md)) or Google Cloud ([ADR-0016](adr/0016-gcp-cell.md)). Azure and Google Cloud are **data providers**: the cell reads their cost data. The deployment model (dedicated, pooled, customer-hosted) is independent of both. The decision is [ADR-0014](adr/0014-multi-cloud-data-providers.md); the details are in [multicloud.md](multicloud.md) (Vietnamese).
 
 | | AWS | Azure | Google Cloud |
 |---|---|---|---|

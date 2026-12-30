@@ -1,0 +1,29 @@
+# Copy to dev.tfvars and replace the placeholders.
+project_id    = "<project-id>"
+region        = "asia-southeast1"
+cell_id       = "<cell-id>"
+environment   = "dev"
+allow_destroy = true
+
+# Short retention in dev so that the archive can be removed with the cell.
+audit_retention_days = 1
+
+domain_name    = "<cell-host-name>"
+default_tenant = "<tenant-id>"
+alarm_emails   = ["<on-call-address>"]
+# Images pinned by digest, copied into an Artifact Registry repository of the
+# project (docs/runbooks/gcp-cell.md).
+backend_image = "asia-southeast1-docker.pkg.dev/<project-id>/<repository>/backend@sha256:<digest>"
+ingest_image  = "asia-southeast1-docker.pkg.dev/<project-id>/<repository>/ingest@sha256:<digest>"
+
+runtime = {
+  allowed_ingress_cidrs = ["<client-cidr>"]
+  db_tier               = "db-custom-1-3840"
+  db_disk_gib           = 20
+  api_min_instances     = 0
+  scheduled_tenants     = ["<tenant-id>"]
+}
+
+labels = {
+  owner = "<team-or-owner>"
+}

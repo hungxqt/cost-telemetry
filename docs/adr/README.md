@@ -27,3 +27,4 @@ Dòng trạng thái của từng ADR ghi các quyết định D1–D12 liên qua
 | [0013](0013-reports-chargeback-tickets.md) | Báo cáo, khoá kỳ chargeback và ticket | **Chấp nhận** (D12) |
 | [0014](0014-multi-cloud-data-providers.md) | Dữ liệu chi phí AWS, Azure, Google Cloud qua export FOCUS; hosting vẫn trên AWS; danh tính không khoá; chính sách dữ liệu theo tenant | Đề xuất |
 | [0015](0015-cloud-neutral-hosting-azure-cell.md) | Hosting là thuộc tính của cell (`CT_CLOUD`); cell dedicated trên Azure bằng Container Apps, PostgreSQL Flexible Server với Entra, Blob và Key Vault; không thêm Azure SDK | Đề xuất |
+| [0016](0016-gcp-cell.md) | Cell dedicated trên Google Cloud: Cloud Run service, worker pool và job, Cloud SQL đăng nhập bằng IAM, Cloud Storage, Secret Manager, HTTPS load balancer với Cloud Armor; không thêm Google Cloud SDK | Đề xuất |

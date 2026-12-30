@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/hungxqt/cost-telemetry/internal/azureid"
+	"github.com/hungxqt/cost-telemetry/internal/gcpid"
 	"github.com/hungxqt/cost-telemetry/internal/platform/buildinfo"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 	"github.com/hungxqt/cost-telemetry/internal/platform/logging"
@@ -23,10 +24,12 @@ import (
 type Runtime struct {
 	Service string
 	Base    config.Base
-	// Hosting is the hosting cloud; on Azure, Identity is the process's
-	// user-assigned managed identity (ADR-0015), nil otherwise.
+	// Hosting is the hosting cloud. On Azure, Identity is the process's
+	// user-assigned managed identity (ADR-0015); on GCP, Google is the
+	// runtime's service account (ADR-0016). Both are nil elsewhere.
 	Hosting  config.Hosting
 	Identity *azureid.Source
+	Google   *gcpid.Source
 	Build    buildinfo.Info
 	Logger   *slog.Logger
 
@@ -54,6 +57,10 @@ func Start(ctx context.Context, service string, lookup config.LookupFunc, logOut
 	if hosting.Cloud == config.CloudAzure {
 		identity = &azureid.Source{ClientID: hosting.AzureClientID, Lookup: lookup}
 	}
+	var google *gcpid.Source
+	if hosting.Cloud == config.CloudGCP {
+		google = &gcpid.Source{}
+	}
 	build := buildinfo.Get()
 	logger := logging.New(logOut, logging.Options{
 		Level:       base.LogLevel,
@@ -71,7 +78,7 @@ func Start(ctx context.Context, service string, lookup config.LookupFunc, logOut
 	if err != nil {
 		return nil, fmt.Errorf("set up telemetry: %w", err)
 	}
-	return &Runtime{Service: service, Base: base, Hosting: hosting, Identity: identity, Build: build, Logger: logger, shutdownTelemetry: shutdown}, nil
+	return &Runtime{Service: service, Base: base, Hosting: hosting, Identity: identity, Google: google, Build: build, Logger: logger, shutdownTelemetry: shutdown}, nil
 }
 
 // Close flushes telemetry, waiting at most five seconds. Call it once at exit.

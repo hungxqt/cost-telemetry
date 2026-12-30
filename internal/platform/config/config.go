@@ -58,17 +58,26 @@ type Database struct {
 	URL      string
 	Password string // optional; overrides the password embedded in URL
 	MaxConns int32
-	// Auth is password, rds_iam or entra. With rds_iam every new connection
-	// uses an RDS IAM authentication token (Region is then required); with
-	// entra a Microsoft Entra token of the managed identity AzureClientID
-	// (ADR-0015). IAMAuth is Auth == rds_iam.
+	// Auth is password, rds_iam, entra or cloudsql_iam. With rds_iam every new
+	// connection uses an RDS IAM authentication token (Region is then
+	// required); with entra a Microsoft Entra token of the managed identity
+	// AzureClientID (ADR-0015); with cloudsql_iam a Google token of the
+	// runtime's service account (ADR-0016). IAMAuth is Auth == rds_iam.
 	Auth          string
 	IAMAuth       bool
 	Region        string
 	AzureClientID string
+	// Role, when set, is the group role every connection switches to with
+	// SET ROLE, so that the objects the migrate login creates belong to it
+	// (ct_owner on GCP, where logins are service accounts).
+	Role string
 	// TLSRoots "rds" verifies the server certificate against the embedded
-	// Amazon RDS bundle and the host name (verify-full); "" uses the URL's sslmode.
+	// Amazon RDS bundle and the host name (verify-full). "pem" verifies the
+	// chain against TLSCAPEM without the host name (verify-ca), for Cloud SQL,
+	// whose instance certificates do not name the private IP (ADR-0016). ""
+	// uses the URL's sslmode.
 	TLSRoots string
+	TLSCAPEM string
 }
 
 // AI holds Amazon Bedrock settings. Validation of routing and approvals is
@@ -122,7 +131,10 @@ func LoadHTTP(lookup LookupFunc) (HTTP, error) {
 	return h, r.err()
 }
 
-// LoadDatabase reads <prefix>_URL, <prefix>_PASSWORD and <prefix>_MAX_CONNS.
+var dbRolePattern = regexp.MustCompile(`^ct_[a-z0-9_]{1,40}$`)
+
+// LoadDatabase reads <prefix>_URL, <prefix>_PASSWORD, <prefix>_MAX_CONNS,
+// <prefix>_AUTH, <prefix>_ROLE and <prefix>_TLS_CA.
 // The API, worker, agent and ingest use the prefix CT_DATABASE (application
 // role); the migrate command uses CT_MIGRATION_DATABASE (owner role).
 func LoadDatabase(lookup LookupFunc, prefix string) (Database, error) {
@@ -132,14 +144,18 @@ func LoadDatabase(lookup LookupFunc, prefix string) (Database, error) {
 		Password: r.str(prefix+"_PASSWORD", ""),
 		MaxConns: int32(r.int64(prefix+"_MAX_CONNS", 10, 1, 200)), //nolint:gosec // bounded to [1, 200] above
 		Region:   r.str("CT_AWS_REGION", ""),
-		TLSRoots: r.oneOf(prefix+"_TLS_CA", "none", "none", "rds"),
+		TLSRoots: r.oneOf(prefix+"_TLS_CA", "none", "none", "rds", "pem"),
+		TLSCAPEM: r.str(prefix+"_TLS_CA_PEM", ""),
 	}
 	if d.TLSRoots == "none" {
 		d.TLSRoots = ""
 	}
+	if d.TLSRoots == "pem" && !strings.Contains(d.TLSCAPEM, "-----BEGIN CERTIFICATE-----") {
+		r.fail(prefix+"_TLS_CA_PEM", "must hold the server CA certificate in PEM when %s_TLS_CA=pem", prefix)
+	}
 	iam := r.boolean(prefix+"_IAM_AUTH", false)
 	if _, set := r.raw(prefix + "_AUTH"); set {
-		d.Auth = r.oneOf(prefix+"_AUTH", "password", "password", "rds_iam", "entra")
+		d.Auth = r.oneOf(prefix+"_AUTH", "password", "password", "rds_iam", "entra", "cloudsql_iam")
 		if iam && d.Auth != "rds_iam" {
 			r.fail(prefix+"_IAM_AUTH", "conflicts with %s_AUTH=%s", prefix, d.Auth)
 		}
@@ -149,6 +165,12 @@ func LoadDatabase(lookup LookupFunc, prefix string) (Database, error) {
 		d.Auth = "password"
 	}
 	d.IAMAuth = d.Auth == "rds_iam"
+	if d.Auth == "cloudsql_iam" && d.Password != "" {
+		r.fail(prefix+"_PASSWORD", "must be empty when %s_AUTH=cloudsql_iam", prefix)
+	}
+	if d.Role = r.str(prefix+"_ROLE", ""); d.Role != "" && !dbRolePattern.MatchString(d.Role) {
+		r.fail(prefix+"_ROLE", "must be a group role name such as ct_owner")
+	}
 	if d.Auth == "entra" {
 		d.AzureClientID = r.str("CT_AZURE_CLIENT_ID", "")
 		if !ValidGUID(d.AzureClientID) {

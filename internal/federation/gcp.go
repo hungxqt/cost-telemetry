@@ -57,6 +57,23 @@ func (g *Google) AccessToken(ctx context.Context, req Request, wifProvider, serv
 	})
 }
 
+// Impersonate exchanges a Google access token of the caller (for example the
+// service account of a cell on GCP, ADR-0016) for a token of
+// serviceAccount. The caller needs roles/iam.serviceAccountTokenCreator on
+// it. Tokens are cached per request and service account.
+func (g *Google) Impersonate(ctx context.Context, req Request, caller func(context.Context) (Token, error), serviceAccount string) (Token, error) {
+	if !serviceAccountPattern.MatchString(serviceAccount) {
+		return Token{}, provider.Errorf(provider.StatusNotConfigured, "service_account", "federation: invalid service account")
+	}
+	return g.Cache.Get(ctx, req, "google-impersonate|"+serviceAccount, func(ctx context.Context) (Token, error) {
+		tok, err := caller(ctx)
+		if err != nil {
+			return Token{}, err
+		}
+		return g.impersonate(ctx, tok, serviceAccount)
+	})
+}
+
 func (g *Google) client() *http.Client {
 	if g.HTTP != nil {
 		return g.HTTP

@@ -18,6 +18,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/azureid"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/db/rdsca"
+	"github.com/hungxqt/cost-telemetry/internal/gcpid"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
@@ -34,6 +35,14 @@ func Open(ctx context.Context, cfg config.Database, applicationName string) (*pg
 	}
 	pcfg.MaxConns = cfg.MaxConns
 	pcfg.ConnConfig.RuntimeParams["application_name"] = applicationName
+	if cfg.TLSRoots == "pem" {
+		tc, err := verifyCA(cfg.TLSCAPEM)
+		if err != nil {
+			return nil, err
+		}
+		pcfg.ConnConfig.TLSConfig = tc
+		pcfg.ConnConfig.Fallbacks = nil
+	}
 	if cfg.TLSRoots == "rds" {
 		roots, err := rdsca.Pool()
 		if err != nil {
@@ -42,6 +51,15 @@ func Open(ctx context.Context, cfg config.Database, applicationName string) (*pg
 		// verify-full: trusted chain and matching host name; no plaintext fallback.
 		pcfg.ConnConfig.TLSConfig = &tls.Config{RootCAs: roots, ServerName: pcfg.ConnConfig.Host, MinVersion: tls.VersionTLS12}
 		pcfg.ConnConfig.Fallbacks = nil
+	}
+	if cfg.Auth == "cloudsql_iam" {
+		src := &gcpid.Source{}
+		if err := useCloudSQLIAM(pcfg, src.Bearer(gcpid.ScopeSQLLogin)); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.Role != "" {
+		useRole(pcfg, cfg.Role)
 	}
 	if cfg.Auth == "entra" {
 		src := &azureid.Source{ClientID: cfg.AzureClientID, Lookup: os.LookupEnv}
@@ -59,13 +77,40 @@ func Open(ctx context.Context, cfg config.Database, applicationName string) (*pg
 	if err != nil {
 		return nil, fmt.Errorf("create connection pool: %w", err)
 	}
-	pingCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	if err := pool.Ping(pingCtx); err != nil {
+	// Direct VPC egress of Cloud Run can take a minute or more to carry
+	// traffic after an instance starts, so a GCP cell keeps trying for a while.
+	wait := time.Duration(0)
+	if cfg.Auth == "cloudsql_iam" {
+		wait = 2 * time.Minute
+	}
+	if err := pingUntil(ctx, pool, wait, 5*time.Second); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("connect to database: %w", err)
 	}
 	return pool, nil
+}
+
+type pinger interface {
+	Ping(ctx context.Context) error
+}
+
+// pingUntil pings once, then again every interval until wait has passed.
+// Each attempt has at most 10 seconds.
+func pingUntil(ctx context.Context, p pinger, wait, interval time.Duration) error {
+	deadline := time.Now().Add(wait)
+	for {
+		attempt, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := p.Ping(attempt)
+		cancel()
+		if err == nil || ctx.Err() != nil || !time.Now().Add(interval).Before(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(interval):
+		}
+	}
 }
 
 // InTenant runs fn in a transaction bound to tenantID. The tenant is set with

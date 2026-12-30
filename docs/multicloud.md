@@ -26,7 +26,7 @@ flowchart LR
   ING --> PG --> API
 ```
 
-Hosting provider (nơi Cost Telemetry chạy) là AWS, hoặc Azure cho cell dedicated ([ADR-0015](adr/0015-cloud-neutral-hosting-azure-cell.md), [runbook](runbooks/azure-cell.md)). Cell trên Azure đọc nguồn Azure của chính tenant Entra của nó bằng managed identity; nguồn AWS và GCP cần cell chạy trên AWS. Data provider là bất kỳ cloud nào có adapter. Deployment model (shared SaaS, dedicated cell, cài trong tài khoản khách) không phụ thuộc hai khái niệm trên.
+Hosting provider (nơi Cost Telemetry chạy) là AWS, hoặc Azure ([ADR-0015](adr/0015-cloud-neutral-hosting-azure-cell.md), [runbook](runbooks/azure-cell.md)) và Google Cloud ([ADR-0016](adr/0016-gcp-cell.md), [runbook](runbooks/gcp-cell.md)) cho cell dedicated. Cell trên Azure đọc nguồn Azure của chính tenant Entra của nó bằng managed identity. Cell trên Google Cloud đọc nguồn Google Cloud bằng service account `ingest`, trực tiếp hoặc impersonate service account của nguồn; nguồn đó để trống `wif_provider`. Cell ngoài AWS báo `not_configured` cho nguồn của hai cloud còn lại; các nguồn đó cần cell chạy trên AWS. Data provider là bất kỳ cloud nào có adapter. Deployment model (shared SaaS, dedicated cell, cài trong tài khoản khách) không phụ thuộc hai khái niệm trên.
 
 ## 2. Ma trận tính năng
 

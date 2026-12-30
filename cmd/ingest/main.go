@@ -53,6 +53,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/devdata"
+	"github.com/hungxqt/cost-telemetry/internal/gcpid"
 	"github.com/hungxqt/cost-telemetry/internal/governance"
 	"github.com/hungxqt/cost-telemetry/internal/jobs"
 	"github.com/hungxqt/cost-telemetry/internal/optimize"
@@ -233,6 +234,11 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 	switch loc.Scheme {
 	case "file":
 		lakeStore, err = blob.NewFS(loc.Path)
+	case "gs":
+		if rt.Google == nil {
+			return nil, nil, errors.New("a gs:// lake requires CT_CLOUD=gcp")
+		}
+		lakeStore, err = blob.NewGCS(loc, rt.Google.Bearer(gcpid.ScopeCloudPlatform), nil)
 	case "azblob":
 		if rt.Identity == nil {
 			return nil, nil, errors.New("an azblob:// lake requires CT_CLOUD=azure")
@@ -250,12 +256,14 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 		return nil, nil, err
 	}
 	awsAdapter := set.aws
-	onAzure := rt.Hosting.Cloud == config.CloudAzure
+	// AWS-only analyzers are off in a cell on Azure or GCP: its AWS sources are
+	// not readable (ADR-0015, ADR-0016).
+	offAWS := rt.Hosting.Cloud != config.CloudAWS
 	enforcer := &governance.Enforcer{Pool: pool, Region: cfg.AWSRegion}
 	detector := &anomaly.Detector{Pool: pool, Logger: rt.Logger,
 		CAD: func(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource) (anomaly.CADAPI, error) {
 			// A source the tenant's data policy blocks is not read at all.
-			if onAzure || enforcer.Allow(ctx, provider.Source{Tenant: tenant, Row: src}) != nil {
+			if offAWS || enforcer.Allow(ctx, provider.Source{Tenant: tenant, Row: src}) != nil {
 				return nil, nil
 			}
 			c, err := awsAdapter.CostExplorer(ctx, tenant, src)
@@ -274,7 +282,7 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 			provider.GCP:   gcp.Monitoring{Adapter: set.gcp},
 		},
 		COH: func(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource) (optimize.COHAPI, error) {
-			if onAzure {
+			if offAWS {
 				return nil, nil
 			}
 			c, err := awsAdapter.CostOptimizationHub(ctx, tenant, src)
@@ -284,7 +292,7 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 			return c, nil
 		},
 		CloudWatch: func(ctx context.Context, tenant tenancy.ID, src dbgen.CtDataSource, account, region string) (optimize.CloudWatchAPI, error) {
-			if onAzure {
+			if offAWS {
 				return nil, nil
 			}
 			c, err := awsAdapter.CloudWatch(ctx, tenant, src, account, region)
@@ -332,10 +340,9 @@ func check(ctx context.Context, rt *app.Runtime, p *pipeline.Pipeline) error {
 }
 
 // work runs pipeline jobs in this process. Locally, where there is no Step
-// Functions, it runs ingest.start and source.check. In an Azure cell
-// (ADR-0015) it runs the pipeline.execute jobs that the worker queues, and
-// -drain makes it exit once the queue is empty, as a Container Apps job
-// execution.
+// Functions, it runs ingest.start and source.check. In a cell on Azure or GCP
+// (ADR-0015, ADR-0016) it runs the pipeline.execute jobs that the worker
+// queues, and -drain makes it exit once the queue is empty, as a job execution.
 func work(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, p *pipeline.Pipeline, args []string, errOut io.Writer) error {
 	fs := flag.NewFlagSet("work", flag.ContinueOnError)
 	fs.SetOutput(errOut)
@@ -348,7 +355,7 @@ func work(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, p *pipeline.
 		pipeline.JobKind:     pipeline.JobHandler(pipeline.LocalStarter{Pipeline: p}),
 		sources.CheckJobKind: pipeline.CheckJobHandler(pipeline.LocalStarter{Pipeline: p}),
 	}
-	if rt.Hosting.Cloud == config.CloudAzure {
+	if rt.Hosting.Cloud != config.CloudAWS {
 		handlers = map[string]jobs.Handler{pipeline.ExecuteKind: pipeline.ExecuteHandler(p)}
 	}
 	r := &jobs.Runner{

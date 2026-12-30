@@ -68,3 +68,18 @@ func TestValidateRejectsUnsafeInput(t *testing.T) {
 		}
 	}
 }
+
+// A cell on GCP reads Google Cloud sources with its own service account, so
+// the source has no workload identity provider (ADR-0016).
+func TestValidateAcceptsGCPSourceWithoutWorkloadIdentityProvider(t *testing.T) {
+	s := &Service{}
+	r, err := s.validate(CreateInput{ID: "gcp-1", Kind: "gcp_focus", GCP: &GCPInput{BillingAccountID: "0D3E00-000000-00A001",
+		ProjectID: "proj-123", DatasetID: "d", TableID: "t", JobProjectID: "proj-123", Location: "US",
+		ServiceAccount: "ct-cost-read@proj-123.iam.gserviceaccount.com"}})
+	if err != nil {
+		t.Fatalf("validate: %v", err)
+	}
+	if r.gcp == nil || r.gcp.WifProvider != "" {
+		t.Fatalf("gcp params = %+v, want an empty wif_provider", r.gcp)
+	}
+}

@@ -30,6 +30,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/demo"
+	"github.com/hungxqt/cost-telemetry/internal/gcpid"
 	"github.com/hungxqt/cost-telemetry/internal/identity"
 	"github.com/hungxqt/cost-telemetry/internal/platform/app"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
@@ -52,17 +53,20 @@ commands:
   bootstrap-tenant -id ID -name NAME   create or rename a tenant (idempotent)
   bootstrap-roles                      create ct_owner, ct_app_rw and ct_app with the RDS master
                                        user (CT_BOOTSTRAP_DATABASE_*); run once per cell
+  bootstrap-roles -iam-owner-logins LOGIN -iam-app-logins LOGIN,...
+                                       GCP (ADR-0016): grant ct_owner and ct_app_rw to the Cloud SQL logins
+                                       of the service accounts
   bootstrap-roles -entra-owner OID -entra-logins ct_app_api=OID,... [-database ct]
                                        Azure (ADR-0015): as the Microsoft Entra administrator on the
                                        server's postgres database, map the roles to managed identities,
                                        create the database, then grant the logins ct_app_rw
   bootstrap-admin -tenant T -email E [-name N]
                                        make a user tenant_admin without approval (first admin)
-  configure-sso -tenant T -issuer URL -client-id ID [-client-secret-ref env:VAR|aws-sm:ARN|azure-kv:URL]
+  configure-sso -tenant T -issuer URL -client-id ID [-client-secret-ref env:VAR|aws-sm:ARN|azure-kv:URL|gcp-sm:NAME]
                 [-domains a.com,b.com] [-roles-claim groups -role-map value=role,...]
                                        set the tenant's OIDC provider
   breakglass-issue -tenant T -email E [-name N] [-roles tenant_admin] [-hours 4]
-                   [-secret-arn ARN | -secret-ref azure-kv:URL]
+                   [-secret-arn ARN | -secret-ref azure-kv:URL | -secret-ref gcp-sm:NAME/versions/latest]
                                        issue time-limited password + TOTP credentials (ADR-0008);
                                        outside local they are written to the Secrets Manager or
                                        Key Vault secret
@@ -149,15 +153,38 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 // the RDS master user. On Azure (ADR-0015) it is the Microsoft Entra
 // administrator connected to the server's postgres database: roles are
 // mapped to managed identities there, then the application database is
-// prepared over a second connection.
+// prepared over a second connection. On GCP (ADR-0016) Cloud SQL has created
+// the service account logins; the pool is a cloudsqlsuperuser login in the
+// application database, which grants the group roles.
 func bootstrapRoles(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg config.Database, args []string, errOut io.Writer) error {
 	fs := flag.NewFlagSet("bootstrap-roles", flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	ownerOID := fs.String("entra-owner", "", "object ID of the migrate managed identity (role ct_owner)")
 	loginList := fs.String("entra-logins", "", "application logins as role=objectID, comma-separated (for example ct_app_api=...,ct_app_worker=...)")
 	database := fs.String("database", "ct", "application database (Azure only)")
+	ownerLogins := fs.String("iam-owner-logins", "", "GCP: Cloud SQL logins of the migrate service account, granted ct_owner (comma-separated)")
+	appLogins := fs.String("iam-app-logins", "", "GCP: Cloud SQL logins of the api, worker and ingest service accounts, granted ct_app_rw (comma-separated)")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *ownerLogins != "" || *appLogins != "" {
+		if cfg.Auth != "cloudsql_iam" {
+			return errors.New("bootstrap-roles: -iam-owner-logins and -iam-app-logins need CT_BOOTSTRAP_DATABASE_AUTH=cloudsql_iam")
+		}
+		split := func(s string) []string {
+			var out []string
+			for _, v := range strings.Split(s, ",") {
+				if v = strings.TrimSpace(v); v != "" {
+					out = append(out, v)
+				}
+			}
+			return out
+		}
+		if err := db.BootstrapGroupRoles(ctx, pool, split(*ownerLogins), split(*appLogins)); err != nil {
+			return err
+		}
+		rt.Logger.InfoContext(ctx, "database roles ready", slog.String("authentication", "cloudsql_iam"))
+		return nil
 	}
 	if *ownerOID == "" && *loginList == "" {
 		iam, err := db.BootstrapRoles(ctx, pool)
@@ -393,7 +420,7 @@ func breakglass(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cmd st
 	roles := fs.String("roles", "tenant_admin", "comma-separated roles granted without approval")
 	hours := fs.Int("hours", 4, "validity in hours (at most 24)")
 	secretARN := fs.String("secret-arn", "", "Secrets Manager secret that receives the credentials")
-	secretRef := fs.String("secret-ref", "", "azure-kv:<secret URL> that receives the credentials (Azure cells)")
+	secretRef := fs.String("secret-ref", "", "azure-kv:<secret URL> or gcp-sm:<secret>/versions/latest that receives the credentials (Azure and GCP cells)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -415,8 +442,8 @@ func breakglass(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cmd st
 	if *secretARN != "" && *secretRef != "" {
 		return errors.New("use -secret-arn or -secret-ref, not both")
 	}
-	if *secretRef != "" && (!strings.HasPrefix(*secretRef, "azure-kv:") || !secretref.Valid(*secretRef)) {
-		return errors.New("-secret-ref must be azure-kv:https://<vault>.vault.azure.net/secrets/<name>")
+	if *secretRef != "" && ((!strings.HasPrefix(*secretRef, "azure-kv:") && !strings.HasPrefix(*secretRef, "gcp-sm:")) || !secretref.Valid(*secretRef)) {
+		return errors.New("-secret-ref must be azure-kv:https://<vault>.vault.azure.net/secrets/<name> or gcp-sm:projects/<p>/secrets/<name>/versions/latest")
 	}
 	if *secretARN == "" && *secretRef == "" && rt.Base.Environment != config.EnvLocal {
 		return errors.New("-secret-arn or -secret-ref is required outside CT_ENVIRONMENT=local, so that credentials never reach the logs")
@@ -439,12 +466,17 @@ func breakglass(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cmd st
 	rt.Logger.WarnContext(ctx, "break-glass credentials issued", slog.String("tenant_id", tenant.String()),
 		slog.Time("expires_at", creds.ExpiresAt), slog.String("alarm", "breakglass_used"))
 	if *secretRef != "" {
-		if rt.Identity == nil {
-			return errors.New("-secret-ref requires CT_CLOUD=azure")
+		res := &secretref.Resolver{}
+		switch {
+		case strings.HasPrefix(*secretRef, "azure-kv:") && rt.Identity != nil:
+			res.KeyVault = rt.Identity.Bearer(azureid.ResourceKeyVault)
+		case strings.HasPrefix(*secretRef, "gcp-sm:") && rt.Google != nil:
+			res.SecretManager = rt.Google.Bearer(gcpid.ScopeCloudPlatform)
+		default:
+			return errors.New("-secret-ref azure-kv:... needs CT_CLOUD=azure, and gcp-sm:... needs CT_CLOUD=gcp")
 		}
-		res := &secretref.Resolver{KeyVault: rt.Identity.Bearer(azureid.ResourceKeyVault)}
 		if err := res.Put(ctx, *secretRef, string(raw)); err != nil {
-			return fmt.Errorf("store credentials in Key Vault: %w", err)
+			return fmt.Errorf("store credentials: %w", err)
 		}
 		rt.Logger.InfoContext(ctx, "break-glass credentials stored", slog.String("secret", *secretRef))
 		return nil

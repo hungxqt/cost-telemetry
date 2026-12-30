@@ -563,7 +563,7 @@ const fieldsOf: Record<ProviderName, { key: string; label: MessageKey; required?
     { key: 'table_id', label: 'f_table', required: true },
     { key: 'job_project_id', label: 'f_job_project', required: true },
     { key: 'location', label: 'f_location', required: true },
-    { key: 'wif_provider', label: 'f_wif_provider', required: true },
+    { key: 'wif_provider', label: 'f_wif_provider' },
     { key: 'service_account', label: 'f_service_account' },
     { key: 'standard_export_table', label: 'f_standard_table' },
   ],
@@ -608,7 +608,7 @@ function AddSourceTab({ t, onCreated }: { t: T; onCreated: () => void }) {
         table_id: draft.table_id ?? '',
         job_project_id: draft.job_project_id ?? '',
         location: draft.location ?? '',
-        wif_provider: draft.wif_provider ?? '',
+        ...optional('wif_provider'),
         ...optional('service_account'),
         ...optional('standard_export_table'),
       }

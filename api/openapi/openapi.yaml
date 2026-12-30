@@ -2840,7 +2840,7 @@ components:
               description: Azure region of the storage account, declared by the customer; needed when the tenant restricts data locations.
         gcp:
           type: object
-          required: [billing_account_id, project_id, dataset_id, table_id, job_project_id, location, wif_provider]
+          required: [billing_account_id, project_id, dataset_id, table_id, job_project_id, location]
           properties:
             billing_account_id:
               type: string
@@ -2857,6 +2857,7 @@ components:
               type: string
             wif_provider:
               type: string
+              description: Workload identity provider that trusts this cell. Empty in a cell on GCP, which reads the source with its ingest service account, directly or by impersonating service_account (ADR-0016).
             service_account:
               type: string
             max_bytes_billed:

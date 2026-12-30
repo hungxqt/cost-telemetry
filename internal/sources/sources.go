@@ -329,7 +329,9 @@ func (s *Service) validate(in CreateInput) (row, error) {
 		if !bqNamePattern.MatchString(g.DatasetID) || !bqNamePattern.MatchString(g.TableID) || !bqLocationPattern.MatchString(g.Location) {
 			return r, invalid("dataset_id, table_id and location must be BigQuery names")
 		}
-		if !wifPattern.MatchString(g.WIFProvider) {
+		// Empty in a cell on GCP, which reads the source with its own service
+		// account (ADR-0016).
+		if g.WIFProvider != "" && !wifPattern.MatchString(g.WIFProvider) {
 			return r, invalid("wif_provider must be //iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>")
 		}
 		var sa, std *string

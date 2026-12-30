@@ -4,11 +4,13 @@
 //	env:<VARIABLE>                                           an environment variable (set by ECS, Container Apps or Docker Compose)
 //	aws-sm:<secret ARN>                                      AWS Secrets Manager, with the task role
 //	azure-kv:https://<vault>.vault.azure.net/secrets/<name>  Azure Key Vault, with the managed identity (ADR-0015)
+//	gcp-sm:projects/<project>/secrets/<name>/versions/<n|latest>  Secret Manager, with the service account (ADR-0016)
 package secretref
 
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,7 +37,8 @@ const KeyVaultAPIVersion = "2025-07-01"
 // references in configuration use the same expression.
 const Pattern = `^(env:[A-Z][A-Z0-9_]*` +
 	`|aws-sm:arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+` +
-	`|azure-kv:https://[a-z0-9-]{3,24}\.vault\.azure\.net/secrets/[A-Za-z0-9-]{1,127}(/[0-9a-f]{32})?)$`
+	`|azure-kv:https://[a-z0-9-]{3,24}\.vault\.azure\.net/secrets/[A-Za-z0-9-]{1,127}(/[0-9a-f]{32})?` +
+	`|gcp-sm:projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/secrets/[A-Za-z0-9_-]{1,255}/versions/(latest|[1-9][0-9]{0,9}))$`
 
 var pattern = regexp.MustCompile(Pattern)
 
@@ -49,8 +52,10 @@ type Resolver struct {
 	Secrets SecretsAPI // nil: aws-sm references fail
 	// KeyVault returns a Key Vault access token; nil: azure-kv references fail.
 	KeyVault func(context.Context) (string, error)
-	HTTP     *http.Client
-	TTL      time.Duration
+	// SecretManager returns a Google access token; nil: gcp-sm references fail.
+	SecretManager func(context.Context) (string, error)
+	HTTP          *http.Client
+	TTL           time.Duration
 
 	mu    sync.Mutex
 	cache map[string]cached
@@ -64,7 +69,7 @@ type cached struct {
 // Resolve returns the value of ref.
 func (r *Resolver) Resolve(ctx context.Context, ref string) (string, error) {
 	if !Valid(ref) {
-		return "", fmt.Errorf("secretref: %q is not env:<VAR>, aws-sm:<ARN> or azure-kv:<secret URL>", ref)
+		return "", fmt.Errorf("secretref: %q is not env:<VAR>, aws-sm:<ARN>, azure-kv:<secret URL> or gcp-sm:<version name>", ref)
 	}
 	if name, ok := strings.CutPrefix(ref, "env:"); ok {
 		v, found := r.Lookup(name)
@@ -83,6 +88,8 @@ func (r *Resolver) Resolve(ctx context.Context, ref string) (string, error) {
 	var err error
 	if u, ok := strings.CutPrefix(ref, "azure-kv:"); ok {
 		v, err = r.keyVault(ctx, http.MethodGet, u, nil)
+	} else if name, ok := strings.CutPrefix(ref, "gcp-sm:"); ok {
+		v, err = r.secretManagerGCP(ctx, name+":access", nil)
 	} else {
 		v, err = r.secretsManager(ctx, strings.TrimPrefix(ref, "aws-sm:"))
 	}
@@ -114,9 +121,26 @@ func (r *Resolver) secretsManager(ctx context.Context, arn string) (string, erro
 }
 
 // Put stores value as a new version of an azure-kv secret (the secret URL
-// without a version). Secrets Manager references are written by their
-// callers with the AWS SDK.
+// without a version) or of a gcp-sm secret (with versions/latest). Secrets
+// Manager references are written by their callers with the AWS SDK.
 func (r *Resolver) Put(ctx context.Context, ref, value string) error {
+	if name, ok := strings.CutPrefix(ref, "gcp-sm:"); ok {
+		secret, latest := strings.CutSuffix(name, "/versions/latest")
+		if !Valid(ref) || !latest {
+			return errors.New("secretref: write to a gcp-sm reference that ends with /versions/latest")
+		}
+		body, err := json.Marshal(map[string]any{"payload": map[string]string{"data": base64.StdEncoding.EncodeToString([]byte(value))}})
+		if err != nil {
+			return err
+		}
+		if _, err := r.secretManagerGCP(ctx, secret+":addVersion", body); err != nil {
+			return err
+		}
+		r.mu.Lock()
+		delete(r.cache, ref)
+		r.mu.Unlock()
+		return nil
+	}
 	u, ok := strings.CutPrefix(ref, "azure-kv:")
 	if !ok || !Valid(ref) {
 		return fmt.Errorf("secretref: %q is not an azure-kv:<secret URL> reference", ref)
@@ -191,4 +215,66 @@ func (r *Resolver) keyVault(ctx context.Context, method, secretURL string, body 
 		return "", errors.New("secretref: Key Vault response has no value")
 	}
 	return *out.Value, nil
+}
+
+// secretManagerGCP calls a Secret Manager method on a resource name that
+// Valid has checked: GET for :access, POST with body for :addVersion.
+func (r *Resolver) secretManagerGCP(ctx context.Context, resource string, body []byte) (string, error) {
+	if r.SecretManager == nil {
+		return "", errors.New("secretref: Secret Manager is not configured")
+	}
+	tok, err := r.SecretManager(ctx)
+	if err != nil {
+		return "", fmt.Errorf("secretref: Secret Manager token: %w", err)
+	}
+	method, rd := http.MethodGet, io.Reader(nil)
+	if body != nil {
+		method, rd = http.MethodPost, bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "https://secretmanager.googleapis.com/v1/"+resource, rd)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	client := r.HTTP
+	if client == nil {
+		client = &http.Client{Timeout: 15 * time.Second}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("secretref: Secret Manager: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", fmt.Errorf("secretref: read Secret Manager response: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		var e struct {
+			Error struct {
+				Status string `json:"status"`
+			} `json:"error"`
+		}
+		_ = json.Unmarshal(raw, &e)
+		return "", fmt.Errorf("secretref: Secret Manager returned %d %s", resp.StatusCode, e.Error.Status)
+	}
+	if body != nil {
+		return "", nil
+	}
+	var out struct {
+		Payload struct {
+			Data string `json:"data"`
+		} `json:"payload"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", errors.New("secretref: Secret Manager response has no payload")
+	}
+	v, err := base64.StdEncoding.DecodeString(out.Payload.Data)
+	if err != nil {
+		return "", errors.New("secretref: Secret Manager payload is not base64")
+	}
+	return string(v), nil
 }

@@ -1,6 +1,7 @@
 // Package blob is a minimal object store used for the data lake and for
 // reading customer Data Exports: Amazon S3 in AWS, Azure Blob Storage in an
-// Azure cell (ADR-0015), a local directory in development and tests.
+// Azure cell (ADR-0015), Cloud Storage in a GCP cell (ADR-0016), a local
+// directory in development and tests.
 //
 // Keys are slash-separated, relative to the store root, and never contain
 // empty, "." or ".." segments, so a key cannot escape its root.
@@ -59,17 +60,17 @@ func ValidKey(key string) error {
 // Join joins key segments with "/".
 func Join(parts ...string) string { return path.Join(parts...) }
 
-// Location is a parsed store URI: s3://bucket/prefix,
+// Location is a parsed store URI: s3://bucket/prefix, gs://bucket/prefix,
 // azblob://account/container/prefix or file:///abs/path.
 type Location struct {
-	Scheme  string // "s3", "azblob" or "file"
-	Bucket  string // s3: bucket; azblob: container
+	Scheme  string // "s3", "gs", "azblob" or "file"
+	Bucket  string // s3, gs: bucket; azblob: container
 	Account string // azblob only: storage account
 	Prefix  string // key prefix without leading or trailing slash
 	Path    string // file only: absolute directory
 }
 
-// ParseLocation parses an s3://, azblob:// or file:// URI.
+// ParseLocation parses an s3://, gs://, azblob:// or file:// URI.
 func ParseLocation(raw string) (Location, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -90,6 +91,17 @@ func ParseLocation(raw string) (Location, error) {
 			}
 		}
 		return Location{Scheme: "s3", Bucket: u.Host, Prefix: prefix}, nil
+	case "gs":
+		if !ValidBucket(u.Host) {
+			return Location{}, fmt.Errorf("blob: %q has no valid bucket name", raw)
+		}
+		prefix := strings.Trim(u.Path, "/")
+		if prefix != "" {
+			if err := ValidKey(prefix); err != nil {
+				return Location{}, err
+			}
+		}
+		return Location{Scheme: "gs", Bucket: u.Host, Prefix: prefix}, nil
 	case "azblob":
 		if !ValidAccount(u.Host) {
 			return Location{}, fmt.Errorf("blob: %q has no valid storage account name", raw)
@@ -120,7 +132,7 @@ func ParseLocation(raw string) (Location, error) {
 		}
 		return Location{Scheme: "file", Path: p}, nil
 	default:
-		return Location{}, fmt.Errorf("blob: unsupported scheme in %q (use s3://, azblob:// or file://)", raw)
+		return Location{}, fmt.Errorf("blob: unsupported scheme in %q (use s3://, gs://, azblob:// or file://)", raw)
 	}
 }
 
@@ -141,6 +153,12 @@ func (l Location) String() string {
 			return "s3://" + l.Bucket
 		}
 		return "s3://" + l.Bucket + "/" + l.Prefix
+	}
+	if l.Scheme == "gs" {
+		if l.Prefix == "" {
+			return "gs://" + l.Bucket
+		}
+		return "gs://" + l.Bucket + "/" + l.Prefix
 	}
 	if l.Scheme == "azblob" {
 		if l.Prefix == "" {

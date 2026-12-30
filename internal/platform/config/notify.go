@@ -33,7 +33,7 @@ type Notify struct {
 var (
 	hostPatternRe = regexp.MustCompile(`^(\*\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
 	emailRe       = regexp.MustCompile(`^[^@\s]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}$`)
-	secretRefRe   = regexp.MustCompile(`^(env:[A-Z][A-Z0-9_]*|aws-sm:arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+|azure-kv:https://[a-z0-9-]{3,24}\.vault\.azure\.net/secrets/[A-Za-z0-9-]{1,127}(/[0-9a-f]{32})?)$`)
+	secretRefRe   = regexp.MustCompile(`^(env:[A-Z][A-Z0-9_]*|aws-sm:arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:[A-Za-z0-9/_+=.@-]+|azure-kv:https://[a-z0-9-]{3,24}\.vault\.azure\.net/secrets/[A-Za-z0-9-]{1,127}(/[0-9a-f]{32})?|gcp-sm:projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/secrets/[A-Za-z0-9_-]{1,255}/versions/(latest|[1-9][0-9]{0,9}))$`)
 	eventBusARNRe = regexp.MustCompile(`^arn:aws[a-z-]*:events:[a-z0-9-]+:[0-9]{12}:event-bus/[A-Za-z0-9._-]{1,256}$`)
 )
 
@@ -76,7 +76,7 @@ func LoadNotify(lookup LookupFunc, env Environment) (Notify, error) {
 			r.fail("CT_NOTIFY_SMTP_ADDR", "must be host:port with CT_NOTIFY_EMAIL_TRANSPORT=smtp")
 		}
 		if n.SMTPPasswordRef != "" && !secretRefRe.MatchString(n.SMTPPasswordRef) {
-			r.fail("CT_NOTIFY_SMTP_PASSWORD_REF", "must be env:<VARIABLE>, aws-sm:<secret ARN> or azure-kv:<secret URL>")
+			r.fail("CT_NOTIFY_SMTP_PASSWORD_REF", "must be env:<VARIABLE>, aws-sm:<secret ARN>, azure-kv:<secret URL> or gcp-sm:<secret version>")
 		}
 		if (n.SMTPPasswordRef == "") != (n.SMTPUsername == "") {
 			r.fail("CT_NOTIFY_SMTP_USERNAME", "and CT_NOTIFY_SMTP_PASSWORD_REF must be set together")

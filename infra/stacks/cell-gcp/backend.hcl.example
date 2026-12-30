@@ -1,0 +1,6 @@
+# Copy to backend.hcl (git-ignored) and replace the placeholders. The state
+# bucket lives outside the cell, with uniform access and object versioning;
+# access uses the operator's Google identity, not keys. One state prefix per
+# cell and environment.
+bucket = "<state-bucket>"
+prefix = "cells/<cell_id>/<environment>"

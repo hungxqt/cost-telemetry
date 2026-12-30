@@ -231,7 +231,7 @@ Chi tiết ở ADR-0010.
 
 ## 12. Đa cloud
 
-Cell chạy trên AWS (hosting provider); cell dedicated cũng chạy được trên Azure ([ADR-0015](adr/0015-cloud-neutral-hosting-azure-cell.md)). Azure và Google Cloud là **data provider**: cell đọc dữ liệu chi phí của chúng. Deployment model (dedicated, pooled, customer-hosted) độc lập với cả hai. Quyết định ở [ADR-0014](adr/0014-multi-cloud-data-providers.md); chi tiết ở [multicloud.md](multicloud.md).
+Cell chạy trên AWS (hosting provider); cell dedicated cũng chạy được trên Azure ([ADR-0015](adr/0015-cloud-neutral-hosting-azure-cell.md)) và Google Cloud ([ADR-0016](adr/0016-gcp-cell.md)). Azure và Google Cloud là **data provider**: cell đọc dữ liệu chi phí của chúng. Deployment model (dedicated, pooled, customer-hosted) độc lập với cả hai. Quyết định ở [ADR-0014](adr/0014-multi-cloud-data-providers.md); chi tiết ở [multicloud.md](multicloud.md).
 
 ```mermaid
 flowchart LR

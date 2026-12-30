@@ -47,9 +47,10 @@ type Flow struct {
 	RedirectURL string // absolute URL of GET /api/v1/auth/callback
 	HTTPClient  *http.Client
 	Secrets     SecretsAPI // nil: only env: secret references work
-	// KeyVault resolves azure-kv: references in an Azure cell (ADR-0015).
-	KeyVault *secretref.Resolver
-	Lookup   func(string) (string, bool)
+	// CloudSecrets resolves azure-kv: and gcp-sm: references in a cell on
+	// Azure or GCP (ADR-0015, ADR-0016).
+	CloudSecrets *secretref.Resolver
+	Lookup       func(string) (string, bool)
 
 	mu        sync.Mutex
 	providers map[string]*oidc.Provider
@@ -102,11 +103,11 @@ func (f *Flow) secret(ctx context.Context, ref string) (string, error) {
 			return "", fmt.Errorf("oidcauth: read client secret: %w", err)
 		}
 		return aws.ToString(out.SecretString), nil
-	case strings.HasPrefix(ref, "azure-kv:"):
-		if f.KeyVault == nil {
-			return "", errors.New("oidcauth: Key Vault is not configured")
+	case strings.HasPrefix(ref, "azure-kv:"), strings.HasPrefix(ref, "gcp-sm:"):
+		if f.CloudSecrets == nil {
+			return "", errors.New("oidcauth: no cloud secret store is configured")
 		}
-		v, err := f.KeyVault.Resolve(ctx, ref)
+		v, err := f.CloudSecrets.Resolve(ctx, ref)
 		if err != nil {
 			return "", fmt.Errorf("oidcauth: read client secret: %w", err)
 		}

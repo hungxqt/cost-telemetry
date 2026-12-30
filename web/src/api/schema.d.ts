@@ -1628,7 +1628,8 @@ export interface components {
                 /** @description Project that runs and pays for the BigQuery queries. */
                 job_project_id: string;
                 location: string;
-                wif_provider: string;
+                /** @description Workload identity provider that trusts this cell. Empty in a cell on GCP, which reads the source with its ingest service account, directly or by impersonating service_account (ADR-0016). */
+                wif_provider?: string;
                 service_account?: string;
                 /** Format: int64 */
                 max_bytes_billed?: number;

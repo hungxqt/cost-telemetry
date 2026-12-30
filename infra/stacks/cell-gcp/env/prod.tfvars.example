@@ -1,0 +1,37 @@
+# Copy to prod.tfvars and replace the placeholders. The cell's HTTPS load
+# balancer with Cloud Armor serves domain_name; point its A record to output
+# cell.load_balancer_ip. With runtime.edge = "external_lb" the customer's own
+# load balancer uses output cell.api_neg_id instead.
+project_id  = "<project-id>"
+region      = "asia-southeast1"
+cell_id     = "<cell-id>"
+environment = "prod"
+
+audit_retention_days = 1825
+
+domain_name    = "<cell-host-name>"
+default_tenant = "<tenant-id>"
+alarm_emails   = ["<on-call-address>"]
+backend_image  = "asia-southeast1-docker.pkg.dev/<project-id>/<repository>/backend@sha256:<digest>"
+ingest_image   = "asia-southeast1-docker.pkg.dev/<project-id>/<repository>/ingest@sha256:<digest>"
+
+runtime = {
+  db_tier              = "db-custom-2-7680"
+  db_high_availability = true
+  scheduled_tenants    = ["<tenant-id>"]
+  sso_client_secrets   = ["<oidc-client-secret-id>"]
+}
+
+# SMTP through the customer's relay. The module creates the secret; add its
+# value with gcloud secrets versions add (docs/runbooks/gcp-cell.md).
+notifications = {
+  email_transport      = "smtp"
+  email_from           = "<sender-address>"
+  smtp_address         = "<smtp-host>:587"
+  smtp_username        = "<smtp-username>"
+  smtp_password_secret = "<cell>-smtp-password"
+}
+
+labels = {
+  owner = "<team-or-owner>"
+}

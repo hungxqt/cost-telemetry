@@ -9,6 +9,7 @@ import (
 
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbtest"
+	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 )
 
 // TestBootstrapRolesPreparesAFreshDatabase follows the AWS path: the master
@@ -87,5 +88,48 @@ func TestBootstrapEntraRolesWithoutSuperuser(t *testing.T) {
 		if err := app.QueryRow(ctx, `SELECT count(*) FROM ct.tenants`).Scan(&n); err != nil {
 			t.Fatalf("%s must read the tenant registry through ct_app_rw: %v", login[0], err)
 		}
+	}
+}
+
+// TestBootstrapGroupRolesForServiceAccountLogins follows the GCP path
+// (ADR-0016): Cloud SQL creates the service account logins; an administrator
+// with CREATEROLE (like cloudsqlsuperuser) grants the group roles, and the
+// migrate login runs migrations after SET ROLE ct_owner, so ct_owner owns
+// every object.
+func TestBootstrapGroupRolesForServiceAccountLogins(t *testing.T) {
+	ctx := context.Background()
+	adminURL := dbtest.Start(t)
+	super := dbtest.Open(t, adminURL)
+	const migrate, api = "ct-a-dev-migrate@contoso-costs.iam", "ct-a-dev-api@contoso-costs.iam"
+	dbtest.Exec(t, super,
+		`CREATE ROLE cloudsql_admin LOGIN CREATEROLE CREATEDB PASSWORD 'admin-test-only'`,
+		`CREATE ROLE "`+migrate+`" LOGIN PASSWORD 'migrate-test-only'`,
+		`CREATE ROLE "`+api+`" LOGIN PASSWORD 'api-test-only'`,
+		`ALTER DATABASE ct OWNER TO cloudsql_admin`,
+		`ALTER SCHEMA public OWNER TO cloudsql_admin`,
+	)
+	admin := dbtest.Open(t, dbtest.WithUser(t, adminURL, "cloudsql_admin", "admin-test-only"))
+	for range 2 { // idempotent
+		if err := db.BootstrapGroupRoles(ctx, admin, []string{migrate}, []string{api}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.BootstrapGroupRoles(ctx, admin, []string{"ct_owner"}, []string{api}); err == nil {
+		t.Error("a non-service-account login was accepted")
+	}
+	owner, err := db.Open(ctx, config.Database{URL: dbtest.WithUser(t, adminURL, migrate, "migrate-test-only"), MaxConns: 2, Role: "ct_owner"}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	dbtest.MigrateUp(t, owner)
+	var tableOwner string
+	if err := super.QueryRow(ctx, `SELECT tableowner FROM pg_tables WHERE schemaname = 'ct' AND tablename = 'tenants'`).Scan(&tableOwner); err != nil || tableOwner != "ct_owner" {
+		t.Fatalf("ct.tenants is owned by %q (%v), want ct_owner", tableOwner, err)
+	}
+	app := dbtest.Open(t, dbtest.WithUser(t, adminURL, api, "api-test-only"))
+	var n int
+	if err := app.QueryRow(ctx, `SELECT count(*) FROM ct.tenants`).Scan(&n); err != nil {
+		t.Fatalf("the api login must read the tenant registry through ct_app_rw: %v", err)
 	}
 }

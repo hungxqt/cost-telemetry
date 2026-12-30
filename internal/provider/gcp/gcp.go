@@ -27,7 +27,12 @@ import (
 
 // Adapter reads GCP sources.
 type Adapter struct {
-	Google           *federation.Google // nil: only file:// sources work
+	Google *federation.Google // nil: only file:// sources work, unless Identity is set
+	// Identity, in a cell on GCP (ADR-0016), returns a token of the ingest
+	// service account. It reads a source directly, or impersonates the
+	// source's service account when one is configured; no outbound
+	// federation is used.
+	Identity         func(context.Context) (federation.Token, error)
 	HTTP             *http.Client
 	AllowFileSources bool
 	Logger           *slog.Logger
@@ -49,6 +54,15 @@ func (a Adapter) config(src provider.Source) error {
 // Token returns a Google access token of a source.
 func (a Adapter) Token(src provider.Source) func(context.Context) (federation.Token, error) {
 	return func(ctx context.Context) (federation.Token, error) {
+		if a.Identity != nil {
+			if src.GCP.ServiceAccountEmail == nil || *src.GCP.ServiceAccountEmail == "" {
+				return a.Identity(ctx)
+			}
+			if a.Google == nil {
+				return federation.Token{}, errors.New("gcp: no token exchange client for impersonation")
+			}
+			return a.Google.Impersonate(ctx, federation.Request{Tenant: src.Tenant, SourceID: src.Row.SourceID}, a.Identity, *src.GCP.ServiceAccountEmail)
+		}
 		if a.Google == nil {
 			return federation.Token{}, provider.Errorf(provider.StatusNotConfigured, "federation_off",
 				"gcp: outbound identity federation is not configured in this cell")

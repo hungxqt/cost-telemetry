@@ -2,7 +2,7 @@
 
 [English](README.md) · **Tiếng Việt**
 
-**Nền tảng FinOps đọc dữ liệu chi phí của AWS, Azure và Google Cloud: chi phí, bất thường, tối ưu, chargeback và báo cáo, với quyền chỉ đọc vào account của khách.** Cell chạy trên AWS; cell dedicated cũng chạy được trong subscription Azure của khách ([ADR-0015](docs/adr/0015-cloud-neutral-hosting-azure-cell.md), [runbook](docs/runbooks/azure-cell.md)). Thiết kế đa cloud ở [docs/multicloud.md](docs/multicloud.md).
+**Nền tảng FinOps đọc dữ liệu chi phí của AWS, Azure và Google Cloud: chi phí, bất thường, tối ưu, chargeback và báo cáo, với quyền chỉ đọc vào account của khách.** Cell chạy trên AWS; cell dedicated cũng chạy được trong subscription Azure ([ADR-0015](docs/adr/0015-cloud-neutral-hosting-azure-cell.md), [runbook](docs/runbooks/azure-cell.md)) hoặc project Google Cloud của khách ([ADR-0016](docs/adr/0016-gcp-cell.md), [runbook](docs/runbooks/gcp-cell.md)). Thiết kế đa cloud ở [docs/multicloud.md](docs/multicloud.md).
 
 [![ci](https://github.com/hungxqt/cost-telemetry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hungxqt/cost-telemetry/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)
@@ -93,7 +93,7 @@ flowchart LR
     pg -.->|"audit export mỗi giờ"| worm[("S3 Object Lock")]
 ```
 
-Một repo, một module Go, năm entrypoint: `api`, `worker`, `ingest`, `agent`, `migrate`. Cell trên AWS dùng chung module Terraform `cell` cho mọi mô hình triển khai; cell dedicated trên Azure dùng `cell-azure`. Chi tiết ở [docs/architecture.md](docs/architecture.md) và các [ADR](docs/adr/README.md); bản tóm tắt tiếng Anh ở [docs/architecture.en.md](docs/architecture.en.md).
+Một repo, một module Go, năm entrypoint: `api`, `worker`, `ingest`, `agent`, `migrate`. Cell trên AWS dùng chung module Terraform `cell` cho mọi mô hình triển khai; cell dedicated trên Azure dùng `cell-azure`, trên Google Cloud dùng `cell-gcp`. Chi tiết ở [docs/architecture.md](docs/architecture.md) và các [ADR](docs/adr/README.md); bản tóm tắt tiếng Anh ở [docs/architecture.en.md](docs/architecture.en.md).
 
 ## Các quyết định thiết kế chính
 
@@ -122,6 +122,7 @@ Sản phẩm được làm theo tám giai đoạn. Báo cáo của mỗi giai đ
 | 7. Sẵn sàng production | Load test, cache mart, diễn tập khôi phục có kiểm toàn vẹn, kiểm chứng NFR, phạm vi pentest, mô hình chi phí | [phase-7](docs/phase-7-report.md), [kiểm chứng NFR](docs/production-readiness.md) |
 | Đa cloud | Nguồn Azure và Google Cloud, snapshot và quy tắc chồng lấn, phân tích theo provider, chính sách dữ liệu, quy đổi tiền tệ, tenant role trong Terraform, template cho khách | [multicloud](docs/multicloud.md) |
 | Hosting trên Azure | Cell dedicated trên Azure: Container Apps, PostgreSQL Flexible Server đăng nhập bằng Microsoft Entra, Blob Storage, Key Vault, mỗi vai trò một managed identity ([ADR-0015](docs/adr/0015-cloud-neutral-hosting-azure-cell.md)) | [runbook](docs/runbooks/azure-cell.md) |
+| Hosting trên Google Cloud | Cell dedicated trên Google Cloud: Cloud Run service, worker pool và job, Cloud SQL for PostgreSQL đăng nhập bằng IAM, Cloud Storage, Secret Manager, HTTPS load balancer với Cloud Armor, mỗi vai trò một service account ([ADR-0016](docs/adr/0016-gcp-cell.md)) | [runbook](docs/runbooks/gcp-cell.md) |
 
 Load test với 100 account × 13 tháng (1,9 triệu dòng CUR, 1,59 triệu dòng mart), một task API và PostgreSQL 18: một lượt ingest đầy đủ mất 98 giây, API đọc đạt p95 16 ms ở 100 request/giây với 0 lỗi (371 ms khi cache còn trống). Cách đo và kết quả ở [docs/runbooks/load-test.md](docs/runbooks/load-test.md).
 
@@ -132,11 +133,11 @@ Load test với 100 account × 13 tháng (1,9 triệu dòng CUR, 1,59 triệu d�
 | Backend | Go là ngôn ngữ backend duy nhất ([ADR-0009](docs/adr/0009-language-and-runtime.md)). CGO chỉ dùng trong `ingest` (DuckDB) |
 | Database | PostgreSQL 18, pgx, sqlc, goose; Row Level Security cho mọi bảng của tenant |
 | Dữ liệu | Parquet trên S3; transform SQL trên DuckDB nhúng ([ADR-0004](docs/adr/0004-ingest-and-lake-format.md)) |
-| Hàng đợi | Job trên PostgreSQL (`FOR UPDATE SKIP LOCKED`) và, cho pipeline, Step Functions trên AWS hoặc Container Apps Jobs trên Azure ([ADR-0003](docs/adr/0003-async-jobs-and-orchestration.md)) |
+| Hàng đợi | Job trên PostgreSQL (`FOR UPDATE SKIP LOCKED`) và, cho pipeline, Step Functions trên AWS, Container Apps Jobs trên Azure hoặc Cloud Run jobs trên Google Cloud ([ADR-0003](docs/adr/0003-async-jobs-and-orchestration.md)) |
 | AI | Amazon Bedrock Converse với tool use, viết trực tiếp bằng Go; chỉ in-Region khi chưa có phê duyệt ([ADR-0006](docs/adr/0006-llm-access.md)) |
 | Báo cáo | excelize (Excel), maroto (PDF) với font Noto Sans nhúng sẵn ([ADR-0013](docs/adr/0013-reports-chargeback-tickets.md)) |
 | Frontend | React 19, TypeScript, Vite; SPA tĩnh do API phục vụ, type sinh từ OpenAPI. Bộ component và một stylesheet riêng (không dùng UI framework, không có inline style dưới CSP chặt), có giao diện sáng và tối |
-| Hạ tầng | Terraform (module `cell`, `cell-azure`, `github-oidc`, `customer-read-role`, `state-backend`). AWS: ECS Fargate, RDS, S3, KMS, WAF. Azure: Container Apps, PostgreSQL Flexible Server, Blob Storage, Key Vault. Template cho khách: CloudFormation (AWS), Bicep (Azure), Terraform (Google Cloud) |
+| Hạ tầng | Terraform (module `cell`, `cell-azure`, `cell-gcp`, `github-oidc`, `customer-read-role`, `state-backend`). AWS: ECS Fargate, RDS, S3, KMS, WAF. Azure: Container Apps, PostgreSQL Flexible Server, Blob Storage, Key Vault. Google Cloud: Cloud Run, Cloud SQL, Cloud Storage, Secret Manager, Cloud Armor. Template cho khách: CloudFormation (AWS), Bicep (Azure), Terraform (Google Cloud) |
 | Nguồn dữ liệu cloud | AWS SDK for Go v2 cho AWS. Azure và Google Cloud qua client REST nhỏ viết bằng thư viện chuẩn (không dùng SDK), với token liên kết ngắn hạn từ `sts:GetWebIdentityToken` ([ADR-0014](docs/adr/0014-multi-cloud-data-providers.md)) |
 | CI/CD | GitHub Actions với OIDC, action ghim theo SHA, image ghim theo digest |
 
@@ -180,7 +181,7 @@ CI chạy 11 job trên mỗi push và pull request:
 - integration test trên PostgreSQL thật;
 - kiểm code sinh bởi sqlc;
 - web: type khớp OpenAPI, lint, typecheck, test, build, npm audit;
-- Terraform: fmt, validate, test với provider AWS, Azure và Google giả, cho các module `cell`, `cell-azure` và template Google Cloud của khách;
+- Terraform: fmt, validate, test với provider AWS, Azure và Google giả, cho các module `cell`, `cell-azure`, `cell-gcp` và template Google Cloud của khách;
 - build image `backend` và `ingest`;
 - transform trên linux/arm64;
 - Trivy (lỗ hổng, secret, cấu hình);
@@ -206,8 +207,8 @@ internal/
   archtest/          test kiến trúc
 api/openapi/         hợp đồng HTTP dùng chung Go ↔ TypeScript
 web/                 SPA (React + TypeScript)
-infra/modules/       cell, cell-azure, github-oidc, customer-read-role, state-backend
-infra/stacks/        state-backend, ci-access, cell, cell-azure
+infra/modules/       cell, cell-azure, cell-gcp, github-oidc, customer-read-role, state-backend
+infra/stacks/        state-backend, ci-access, cell, cell-azure, cell-gcp
 deploy/customer/     template cho khách: CloudFormation (AWS), Bicep (Azure), Terraform (Google Cloud)
 tools/loadtest/      công cụ load test (không nằm trong image)
 docs/                tài liệu tiếng Việt: yêu cầu, kiến trúc, ADR, runbook, báo cáo
@@ -220,13 +221,13 @@ docs/                tài liệu tiếng Việt: yêu cầu, kiến trúc, ADR, 
 | [requirements.md](docs/requirements.md) | Mục tiêu, người dùng, chức năng F01–F20, yêu cầu phi chức năng |
 | [architecture.md](docs/architecture.md) | Thành phần, luồng chính, đa tenant, dữ liệu, bảo mật, vận hành |
 | [architecture.en.md](docs/architecture.en.md) | Bản tóm tắt kiến trúc bằng tiếng Anh |
-| [adr/](docs/adr/README.md) | 15 quyết định kiến trúc |
+| [adr/](docs/adr/README.md) | 16 quyết định kiến trúc |
 | [multicloud.md](docs/multicloud.md) | Azure và Google Cloud: ma trận tính năng, mô hình dữ liệu, danh tính, chống tính trùng, đối soát, tiền tệ, chính sách dữ liệu, trạng thái kiểm chứng |
 | [roadmap.md](docs/roadmap.md) | Giai đoạn, effort, rủi ro |
 | [open-decisions.md](docs/open-decisions.md) | Quyết định đã chốt và còn mở |
 | [development.md](docs/development.md) | Môi trường, chạy local, kiểm thử, cấu hình `CT_*`, triển khai lần đầu |
 | [production-readiness.md](docs/production-readiness.md) | Cách kiểm từng yêu cầu phi chức năng và bằng chứng trong repo |
-| [runbooks/](docs/runbooks) | SSO, thông báo, break-glass, trợ lý AI, khoá kỳ, ticket, load test, khôi phục, cài Customer-Hosted, cell trên Azure, sự cố bảo mật, nguồn Azure và Google Cloud |
+| [runbooks/](docs/runbooks) | SSO, thông báo, break-glass, trợ lý AI, khoá kỳ, ticket, load test, khôi phục, cài Customer-Hosted, cell trên Azure và Google Cloud, sự cố bảo mật, nguồn Azure và Google Cloud |
 
 ## Bảo mật
 
@@ -234,7 +235,8 @@ docs/                tài liệu tiếng Việt: yêu cầu, kiến trúc, ADR, 
   - TLS 1.3 ở ALB, WAF, KMS key riêng cho mỗi cell, xác thực IAM vào RDS;
   - không có ECS Exec, container chỉ đọc, image distroless ghim theo digest;
   - quyền IAM tối thiểu cho từng task;
-  - trên Azure: đăng nhập PostgreSQL bằng Microsoft Entra, không shared key hay mật khẩu, private endpoint, mỗi vai trò một managed identity, container audit ghi một lần ([ADR-0015](docs/adr/0015-cloud-neutral-hosting-azure-cell.md)).
+  - trên Azure: đăng nhập PostgreSQL bằng Microsoft Entra, không shared key hay mật khẩu, private endpoint, mỗi vai trò một managed identity, container audit ghi một lần ([ADR-0015](docs/adr/0015-cloud-neutral-hosting-azure-cell.md));
+  - trên Google Cloud: đăng nhập Cloud SQL bằng IAM qua private IP, kiểm theo CA riêng của instance, không key hay mật khẩu, Cloud Armor trước API chỉ nhận traffic từ load balancer, mỗi vai trò một service account, bucket audit có retention policy đã khoá ([ADR-0016](docs/adr/0016-gcp-cell.md)).
 - Chống CSRF, CSP chặt, cookie `Secure`/`HttpOnly`/`SameSite`. Mặc định từ chối với mọi route.
 - Webhook chỉ gửi tới host trong allow-list, không theo redirect.
 - Không lưu bí mật cho Azure hay Google Cloud: mỗi nguồn có audience token riêng, token chỉ sống năm phút, và trong cell dùng chung, task ingest của mỗi tenant chạy bằng IAM role của tenant đó. Dữ liệu Azure và Google Cloud chỉ được chép khi chính sách dữ liệu của tenant cho phép. Mô hình mối đe doạ: [docs/multicloud.md](docs/multicloud.md#13-mô-hình-mối-đe-doạ).

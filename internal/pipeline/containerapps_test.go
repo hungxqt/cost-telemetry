@@ -28,9 +28,9 @@ func TestKickStartsTheSavedTemplate(t *testing.T) {
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer srv.Close()
-	s := ContainerAppsStarter{JobID: testJobID, Endpoint: srv.URL, HTTP: srv.Client(),
+	s := ContainerAppsJob{JobID: testJobID, Endpoint: srv.URL, HTTP: srv.Client(),
 		Token: func(context.Context) (string, error) { return "arm", nil }}
-	if err := s.kick(context.Background()); err != nil {
+	if err := s.Kick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	// No containers or initContainers field: an override needs jobs/write.
@@ -47,17 +47,17 @@ func TestKickErrors(t *testing.T) {
 	}))
 	defer srv.Close()
 	tok := func(context.Context) (string, error) { return "arm", nil }
-	s := ContainerAppsStarter{JobID: testJobID, Endpoint: srv.URL, HTTP: srv.Client(), Token: tok}
-	if err := s.kick(context.Background()); err == nil || !strings.Contains(err.Error(), "403 AuthorizationFailed") {
+	s := ContainerAppsJob{JobID: testJobID, Endpoint: srv.URL, HTTP: srv.Client(), Token: tok}
+	if err := s.Kick(context.Background()); err == nil || !strings.Contains(err.Error(), "403 AuthorizationFailed") {
 		t.Fatalf("forbidden: %v", err)
 	}
 	for _, bad := range []string{"", "https://evil.example.com/x", testJobID + "/../../x", testJobID + "?x=1"} {
-		s := ContainerAppsStarter{JobID: bad, Endpoint: srv.URL, HTTP: srv.Client(), Token: tok}
-		if err := s.kick(context.Background()); err == nil || !strings.Contains(err.Error(), "invalid job resource ID") {
+		s := ContainerAppsJob{JobID: bad, Endpoint: srv.URL, HTTP: srv.Client(), Token: tok}
+		if err := s.Kick(context.Background()); err == nil || !strings.Contains(err.Error(), "invalid job resource ID") {
 			t.Errorf("job ID %q: %v", bad, err)
 		}
 	}
-	if err := (ContainerAppsStarter{}).queue(context.Background(), "t", ExecutePayload{RunID: "bad id"}); err == nil {
+	if err := (QueueStarter{}).queue(context.Background(), "t", ExecutePayload{RunID: "bad id"}); err == nil {
 		t.Fatal("an invalid run ID was queued")
 	}
 }
@@ -79,5 +79,42 @@ func TestExecuteHandlerRejectsBadPayloads(t *testing.T) {
 	}
 	if err := h(context.Background(), jobs.Job{Payload: []byte(`{}`)}); err == nil || !jobs.IsPermanent(err) {
 		t.Errorf("no tenant: %v", err)
+	}
+}
+
+func TestCloudRunJobRunsWithoutOverrides(t *testing.T) {
+	const name = "projects/contoso-costs/locations/asia-southeast1/jobs/ct-a-prod-ingest"
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		switch {
+		case r.Header.Get("Authorization") != "Bearer goog":
+			w.WriteHeader(http.StatusUnauthorized)
+		case r.Method == http.MethodPost && r.URL.Path == "/v2/"+name+":run":
+			_, _ = io.WriteString(w, `{"name":"projects/contoso-costs/locations/asia-southeast1/operations/1"}`)
+		default:
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"error":{"code":403,"status":"PERMISSION_DENIED"}}`)
+		}
+	}))
+	defer srv.Close()
+	tok := func(context.Context) (string, error) { return "goog", nil }
+	j := CloudRunJob{Name: name, Endpoint: srv.URL, HTTP: srv.Client(), Token: tok}
+	if err := j.Kick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(body), &m); err != nil || len(m) != 0 {
+		t.Fatalf("run body = %q, want {} (no overrides)", body)
+	}
+	j.Name = "projects/contoso-costs/locations/asia-southeast1/jobs/other"
+	if err := j.Kick(context.Background()); err == nil || !strings.Contains(err.Error(), "403 PERMISSION_DENIED") {
+		t.Fatalf("forbidden: %v", err)
+	}
+	for _, bad := range []string{"", testJobID, name + "/../x", "projects/x/locations/asia-southeast1/jobs/j", name + ":run"} {
+		if err := (CloudRunJob{Name: bad, Endpoint: srv.URL, Token: tok}).Kick(context.Background()); err == nil || !strings.Contains(err.Error(), "invalid Cloud Run job name") {
+			t.Errorf("job %q: %v", bad, err)
+		}
 	}
 }

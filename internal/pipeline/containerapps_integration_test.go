@@ -18,9 +18,9 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/pipeline"
 )
 
-// TestContainerAppsStarterQueuesOnce: the run is queued once per run ID, a
-// failed start keeps it queued, and a drain runs it.
-func TestContainerAppsStarterQueuesOnce(t *testing.T) {
+// TestQueueStarterQueuesOnce: the run is queued once per run ID, a failed
+// start keeps it queued, and a drain runs it.
+func TestQueueStarterQueuesOnce(t *testing.T) {
 	e := dbtest.New(t)
 	ctx := context.Background()
 	tenant := e.Tenant(t, "tenant-a")
@@ -31,9 +31,9 @@ func TestContainerAppsStarterQueuesOnce(t *testing.T) {
 	}))
 	defer srv.Close()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	s := pipeline.ContainerAppsStarter{Pool: e.App, Endpoint: srv.URL, HTTP: srv.Client(), Logger: logger,
+	s := pipeline.QueueStarter{Pool: e.App, Logger: logger, Kicker: pipeline.ContainerAppsJob{Endpoint: srv.URL, HTTP: srv.Client(),
 		JobID: "/subscriptions/12345678-1234-1234-1234-123456789012/resourceGroups/rg/providers/Microsoft.App/jobs/ct-ingest",
-		Token: func(context.Context) (string, error) { return "arm", nil }}
+		Token: func(context.Context) (string, error) { return "arm", nil }}}
 	for range 2 {
 		if err := s.Start(ctx, tenant, "job-42", "manual"); err != nil {
 			t.Fatalf("a failed start must not fail the request: %v", err)

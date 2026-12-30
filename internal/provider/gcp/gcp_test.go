@@ -14,6 +14,7 @@ import (
 
 	"github.com/parquet-go/parquet-go"
 
+	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/federation"
 	"github.com/hungxqt/cost-telemetry/internal/provider"
 )
@@ -176,5 +177,44 @@ func TestLabelsJSON(t *testing.T) {
 	bad := "{"
 	if _, err := LabelsJSON(&bad); err == nil {
 		t.Error("malformed labels must fail")
+	}
+}
+
+func TestCellIdentityReadsOrImpersonates(t *testing.T) {
+	const sa = "ct-cost-read@contoso-billing.iam.gserviceaccount.com"
+	var impersonated atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer cell-token" || r.URL.Path != "/projects/-/serviceAccounts/"+sa+":generateAccessToken" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		impersonated.Add(1)
+		_, _ = io.WriteString(w, `{"accessToken":"customer-token","expireTime":"`+time.Now().Add(time.Hour).UTC().Format(time.RFC3339)+`"}`)
+	}))
+	defer srv.Close()
+	cell := func(context.Context) (federation.Token, error) {
+		return federation.NewToken("cell-token", time.Now().Add(time.Hour)), nil
+	}
+	a := Adapter{Identity: cell, Google: &federation.Google{HTTP: srv.Client(), CredentialsURL: srv.URL, Cache: &federation.Cache{}}}
+	direct := provider.Source{Row: dbgen.CtDataSource{SourceID: "g1", Kind: "gcp_focus", Provider: "gcp"}, GCP: &dbgen.CtDataSourceGcp{}}
+	tok, err := a.Token(direct)(context.Background())
+	if err != nil || tok.Value() != "cell-token" {
+		t.Fatalf("direct: %q, %v", tok.Value(), err)
+	}
+	email := sa
+	viaSA := provider.Source{Row: dbgen.CtDataSource{SourceID: "g2", Kind: "gcp_focus", Provider: "gcp"}, GCP: &dbgen.CtDataSourceGcp{ServiceAccountEmail: &email}}
+	for range 2 {
+		tok, err = a.Token(viaSA)(context.Background())
+		if err != nil || tok.Value() != "customer-token" {
+			t.Fatalf("impersonated: %q, %v", tok.Value(), err)
+		}
+	}
+	if impersonated.Load() != 1 {
+		t.Fatalf("impersonation calls = %d, want 1 (cached)", impersonated.Load())
+	}
+	bad := "not-an-email"
+	viaSA.GCP.ServiceAccountEmail = &bad
+	if _, err := a.Token(viaSA)(context.Background()); err == nil {
+		t.Fatal("an invalid service account was impersonated")
 	}
 }

@@ -43,6 +43,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/db"
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/events"
+	"github.com/hungxqt/cost-telemetry/internal/gcpid"
 	"github.com/hungxqt/cost-telemetry/internal/identity"
 	"github.com/hungxqt/cost-telemetry/internal/jobs"
 	"github.com/hungxqt/cost-telemetry/internal/notify"
@@ -131,8 +132,19 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 		}
 		// The run is queued in this cell's database and the ingest job drains it
 		// (ADR-0015).
-		starter := pipeline.ContainerAppsStarter{Pool: pool, JobID: wcfg.PipelineJobID, Logger: rt.Logger,
-			Token: rt.Identity.Bearer(azureid.ResourceManagement)}
+		starter := pipeline.QueueStarter{Pool: pool, Logger: rt.Logger,
+			Kicker: pipeline.ContainerAppsJob{JobID: wcfg.PipelineJobID, Token: rt.Identity.Bearer(azureid.ResourceManagement)}}
+		handlers[pipeline.JobKind] = pipeline.JobHandler(starter)
+		handlers[sources.CheckJobKind] = pipeline.CheckJobHandler(starter)
+	}
+	if wcfg.PipelineStarter == "cloudrun" {
+		if rt.Google == nil {
+			return errors.New("CT_PIPELINE_STARTER=cloudrun requires CT_CLOUD=gcp")
+		}
+		// The run is queued in this cell's database and the ingest job drains it
+		// (ADR-0016).
+		starter := pipeline.QueueStarter{Pool: pool, Logger: rt.Logger,
+			Kicker: pipeline.CloudRunJob{Name: wcfg.PipelineJobID, Token: rt.Google.Bearer(gcpid.ScopeCloudPlatform)}}
 		handlers[pipeline.JobKind] = pipeline.JobHandler(starter)
 		handlers[sources.CheckJobKind] = pipeline.CheckJobHandler(starter)
 	}
@@ -230,6 +242,14 @@ func openArchive(uri string, rt *app.Runtime, loadAWS func() (aws.Config, error)
 	if err != nil {
 		return nil, err
 	}
+	if loc.Scheme == "gs" {
+		if rt.Google == nil {
+			return nil, errors.New("a gs:// audit archive requires CT_CLOUD=gcp")
+		}
+		// The bucket's locked retention policy refuses to replace or delete an
+		// object younger than the retention period.
+		return blob.NewGCS(loc, rt.Google.Bearer(gcpid.ScopeCloudPlatform), nil)
+	}
 	if loc.Scheme == "azblob" {
 		if rt.Identity == nil {
 			return nil, errors.New("an azblob:// audit archive requires CT_CLOUD=azure")
@@ -271,6 +291,9 @@ func newMailer(ctx context.Context, n config.Notify, rt *app.Runtime, lookup con
 			res := &secretref.Resolver{Lookup: lookup}
 			if strings.HasPrefix(n.SMTPPasswordRef, "azure-kv:") && rt.Identity != nil {
 				res.KeyVault = rt.Identity.Bearer(azureid.ResourceKeyVault)
+			}
+			if strings.HasPrefix(n.SMTPPasswordRef, "gcp-sm:") && rt.Google != nil {
+				res.SecretManager = rt.Google.Bearer(gcpid.ScopeCloudPlatform)
 			}
 			if strings.HasPrefix(n.SMTPPasswordRef, "aws-sm:") {
 				c, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(n.AWSRegion))

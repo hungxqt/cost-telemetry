@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -19,8 +20,9 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
 
-// ExecuteKind is the job that an ingest job execution of an Azure cell
-// runs in its own process (ADR-0015): one pipeline run or connection test.
+// ExecuteKind is the job that an ingest job execution of an Azure or GCP
+// cell runs in its own process (ADR-0015, ADR-0016): one pipeline run or
+// connection test.
 const ExecuteKind = "pipeline.execute"
 
 // ContainerAppsAPIVersion is the Container Apps ARM version of Jobs - Start.
@@ -34,35 +36,34 @@ type ExecutePayload struct {
 	SourceID string `json:"source_id,omitempty"`
 }
 
-// ContainerAppsStarter queues the run as an ExecuteKind job and starts an
-// execution of the cell's ingest Container Apps job, which drains the queue.
-// The start request carries no template override, so the worker's identity
-// needs only Microsoft.App/jobs/start/action and cannot change what the job
-// runs. The run ID is the dedupe key of the queued job: queuing the same run
-// twice keeps one job.
-type ContainerAppsStarter struct {
-	Pool *pgxpool.Pool
-	// JobID is the ARM resource ID of the ingest job.
-	JobID string
-	// Token returns an Azure Resource Manager access token.
-	Token  func(context.Context) (string, error)
-	HTTP   *http.Client
+// Kicker starts one execution of the cell's ingest job with its saved
+// configuration.
+type Kicker interface {
+	Kick(ctx context.Context) error
+}
+
+// QueueStarter queues the run as an ExecuteKind job and starts an execution
+// of the ingest job, which drains the queue. The start request carries no
+// override, so the worker's identity needs only the permission to start the
+// job and cannot change what it runs. The run ID is the dedupe key of the
+// queued job: queuing the same run twice keeps one job.
+type QueueStarter struct {
+	Pool   *pgxpool.Pool
+	Kicker Kicker
 	Logger *slog.Logger
-	// Endpoint is https://management.azure.com; overridden in tests only.
-	Endpoint string
 }
 
 // Start implements Starter.
-func (s ContainerAppsStarter) Start(ctx context.Context, tenant tenancy.ID, runID, trigger string) error {
+func (s QueueStarter) Start(ctx context.Context, tenant tenancy.ID, runID, trigger string) error {
 	return s.queue(ctx, tenant, ExecutePayload{Mode: "run", RunID: runID, Trigger: trigger})
 }
 
 // StartCheck implements CheckStarter.
-func (s ContainerAppsStarter) StartCheck(ctx context.Context, tenant tenancy.ID, runID, sourceID string) error {
+func (s QueueStarter) StartCheck(ctx context.Context, tenant tenancy.ID, runID, sourceID string) error {
 	return s.queue(ctx, tenant, ExecutePayload{Mode: "check", RunID: runID, Trigger: "manual", SourceID: sourceID})
 }
 
-func (s ContainerAppsStarter) queue(ctx context.Context, tenant tenancy.ID, p ExecutePayload) error {
+func (s QueueStarter) queue(ctx context.Context, tenant tenancy.ID, p ExecutePayload) error {
 	if !runIDPattern.MatchString(p.RunID) {
 		return fmt.Errorf("pipeline: invalid run id %q", p.RunID)
 	}
@@ -78,35 +79,76 @@ func (s ContainerAppsStarter) queue(ctx context.Context, tenant tenancy.ID, p Ex
 	// The run is queued. If the start request fails, the scheduled drain
 	// execution picks it up; returning an error here would retry this job
 	// with a new run ID and run the pipeline twice.
-	if err := s.kick(ctx); err != nil && s.Logger != nil {
+	if err := s.Kicker.Kick(ctx); err != nil && s.Logger != nil {
 		s.Logger.WarnContext(ctx, "could not start the ingest job; the scheduled drain will run the queued run",
 			slog.String("run_id", p.RunID), slog.Any("error", err))
 	}
 	return nil
 }
 
-// kick starts one execution of the ingest job with its saved template.
-func (s ContainerAppsStarter) kick(ctx context.Context) error {
-	if !strings.HasPrefix(s.JobID, "/subscriptions/") || strings.Contains(s.JobID, "..") || strings.ContainsAny(s.JobID, "?#") {
-		return fmt.Errorf("pipeline: invalid job resource ID %q", s.JobID)
+// ContainerAppsJob starts an Azure Container Apps job (ADR-0015). Starting
+// without a template override needs only Microsoft.App/jobs/start/action.
+type ContainerAppsJob struct {
+	// JobID is the ARM resource ID of the ingest job.
+	JobID string
+	// Token returns an Azure Resource Manager access token.
+	Token func(context.Context) (string, error)
+	HTTP  *http.Client
+	// Endpoint is https://management.azure.com; overridden in tests only.
+	Endpoint string
+}
+
+// Kick implements Kicker.
+func (j ContainerAppsJob) Kick(ctx context.Context) error {
+	if !strings.HasPrefix(j.JobID, "/subscriptions/") || strings.Contains(j.JobID, "..") || strings.ContainsAny(j.JobID, "?#") {
+		return fmt.Errorf("pipeline: invalid job resource ID %q", j.JobID)
 	}
-	tok, err := s.Token(ctx)
-	if err != nil {
-		return fmt.Errorf("management token: %w", err)
-	}
-	endpoint := s.Endpoint
+	endpoint := j.Endpoint
 	if endpoint == "" {
 		endpoint = "https://management.azure.com"
 	}
 	// An empty object: an empty containers array would count as an override.
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		endpoint+s.JobID+"/start?api-version="+ContainerAppsAPIVersion, strings.NewReader("{}"))
+	return post(ctx, j.HTTP, j.Token, endpoint+j.JobID+"/start?api-version="+ContainerAppsAPIVersion, http.StatusOK, http.StatusAccepted)
+}
+
+var cloudRunJobPattern = regexp.MustCompile(`^projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/locations/[a-z]+-[a-z]+[0-9]+/jobs/[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// CloudRunJob starts a Cloud Run job (ADR-0016). Running without overrides
+// needs only run.jobs.run; overrides would also need run.jobs.runWithOverrides.
+type CloudRunJob struct {
+	// Name is projects/<project>/locations/<region>/jobs/<job>.
+	Name string
+	// Token returns a Google access token.
+	Token func(context.Context) (string, error)
+	HTTP  *http.Client
+	// Endpoint is https://run.googleapis.com; overridden in tests only.
+	Endpoint string
+}
+
+// Kick implements Kicker.
+func (j CloudRunJob) Kick(ctx context.Context) error {
+	if !cloudRunJobPattern.MatchString(j.Name) {
+		return fmt.Errorf("pipeline: invalid Cloud Run job name %q", j.Name)
+	}
+	endpoint := j.Endpoint
+	if endpoint == "" {
+		endpoint = "https://run.googleapis.com"
+	}
+	return post(ctx, j.HTTP, j.Token, endpoint+"/v2/"+j.Name+":run", http.StatusOK)
+}
+
+// post sends {} to rawURL and accepts the listed statuses.
+func post(ctx context.Context, client *http.Client, token func(context.Context) (string, error), rawURL string, ok ...int) error {
+	tok, err := token(ctx)
+	if err != nil {
+		return fmt.Errorf("access token: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rawURL, strings.NewReader("{}"))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Content-Type", "application/json")
-	client := s.HTTP
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
@@ -115,21 +157,28 @@ func (s ContainerAppsStarter) kick(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusAccepted {
-		return nil
+	for _, s := range ok {
+		if resp.StatusCode == s {
+			return nil
+		}
 	}
 	var e struct {
 		Error struct {
-			Code string `json:"code"`
+			Code   json.RawMessage `json:"code"`
+			Status string          `json:"status"`
 		} `json:"error"`
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
 	_ = json.Unmarshal(raw, &e)
-	return fmt.Errorf("start job: %d %s", resp.StatusCode, e.Error.Code)
+	detail := e.Error.Status
+	if detail == "" {
+		detail = strings.Trim(string(e.Error.Code), `"`)
+	}
+	return fmt.Errorf("start job: %d %s", resp.StatusCode, detail)
 }
 
 // ExecuteHandler runs ExecuteKind jobs in the calling process, the ingest
-// job execution of an Azure cell.
+// job execution of an Azure or GCP cell.
 func ExecuteHandler(p *Pipeline) jobs.Handler {
 	return func(ctx context.Context, job jobs.Job) error {
 		tenant, err := tenancy.FromContext(ctx)

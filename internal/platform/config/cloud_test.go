@@ -31,7 +31,7 @@ func TestLoadHosting(t *testing.T) {
 		"ai":         {map[string]string{"CT_AI_ENABLED": "true"}, "CT_AI_ENABLED"},
 		"ses":        {map[string]string{"CT_NOTIFY_EMAIL_TRANSPORT": "ses"}, "CT_NOTIFY_EMAIL_TRANSPORT"},
 		"event bus":  {map[string]string{"CT_EVENT_BUS_ARN": "arn:aws:events:x"}, "CT_EVENT_BUS_ARN"},
-		"cloud":      {map[string]string{"CT_CLOUD": "gcp"}, "CT_CLOUD"},
+		"cloud":      {map[string]string{"CT_CLOUD": "oracle"}, "CT_CLOUD"},
 	} {
 		vars := map[string]string{}
 		for k, v := range ok {
@@ -97,5 +97,52 @@ func TestWorkerContainerAppsStarter(t *testing.T) {
 		if _, err := LoadWorker(env(map[string]string{"CT_PIPELINE_STARTER": "containerapps", "CT_PIPELINE_JOB_ID": bad})); err == nil {
 			t.Errorf("job ID %q accepted", bad)
 		}
+	}
+}
+
+func TestGCPHostingDatabaseAndStarter(t *testing.T) {
+	if h, err := LoadHosting(env(map[string]string{"CT_CLOUD": "gcp", "CT_CELL_DEDICATED": "true"}), EnvProd); err != nil || h.Cloud != CloudGCP {
+		t.Fatalf("gcp = %+v, %v", h, err)
+	}
+	for name, vars := range map[string]map[string]string{
+		"pooled":     {"CT_CLOUD": "gcp"},
+		"federation": {"CT_CLOUD": "gcp", "CT_CELL_DEDICATED": "true", "CT_FEDERATION_ENABLED": "true"},
+		"ai":         {"CT_CLOUD": "gcp", "CT_CELL_DEDICATED": "true", "CT_AI_ENABLED": "true"},
+	} {
+		if _, err := LoadHosting(env(vars), EnvProd); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	d, err := LoadDatabase(env(map[string]string{
+		"CT_MIGRATION_DATABASE_URL":  "postgres://ct-a-prod-migrate%40contoso-costs.iam@10.1.0.3:5432/ct?sslmode=require",
+		"CT_MIGRATION_DATABASE_AUTH": "cloudsql_iam", "CT_MIGRATION_DATABASE_ROLE": "ct_owner",
+	}), "CT_MIGRATION_DATABASE")
+	if err != nil || d.Auth != "cloudsql_iam" || d.Role != "ct_owner" {
+		t.Fatalf("cloudsql_iam = %+v, %v", d, err)
+	}
+	for name, extra := range map[string]map[string]string{
+		"password": {"CT_DATABASE_AUTH": "cloudsql_iam", "CT_DATABASE_PASSWORD": "x"},
+		"bad role": {"CT_DATABASE_ROLE": "postgres; drop"},
+	} {
+		vars := map[string]string{"CT_DATABASE_URL": "postgres://u@h/ct?sslmode=require"}
+		for k, v := range extra {
+			vars[k] = v
+		}
+		if _, err := LoadDatabase(env(vars), "CT_DATABASE"); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	const job = "projects/contoso-costs/locations/asia-southeast1/jobs/ct-a-prod-ingest"
+	w, err := LoadWorker(env(map[string]string{"CT_PIPELINE_STARTER": "cloudrun", "CT_PIPELINE_JOB_ID": job, "CT_AUDIT_ARCHIVE_URI": "gs://ct-a-prod-audit"}))
+	if err != nil || w.PipelineJobID != job {
+		t.Fatalf("cloudrun = %+v, %v", w, err)
+	}
+	for _, bad := range []string{"", testJobID, job + "/../x", "projects/x/locations/asia-southeast1/jobs/j"} {
+		if _, err := LoadWorker(env(map[string]string{"CT_PIPELINE_STARTER": "cloudrun", "CT_PIPELINE_JOB_ID": bad})); err == nil {
+			t.Errorf("job %q accepted", bad)
+		}
+	}
+	if _, err := LoadIngest(env(map[string]string{"CT_LAKE_URI": "gs://ct-a-prod-lake"}), EnvProd); err != nil {
+		t.Errorf("gs:// lake: %v", err)
 	}
 }

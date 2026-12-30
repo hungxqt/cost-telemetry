@@ -73,3 +73,42 @@ Theo lượt dùng:
 | Requests của Container Apps | 2 triệu request/tháng miễn phí, sau đó 0,40 USD mỗi triệu | Không áp dụng cho job |
 
 Gắn tag `Project`, `Cell`, `Environment` (có sẵn trong module) vào cost analysis của subscription để đo theo cách ở mục 3.
+
+## 5. Cell trên Google Cloud (ADR-0016)
+
+Theo giá trị mặc định của `infra/modules/cell-gcp` và hai mẫu tfvars. Đơn giá lấy từ trang giá của [Cloud Run](https://cloud.google.com/run/pricing), [Cloud SQL](https://cloud.google.com/sql/pricing), [Cloud Load Balancing](https://cloud.google.com/vpc/network-pricing), [Cloud Armor](https://cloud.google.com/armor/pricing), [Cloud Scheduler](https://cloud.google.com/scheduler/pricing), [Secret Manager](https://cloud.google.com/secret-manager/pricing) và [Cloud Observability](https://cloud.google.com/stackdriver/pricing) (USD, ngày 2026-12-29). Các trang này hiển thị giá `us-central1` (Tier 1), nên bảng dưới tính theo `us-central1`. `asia-southeast1` trong mẫu tfvars thuộc Tier 2 của Cloud Run và có bảng giá Cloud SQL riêng; chọn region đó trên trang giá hoặc Pricing Calculator trước khi báo giá cho khách. Ước tính tháng 730 giờ, tính bằng script, chưa gồm thuế.
+
+| Thành phần | Đơn giá (`us-central1`) | `dev` (mẫu tfvars) | `prod` (mẫu tfvars) |
+|---|---|---|---|
+| Cloud SQL Enterprise, compute | 0,0413 USD/vCPU-giờ, 0,007 USD/GiB-giờ; HA gấp đôi | `db-custom-1-3840`, zonal: 49,31 | `db-custom-2-7680`, HA: 197,25 |
+| Cloud SQL, SSD | 0,000232877 USD/GiB-giờ (HA 0,000465753) | 20 GiB: 3,40 | 50 GiB HA: 17,00 |
+| Cloud Run service `api` (1 vCPU, 1 GiB) | Idle của min instance: 0,0000025 USD/vCPU-giây và /GiB-giây | `api_min_instances = 0`: 0 khi không có request | 1 min instance idle: 13,14 |
+| Cloud Run worker pool `worker` (1 vCPU, 0,5 GiB) | 0,000011244 USD/vCPU-giây, 0,000001235 USD/GiB-giây | 31,17 | 31,17 |
+| Free tier worker pool mỗi billing account | 384.204 vCPU-giây, 728.744 GiB-giây | −5,22 | −5,22 |
+| Job `drain` mỗi giờ (8 vCPU, 32 GiB, tối thiểu 1 phút mỗi lần) | 0,000018 USD/vCPU-giây, 0,000002 USD/GiB-giây | 9,11 | 9,11 |
+| Free tier job mỗi billing account | 240.000 vCPU-giây, 450.000 GiB-giây | −5,22 | −5,22 |
+| Global forwarding rule | 0,025 USD/giờ cho 5 rule đầu | 18,25 | 18,25 |
+| Cloud Armor Standard | 5 USD/policy-tháng, 1 USD/rule-tháng | 7 rule (có allow-list): 12,00 | 6 rule: 11,00 |
+| Cloud Scheduler | 0,10 USD/job-tháng, 3 job đầu miễn phí mỗi billing account | 2 job: 0 | 2 job: 0 |
+| Secret Manager | 6 version đầu miễn phí, sau đó 0,06 USD/version-tháng | 0 | 0 |
+| **Tổng cố định** | | **khoảng 113 USD/tháng** | **khoảng 286 USD/tháng** |
+
+- Địa chỉ IP tĩnh gắn vào forwarding rule không tính phí. Với `edge = external_lb`, bỏ dòng forwarding rule và Cloud Armor; load balancer của khách tính theo bảng giá của nó.
+- `api` dùng billing theo request: khi xử lý request, đơn giá là 0,000024 USD/vCPU-giây và 0,0000025 USD/GiB-giây. Một instance bận suốt tháng tốn 69,64 USD; đó là giới hạn trên của một instance.
+- Job `drain` dùng cấu hình của `ingest`, nên mỗi lần chạy tính tối thiểu 1 phút ở 8 vCPU, 32 GiB dù hàng đợi trống. Giãn `drain_schedule` để giảm phần này.
+- Free tier của Cloud Run tính chung cho mọi project của billing account. Nếu billing account đã dùng hết, bỏ hai dòng free tier.
+- Cloud Monitoring bắt đầu tính phí alerting không sớm hơn 01/09/2027: 0,35 USD mỗi metric reference mỗi tháng, cộng 0,50 USD mỗi triệu điểm trả về. Cell có 5 alert policy, mỗi policy một metric reference: 1,75 USD/tháng cộng phần điểm trả về.
+
+Theo lượt dùng:
+
+| Thành phần | Đơn giá (`us-central1`) | Ghi chú |
+|---|---|---|
+| Job `ingest` (8 vCPU, 32 GiB) | khoảng 0,75 USD mỗi giờ chạy | Volume `/work` trong RAM nằm trong 32 GiB, không tính thêm |
+| Cloud Storage Standard (lake, audit) | 0,000027397 USD/GiB-giờ, khoảng 0,02 USD/GiB-tháng | Thêm phí thao tác; object trong bucket audit không xoá được trước hạn retention |
+| Backup Cloud SQL | 0,000109589 USD/GiB-giờ, khoảng 0,08 USD/GiB-tháng | 14 bản hằng ngày và log cho point-in-time recovery |
+| Load balancer xử lý dữ liệu | 0,008 USD/GiB vào và ra | Cộng phí truyền dữ liệu ra internet |
+| Cloud Armor | 0,75 USD mỗi triệu request | Tính trên request tới policy của backend service |
+| Cloud Logging | 50 GiB đầu mỗi project miễn phí, sau đó 0,50 USD/GiB | VPC Flow Logs của subnet là vended log, 0,25 USD/GiB |
+| Secret Manager | 10.000 lần đọc đầu miễn phí, sau đó 0,03 USD mỗi 10.000 lần | Mỗi lần cấp break-glass thêm một version; huỷ version cũ để không bị tính phí |
+
+Gắn label `project`, `cell`, `environment` (có sẵn trong module) vào báo cáo Cloud Billing để đo theo cách ở mục 3.

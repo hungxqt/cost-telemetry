@@ -23,6 +23,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/db/dbgen"
 	"github.com/hungxqt/cost-telemetry/internal/devdata"
 	"github.com/hungxqt/cost-telemetry/internal/federation"
+	"github.com/hungxqt/cost-telemetry/internal/gcpid"
 	"github.com/hungxqt/cost-telemetry/internal/pipeline"
 	"github.com/hungxqt/cost-telemetry/internal/platform/app"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
@@ -79,6 +80,22 @@ func newAdapters(ctx context.Context, rt *app.Runtime, awsCfg awssdk.Config, cfg
 		byKind[provider.KindAWSCUR2] = unavailable{"aws"}
 		byKind[provider.KindGCPFOCUS] = unavailable{"gcp"}
 	}
+	if rt.Hosting.Cloud == config.CloudGCP {
+		// A GCP cell reads GCP sources with the ingest service account, directly
+		// or by impersonating the source's service account (ADR-0016).
+		google := rt.Google
+		gc.Identity = func(ctx context.Context) (federation.Token, error) {
+			t, err := google.Token(ctx, gcpid.ScopeCloudPlatform)
+			if err != nil {
+				return federation.Token{}, provider.Wrap(provider.StatusUnavailable, "identity_token", err, "gcp: service account token")
+			}
+			return federation.NewToken(t.Value(), t.Expiry), nil
+		}
+		gc.Google = &federation.Google{HTTP: federation.NewHTTPClient(30 * time.Second), Cache: &federation.Cache{}}
+		byKind[provider.KindGCPFOCUS] = gc
+		byKind[provider.KindAWSCUR2] = unavailable{"aws"}
+		byKind[provider.KindAzureFOCUS] = unavailable{"azure"}
+	}
 	return adapterSet{byKind: byKind, aws: awsAdapter, azure: az, gcp: gc}, nil
 }
 
@@ -87,7 +104,7 @@ type unavailable struct{ provider string }
 
 func (u unavailable) err() error {
 	return provider.Errorf(provider.StatusNotConfigured, "hosting",
-		"%s sources are not available in a cell hosted on Azure (ADR-0015)", u.provider)
+		"%s sources are not available in a cell hosted outside AWS (ADR-0015, ADR-0016)", u.provider)
 }
 
 // Collector implements pipeline.Adapter.

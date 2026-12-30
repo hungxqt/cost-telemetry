@@ -127,3 +127,63 @@ func TestKeyVaultGetAndPut(t *testing.T) {
 		t.Fatal("an env reference was written")
 	}
 }
+
+func TestSecretManagerAccessAndAddVersion(t *testing.T) {
+	const ref = "gcp-sm:projects/contoso-costs/secrets/smtp-password/versions/latest"
+	var reads atomic.Int32
+	var added string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer sm-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/projects/contoso-costs/secrets/smtp-password/versions/latest:access":
+			reads.Add(1)
+			_, _ = io.WriteString(w, `{"name":"x","payload":{"data":"czNjcmV0"}}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/projects/contoso-costs/secrets/breakglass:addVersion":
+			var body struct {
+				Payload struct {
+					Data string `json:"data"`
+				} `json:"payload"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			added = body.Payload.Data
+			_, _ = io.WriteString(w, `{"name":"projects/1/secrets/breakglass/versions/2"}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"error":{"code":404,"status":"NOT_FOUND"}}`)
+		}
+	}))
+	defer srv.Close()
+	r := &Resolver{SecretManager: func(context.Context) (string, error) { return "sm-token", nil }, HTTP: &http.Client{Transport: toServer{srv}}}
+	for i := 0; i < 2; i++ {
+		v, err := r.Resolve(context.Background(), ref)
+		if err != nil || v != "s3cret" {
+			t.Fatalf("resolve = %q, %v", v, err)
+		}
+	}
+	if reads.Load() != 1 {
+		t.Fatalf("reads = %d, want 1 (cached)", reads.Load())
+	}
+	if _, err := r.Resolve(context.Background(), "gcp-sm:projects/contoso-costs/secrets/other/versions/3"); err == nil || !strings.Contains(err.Error(), "404 NOT_FOUND") {
+		t.Fatalf("missing secret: %v", err)
+	}
+	if err := r.Put(context.Background(), "gcp-sm:projects/contoso-costs/secrets/breakglass/versions/latest", `{"a":1}`); err != nil {
+		t.Fatal(err)
+	}
+	if added != "eyJhIjoxfQ==" {
+		t.Fatalf("added payload = %q", added)
+	}
+	if err := r.Put(context.Background(), "gcp-sm:projects/contoso-costs/secrets/breakglass/versions/2", "x"); err == nil {
+		t.Fatal("a pinned version was written")
+	}
+	for _, bad := range []string{"gcp-sm:projects/x/secrets/y/versions/latest", "gcp-sm:projects/contoso-costs/secrets/y", "gcp-sm:projects/contoso-costs/secrets/y/versions/0"} {
+		if Valid(bad) {
+			t.Errorf("%q is valid", bad)
+		}
+	}
+	if _, err := (&Resolver{}).Resolve(context.Background(), ref); err == nil || !strings.Contains(err.Error(), "Secret Manager is not configured") {
+		t.Fatalf("without Secret Manager: %v", err)
+	}
+}
