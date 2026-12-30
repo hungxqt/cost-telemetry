@@ -72,3 +72,9 @@
 | Chỉ Excel | Ít việc nhất | Không đáp ứng F15 (PDF) | Thiếu yêu cầu |
 | Lưu file báo cáo trên S3 | Không giới hạn kích thước, Object Lock | Thêm quyền IAM, presigned URL qua VPC endpoint, thêm cấu hình | Chưa cần ở khối lượng hiện tại |
 | Khoá kỳ bằng cách đánh dấu mart | Đơn giản | Mart được dựng lại mỗi lượt ingest, số cũ không giữ được | Trái tiêu chí tái tạo version |
+
+## Bổ sung bởi ADR-0017
+
+- Khi hành động có plan của một playbook, checklist của ticket lấy từ các bước của plan, và phép đo D+1, D+7, D+30 lọc thêm theo Region và `usage_type` mà playbook khai báo; chi phí phát sinh của thay đổi được ghi riêng.
+- Ticket có thêm loại sự kiện `execution` trên timeline.
+- Rollback bằng automation thành công tự chuyển hành động và ticket sang `rolled_back` và huỷ các lần kiểm còn lại.

@@ -12,6 +12,9 @@ Mỗi playbook: dấu hiệu, việc làm ngay, điều tra, khôi phục. Mọi
 | `job_dead` | Job hết số lần thử | Xem log của worker; không phải sự cố bảo mật trừ khi là `audit.export` |
 | `waf_blocked` | WAF chặn ≥ 500 request / 5 phút | §1 |
 | `reconciliation_out_of_tolerance` | Mart lệch Cost Explorer > 0,5% | Không phải sự cố bảo mật; kiểm export và ánh xạ FOCUS |
+| `remediation_unknown` | Execution kết thúc ở `unknown` | §7 |
+| `remediation_failed` | Execution `failed` hoặc `timed_out` | `docs/runbooks/optimization-playbooks.md` mục 7; không phải sự cố bảo mật trừ khi lặp lại bất thường (§8) |
+| `remediation_kill_switch` | Kill switch của một tenant đổi trạng thái | Xác nhận với người đã bật hoặc tắt; nếu không ai nhận, §8 |
 
 ## 1. Đăng nhập bất thường hoặc dò quyền
 
@@ -59,3 +62,25 @@ Mỗi playbook: dấu hiệu, việc làm ngay, điều tra, khôi phục. Mọi
 
 - **Dấu hiệu:** lỗi `KMS.DisabledException` ở RDS, S3, Logs.
 - **Làm ngay:** `aws kms enable-key` hoặc `aws kms cancel-key-deletion` (thời gian chờ xoá: `kms_deletion_window_days`). Tìm người thực hiện qua CloudTrail.
+
+## 7. Execution có kết quả không xác định
+
+- **Dấu hiệu:** alarm `remediation_unknown`; execution ở trạng thái `unknown`; sự kiện `optimization.execution_finished` mức `critical`.
+- **Ý nghĩa:** cell không biết automation đã được bắt đầu hay chưa (lỗi mạng hoặc task chết quanh lời gọi provider, hết 6 lần tra cứu). Tài nguyên có thể đã đổi hoặc chưa. Hệ thống không tự thử lại và giữ khoá trên tài nguyên.
+- **Làm ngay:**
+  1. Không yêu cầu execution mới cho tài nguyên đó.
+  2. Cùng khách tìm automation theo ID execution: AWS `aws ssm describe-automation-executions --filters Key=TagKey,Values=ct-execution-<id>`; Azure job có tên là ID execution; Google Cloud execution có label `ct_execution_id`.
+  3. Đọc trạng thái thật của tài nguyên.
+  4. Người có quyền `actions:execute` giải quyết execution (`POST /api/v1/optimization/executions/{id}/resolution`) với kết quả đúng và lý do. Thao tác này ghi audit `executions.resolved`.
+- **Điều tra:** log của task ingest theo `execution_id`; CloudTrail của khách cho `StartAutomationExecution`.
+
+## 8. Nghi lạm dụng trigger role hoặc cell bị chiếm khi `managed` đang bật
+
+- **Dấu hiệu:** automation được bắt đầu mà không có execution tương ứng; execution không có phê duyệt hợp lệ trong audit; kill switch đổi mà không ai nhận; `permission_denied` tăng trên các route `/optimization/executions`.
+- **Làm ngay, theo thứ tự:**
+  1. **Khách** chặn ở phía mình, không cần cell: đặt parameter `/ct-remediation/automation` thành `blocked` (Azure: biến `CT-AutomationState`; Google Cloud: `automation_state = "blocked"`), hoặc xoá trust của trigger role.
+  2. Bật kill switch của tenant (`remediation:stop`), rồi đặt `remediation.mode = "off"` cho cell và apply: role remediation bị xoá, state machine từ chối mọi thao tác playbook.
+  3. Huỷ các execution đang `running` nếu cần dừng automation đang chạy.
+- **Điều tra:** so danh sách automation trong account khách (CloudTrail `StartAutomationExecution`, principal là role remediation) với bảng `ct.executions` và chuỗi audit (`migrate verify-integrity`). Automation không có execution, hoặc execution có `plan_hash` khác tag của automation, là bằng chứng giả mạo.
+- **Khôi phục:** tạo connection mới (ExternalId mới), khách cập nhật trigger role; duyệt lại chính sách thực thi; chỉ bật lại `managed` sau khi có nguyên nhân.
+- **Giới hạn thiệt hại có sẵn:** trigger role chỉ bắt đầu được phiên bản document đã ghim, trên tài nguyên có tag chấp thuận, bằng các thao tác khôi phục được; không có thao tác xoá.

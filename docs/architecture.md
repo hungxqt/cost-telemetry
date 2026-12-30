@@ -12,6 +12,7 @@ Quyết định chi tiết nằm ở [docs/adr/](adr/README.md). Bản tóm tắ
 6. **Code tính số, LLM diễn giải.** Phép tính tài chính và chuyển trạng thái nằm trong Go hoặc SQL. Số tài chính là decimal chính xác (ADR-0006, ADR-0011).
 7. **Bảo mật mặc định, mọi thứ bằng IaC, chạy được trong mạng hạn chế** (ADR-0008, ADR-0010).
 8. **Đơn giản, đảo ngược được.** Chỉ thêm thành phần khi có số đo cho thấy cần.
+9. **Mặc định chỉ đọc; thay đổi hạ tầng là uỷ quyền có kiểm soát.** Cell không bao giờ giữ role thay đổi được tài nguyên của khách. Chế độ Managed chỉ kích hoạt automation do khách sở hữu, sau phê duyệt của người cho từng thay đổi (ADR-0017).
 
 ## 2. Ngữ cảnh
 
@@ -116,6 +117,8 @@ internal/
   chargeback/   cost center, đối soát hoá đơn, khoá kỳ, restatement, journal
   report/       báo cáo Excel, PDF và gói bằng chứng, lịch tháng
   ticket/       SLA, checklist, theo dõi D+1/D+7/D+30, rollback
+  playbook/     định nghĩa playbook, thư viện có sẵn, check, plan và mã băm, chính sách thực thi, state machine của execution (thuần, không I/O)
+  remediation/  plan, phê duyệt gắn mã băm, execution, engine, connection, kill switch (ADR-0017); vào account khách chỉ qua interface Inspector và Executor
   assistant/    trợ lý AI: chính sách Region, lớp kiểm, tool, vòng lặp Converse, giới hạn, bộ đánh giá
   devdata/      dữ liệu CUR giả cho local và test
   archtest/     test kiến trúc
@@ -209,7 +212,7 @@ Chi tiết và danh sách kiểm soát nằm ở ADR-0008. Các điểm chính:
 - KMS CMK theo cell; TLS tới DB có kiểm chứng chỉ; secret qua Secrets Manager.
 - Binary tĩnh trên distroless non-root, ghim theo digest; container chỉ đọc; role DB tách DML và DDL; không có ECS Exec.
 - VPC endpoint cho dịch vụ AWS; không cần NAT. Ra ngoài AWS chỉ khi tenant cấu hình webhook, Teams hoặc SMTP, và chỉ tới host trong allow-list, không theo redirect.
-- Sản phẩm không bao giờ thay đổi tài nguyên của khách.
+- Mặc định sản phẩm không thay đổi tài nguyên của khách, và cell không bao giờ giữ role có quyền đó. Khi deployment bật `managed` và khách opt-in, một role remediation riêng bắt đầu được automation đã ghim phiên bản trong account khách; mọi role khác của cell bị Deny trên trigger role (mục 13, ADR-0017).
 
 ## 10. Quan sát và vận hành
 
@@ -217,7 +220,7 @@ Chi tiết và danh sách kiểm soát nằm ở ADR-0008. Các điểm chính:
 - **Trace:** OpenTelemetry. Mặc định chỉ propagation; `CT_TRACES_EXPORTER=otlp` xuất qua OTLP/HTTP (Jaeger khi phát triển local).
 - **Health:** `/healthz` (process sống), `/readyz` (kết nối DB).
 - **Alarm:** sự kiện cần người xử lý được ghi log với trường `alarm` (ví dụ `alarm=login_failure`). Metric filter của CloudWatch đếm chúng, alarm gửi tới SNS mã hoá KMS; dashboard theo cell. Danh sách alarm ở ADR-0008. Tất cả viết bằng IaC.
-- **Runbook** trong [runbooks/](runbooks): SSO, thông báo, break-glass, trợ lý AI, khoá kỳ, ticket, load test, khôi phục, cài Customer-Hosted, sự cố bảo mật.
+- **Runbook** trong [runbooks/](runbooks): SSO, thông báo, break-glass, trợ lý AI, khoá kỳ, ticket, Optimization Playbooks, load test, khôi phục, cài Customer-Hosted, sự cố bảo mật.
 
 ## 11. Môi trường và phát hành
 
@@ -260,3 +263,35 @@ flowchart LR
 | Bộ tỷ giá, quy đổi | `internal/fx`, API `/api/v1/fx/rate-sets`, `/api/v1/cost/converted` |
 | Tenant role, check mode, biến `federation` | `infra/modules/cell/federation.tf`, `pipeline.tf` |
 | Template cho khách | `deploy/customer/azure`, `deploy/customer/gcp` |
+
+## 13. Optimization Playbooks
+
+Tính năng biến một đề xuất tối ưu thành thay đổi có kiểm soát ([ADR-0017](adr/0017-optimization-playbooks.md), thiết kế chi tiết ở [optimization-playbooks/design.md](optimization-playbooks/design.md)). Mặc định tắt.
+
+```mermaid
+flowchart LR
+  F[Finding] --> A[Action<br/>maker-checker]
+  A --> P[Plan bất biến<br/>plan_hash]
+  P -->|assisted| H[Bàn giao cho quy trình change của khách]
+  P -->|managed| E[Execution]
+  E -->|role remediation| T[Trigger role của khách]
+  T --> D[Automation của khách<br/>role thực thi của khách]
+  H --> V[Xác minh: đọc lại tài nguyên]
+  D --> V
+  V --> S[Ticket: D+1, D+7, D+30]
+```
+
+- **Ba chế độ.** Chế độ hiệu lực là mức thấp hơn giữa deployment (`CT_REMEDIATION_MODE`: `off`, `assisted`, `managed`) và chính sách của tenant (`read_only`, `assisted`, `managed`). `managed` chỉ có ở cell trên AWS.
+- **Ba đối tượng.** Action giữ vòng đời nghiệp vụ và phê duyệt như cũ. Plan là bản chụp bất biến của playbook, tham số, tài nguyên và thay đổi cụ thể; phê duyệt gắn với `plan_hash` và có hạn. Execution có state machine riêng; nó chỉ chạm Action ở hai điểm: apply thành công thì `implemented`, rollback thành công thì `rolled_back`.
+- **Ba cổng trước một thay đổi managed.** API kiểm quyền, chính sách và phê duyệt; engine kiểm lại với dữ kiện vừa đọc từ tài nguyên; automation của khách tự kiểm kill switch, tag chấp thuận và trạng thái.
+- **Nơi chạy.** Worker không vào account khách: nó khởi động state machine với `mode = "playbook"`. `inspect` và `verify` chạy bằng role ingest; `execute` chạy bằng role remediation.
+- **Không tự thử lại.** Lần gọi provider có token idempotency; kết quả không rõ thành `unknown` và chỉ người giải quyết.
+
+| Nội dung | Vị trí |
+|---|---|
+| Thư viện playbook, check, chính sách, state machine | `internal/playbook` |
+| Dịch vụ, engine, job | `internal/remediation`, API `/api/v1/optimization/...` |
+| Inspector và executor | `internal/provider/{aws,azure,gcp}` |
+| Role remediation, nhánh `Playbook`, alarm | `infra/modules/cell/remediation.tf` |
+| Template phía khách | `deploy/customer/remediation/{aws,azure,gcp}` |
+| Vận hành | `docs/runbooks/optimization-playbooks.md` |

@@ -73,3 +73,7 @@ ADR chuyển sang "Chấp nhận" khi các điểm sau được xác nhận trê
 | Cloud SQL Auth Proxy hoặc Go connector | Kiểm tên instance | Thêm sidecar hoặc dependency `cloud.google.com/go` | Verify-ca cùng private IP đủ cho cell dedicated |
 | Khách tự dựng load balancer | Ít tài nguyên trong module | Cell không tự đủ; WAF phụ thuộc khách | GCP có sẵn HTTPS LB và Cloud Armor; vẫn có `edge = external_lb` |
 | Filestore cho `/work` | Dung lượng lớn | Chi phí cố định cao, cần NFS trong VPC | Chưa cần cho quy mô cell dedicated |
+
+## Bổ sung bởi ADR-0017
+
+Cell trên Google Cloud hỗ trợ Optimization Playbooks tới chế độ `assisted` (biến `remediation_mode` của module `cell-gcp`: `off` hoặc `assisted`). Service account ingest là danh tính duy nhất đọc dữ liệu của khách; cho nó impersonate một account kích hoạt sẽ gộp hai quyền vào một tiến trình, nên `managed` bị từ chối ở cấu hình và ở Terraform.

@@ -107,6 +107,11 @@ Trên Linux/macOS, `make check` chạy gần đủ các bước trên (trừ int
   - `internal/devdata` (dữ liệu giả) chỉ trong `cmd/ingest`;
   - `bedrockruntime` chỉ trong `internal/assistant`;
   - cấm package `log` (dùng `log/slog`).
+- Optimization Playbooks (ADR-0017):
+  - `internal/playbook` chỉ import thư viện chuẩn và `internal/platform/money` (`TestPlaybookPackageIsPure`);
+  - `internal/remediation` không import adapter của provider nào; nó vào account khách chỉ qua interface `Inspector` và `Executor` (`TestRemediationReachesCustomersOnlyThroughInterfaces`);
+  - template phía khách khớp tên automation và tham số của thư viện, và danh sách action của trigger role, role thực thi và role đọc đúng bằng danh sách cho phép (`templates_test.go`).
+- Sau khi sửa `internal/playbook/library.go` hoặc cấu trúc JSON của `Definition`, mã băm vàng trong `playbook_test.go` (`goldenHashes`) phải được ghim lại, và phiên bản của playbook đã đổi phải tăng.
 
 ### Hợp đồng API
 
@@ -158,6 +163,8 @@ Mọi biến dùng prefix `CT_`. Giá trị thiếu hoặc sai được báo cù
 | `CT_FEDERATION_ISSUER` | — | api, ingest | Issuer URL https của outbound identity federation của tài khoản cell; hiển thị cho khách |
 | `CT_FEDERATION_ISOLATION` | `tenant_role` | api, ingest | `tenant_role` (task chạy bằng role của tenant) hoặc `shared`; `shared` chỉ được ở `local`, `dev` hoặc khi `CT_CELL_DEDICATED=true` |
 | `CT_FEDERATION_TENANT_ROLE`, `CT_FEDERATION_SUBJECT` | — | api, ingest | Tên role tenant và ARN subject của token, đều có `{tenant}` khi `tenant_role` |
+| `CT_FEDERATION_REMEDIATION_ROLE` | — | ingest | Tên role remediation của tenant, có `{tenant}` khi `tenant_role`. Khi có, guard cấp token cho cả task chạy bằng role này (ADR-0017) |
+| `CT_REMEDIATION_MODE` | `off` | api, worker, ingest | Optimization Playbooks: `off` (không có route, job hay quyền nào hoạt động), `assisted` hoặc `managed`. Ba tiến trình phải cùng giá trị. `managed` bị từ chối khi `CT_CLOUD` khác `aws`. Tenant chỉ đạt mức này sau khi chính sách thực thi của tenant cho phép |
 | `CT_FEDERATION_STS_REGION` | — | ingest | Region của endpoint STS; bắt buộc vì API không có ở endpoint global |
 | `CT_CELL_DEDICATED` | `false` | api, ingest | Cell chỉ phục vụ một tenant (dedicated hoặc customer-hosted) |
 | `CT_PIPELINE_STARTER` | `none` | worker | `none` (local: `ingest work` nhận `ingest.start`), `stepfunctions` (AWS, cần `CT_PIPELINE_STATE_MACHINE_ARN`) hoặc `containerapps` (Azure: ghi job `pipeline.execute` rồi start job `CT_PIPELINE_JOB_ID`, ARM resource ID của job ingest, không ghi đè template), hoặc `cloudrun` (GCP: như `containerapps`, `CT_PIPELINE_JOB_ID` là `projects/<p>/locations/<region>/jobs/<job>`, chạy `:run` không ghi đè) |

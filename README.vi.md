@@ -37,6 +37,7 @@
 | **Phân tích** | Tổng quan, Cost Explorer (nhóm và lọc theo cloud, account, dịch vụ, nhóm dịch vụ, Region, tag), số tiền là decimal chính xác, không bao giờ cộng hai đơn vị tiền tệ |
 | **Ngân sách và bất thường** | Import ngân sách từ Excel, có version và maker-checker. Kết hợp quy tắc anomaly riêng với AWS Cost Anomaly Detection |
 | **Tối ưu** | Đề xuất từ Cost Optimization Hub, Azure Advisor và Google Cloud Recommender, có bằng chứng CloudWatch, Azure Monitor hoặc Cloud Monitoring, không đếm trùng tiết kiệm. Độ phủ cam kết của usage compute và database trên AWS và máy ảo Azure. Hỏi owner, duyệt hành động, bàn giao CSV cho quy trình change của khách |
+| **Optimization Playbooks** (mặc định tắt) | Playbook có sẵn và playbook của khách, có phiên bản, ánh xạ theo loại đề xuất. Assisted: plan được kiểm với tài nguyên thật, bản bàn giao, xác minh sau thay đổi. Managed (opt-in, cell trên AWS): kích hoạt automation do khách sở hữu (Systems Manager Automation, runbook Azure Automation, Google Cloud Workflows) sau khi người thứ hai duyệt đúng plan đó. Chính sách thực thi theo tenant, cửa sổ thay đổi, đóng băng, tag bảo vệ, giới hạn, kill switch, rollback. Tiết kiệm ước tính, chi phí phát sinh và tiết kiệm thực tế được tách riêng ([ADR-0017](docs/adr/0017-optimization-playbooks.md)) |
 | **Chargeback** | Phân bổ theo account hoặc tag, đối soát hoá đơn, khoá kỳ thành version bất biến có mã băm, restatement, journal |
 | **Báo cáo** | Báo cáo tháng và bảng chargeback dạng Excel, PDF (tiếng Việt) và gói bằng chứng ZIP có manifest SHA-256 |
 | **Ticket** | SLA theo mức ưu tiên, checklist trước khi đóng, theo dõi kết quả sau D+1/D+7/D+30, rollback |
@@ -45,7 +46,7 @@
 | **Quản trị và audit** | SSO OIDC, RBAC 6 vai trò, maker-checker, break-glass có thời hạn, audit hash chain có bản sao Object Lock |
 | **Quản trị dữ liệu** | Chính sách dữ liệu theo tenant, có phiên bản và audit: dữ liệu Azure và Google Cloud chỉ được chép khi tenant cho phép, giới hạn vị trí dữ liệu và Region xử lý, thời gian giữ file gốc và dữ liệu tổng hợp, cho phép hay không trợ lý AI xử lý dữ liệu chi phí. Quy đổi tiền tệ tuỳ chọn bằng bộ tỷ giá bất biến có phiên bản, luôn giữ số gốc |
 
-Sản phẩm **không bao giờ thay đổi tài nguyên của khách**. Mọi quyền vào account của khách là quyền chỉ đọc.
+Mặc định sản phẩm **không bao giờ thay đổi tài nguyên của khách**: mọi quyền vào account của khách là quyền chỉ đọc. Cell không bao giờ giữ role thay đổi được tài nguyên của khách. Managed remediation là ngoại lệ duy nhất của "chỉ đọc", và phải được opt-in ở ba mức (deployment, chính sách của tenant, account của khách): khi đó cell bắt đầu được các phiên bản automation đã ghim do khách sở hữu, nên sản phẩm thay đổi hạ tầng một cách gián tiếp và nói rõ điều đó. Sản phẩm không xoá dữ liệu, volume, snapshot và không mua cam kết.
 
 ## Ảnh chụp màn hình
 
@@ -106,6 +107,8 @@ Một repo, một module Go, năm entrypoint: `api`, `worker`, `ingest`, `agent`
 - **Kỳ đã khoá là bất biến** ([ADR-0013](docs/adr/0013-reports-chargeback-tickets.md)). Khoá một tháng tạo một version chỉ được ghi thêm, có mã băm SHA-256 của nội dung, và phải do người thứ hai duyệt. Sửa sai là restatement kèm journal chênh lệch, không sửa tại chỗ; file báo cáo có mã băm nằm trong audit chain.
 - **Cloud khác là nguồn dữ liệu, AWS là nơi chạy duy nhất** ([ADR-0014](docs/adr/0014-multi-cloud-data-providers.md)). Chi phí Azure và Google Cloud lấy từ export FOCUS qua adapter theo capability, nên thêm một provider chỉ cần một adapter và một normalizer. Không lưu bí mật: mỗi nguồn có audience token riêng, và trong cell dùng chung, task của mỗi tenant chạy bằng IAM role của tenant đó. Nguồn lỗi, chồng lấn hoặc bị chính sách chặn được cô lập và báo trạng thái riêng; dữ liệu đã công bố giữ nguyên.
 
+- **Khắc phục mà không có quyền ghi** ([ADR-0017](docs/adr/0017-optimization-playbooks.md)). Action, plan bất biến của nó và từng execution là ba đối tượng riêng; phê duyệt gắn với mã băm của plan và có hạn. Cell kích hoạt automation của chính khách qua một trigger role mà chỉ role remediation riêng assume được, và ba cổng (API, engine, automation của khách) kiểm độc lập. Thay đổi thất bại không bao giờ được tự thử lại. Cái giá là nhiều thành phần hơn và một template phía khách phải duy trì; đổi lại, một cell bị chiếm chỉ bắt đầu được automation đã ghim trên tài nguyên khách đã gắn tag.
+
 ## Các giai đoạn
 
 Sản phẩm được làm theo tám giai đoạn. Báo cáo của mỗi giai đoạn ghi phạm vi, quyết định và kết quả kiểm thử.
@@ -123,6 +126,7 @@ Sản phẩm được làm theo tám giai đoạn. Báo cáo của mỗi giai đ
 | Đa cloud | Nguồn Azure và Google Cloud, snapshot và quy tắc chồng lấn, phân tích theo provider, chính sách dữ liệu, quy đổi tiền tệ, tenant role trong Terraform, template cho khách | [multicloud](docs/multicloud.md) |
 | Hosting trên Azure | Cell dedicated trên Azure: Container Apps, PostgreSQL Flexible Server đăng nhập bằng Microsoft Entra, Blob Storage, Key Vault, mỗi vai trò một managed identity ([ADR-0015](docs/adr/0015-cloud-neutral-hosting-azure-cell.md)) | [runbook](docs/runbooks/azure-cell.md) |
 | Hosting trên Google Cloud | Cell dedicated trên Google Cloud: Cloud Run service, worker pool và job, Cloud SQL for PostgreSQL đăng nhập bằng IAM, Cloud Storage, Secret Manager, HTTPS load balancer với Cloud Armor, mỗi vai trò một service account ([ADR-0016](docs/adr/0016-gcp-cell.md)) | [runbook](docs/runbooks/gcp-cell.md) |
+| Optimization Playbooks | Thư viện playbook, plan gắn với phê duyệt, chế độ Assisted và Managed, engine thực thi, chính sách và kill switch, executor cho ba cloud, template phía khách. Mới kiểm thử local; chưa chạy trên cloud thật ([ADR-0017](docs/adr/0017-optimization-playbooks.md)) | [thiết kế](docs/optimization-playbooks/design.md), [runbook](docs/runbooks/optimization-playbooks.md) |
 
 Load test với 100 account × 13 tháng (1,9 triệu dòng CUR, 1,59 triệu dòng mart), một task API và PostgreSQL 18: một lượt ingest đầy đủ mất 98 giây, API đọc đạt p95 16 ms ở 100 request/giây với 0 lỗi (371 ms khi cache còn trống). Cách đo và kết quả ở [docs/runbooks/load-test.md](docs/runbooks/load-test.md).
 
@@ -181,14 +185,14 @@ CI chạy 11 job trên mỗi push và pull request:
 - integration test trên PostgreSQL thật;
 - kiểm code sinh bởi sqlc;
 - web: type khớp OpenAPI, lint, typecheck, test, build, npm audit;
-- Terraform: fmt, validate, test với provider AWS, Azure và Google giả, cho các module `cell`, `cell-azure`, `cell-gcp` và template Google Cloud của khách;
+- Terraform: fmt, validate, test với provider AWS, Azure và Google giả, cho các module `cell`, `cell-azure`, `cell-gcp` và các template Google Cloud của khách;
 - build image `backend` và `ingest`;
 - transform trên linux/arm64;
 - Trivy (lỗ hổng, secret, cấu hình);
 - actionlint;
 - denylist.
 
-Một số kiểm tra kiến trúc chạy như test: cấm `float32`/`float64` cho tiền, giới hạn nơi được import DuckDB, Bedrock và các client cloud, route và OpenAPI phải khớp nhau.
+Một số kiểm tra kiến trúc chạy như test: cấm `float32`/`float64` cho tiền, giới hạn nơi được import DuckDB, Bedrock và các client cloud, route và OpenAPI phải khớp nhau, trợ lý không có tool nào ghi, và template remediation phía khách chỉ cho phép đúng danh sách action đã ghim.
 
 ## Cấu trúc repo
 
@@ -204,6 +208,7 @@ internal/
   provider/          nguồn dữ liệu: adapter aws, azure, gcp và capability
   federation/ sources/ governance/ fx/
   optimize/ chargeback/ report/ ticket/ assistant/
+  playbook/ remediation/   Optimization Playbooks: định nghĩa, plan, chính sách, execution
   archtest/          test kiến trúc
 api/openapi/         hợp đồng HTTP dùng chung Go ↔ TypeScript
 web/                 SPA (React + TypeScript)
@@ -218,16 +223,17 @@ docs/                tài liệu tiếng Việt: yêu cầu, kiến trúc, ADR, 
 
 | Tài liệu | Nội dung |
 |---|---|
-| [requirements.md](docs/requirements.md) | Mục tiêu, người dùng, chức năng F01–F20, yêu cầu phi chức năng |
+| [requirements.md](docs/requirements.md) | Mục tiêu, người dùng, chức năng F01–F24, yêu cầu phi chức năng |
 | [architecture.md](docs/architecture.md) | Thành phần, luồng chính, đa tenant, dữ liệu, bảo mật, vận hành |
 | [architecture.en.md](docs/architecture.en.md) | Bản tóm tắt kiến trúc bằng tiếng Anh |
-| [adr/](docs/adr/README.md) | 16 quyết định kiến trúc |
+| [adr/](docs/adr/README.md) | 17 quyết định kiến trúc |
+| [optimization-playbooks/](docs/optimization-playbooks) | Optimization Playbooks: thiết kế chi tiết, danh mục playbook, threat model của Managed remediation, kế hoạch triển khai, mô hình vận hành và trách nhiệm của khách |
 | [multicloud.md](docs/multicloud.md) | Azure và Google Cloud: ma trận tính năng, mô hình dữ liệu, danh tính, chống tính trùng, đối soát, tiền tệ, chính sách dữ liệu, trạng thái kiểm chứng |
 | [roadmap.md](docs/roadmap.md) | Giai đoạn, effort, rủi ro |
 | [open-decisions.md](docs/open-decisions.md) | Quyết định đã chốt và còn mở |
 | [development.md](docs/development.md) | Môi trường, chạy local, kiểm thử, cấu hình `CT_*`, triển khai lần đầu |
 | [production-readiness.md](docs/production-readiness.md) | Cách kiểm từng yêu cầu phi chức năng và bằng chứng trong repo |
-| [runbooks/](docs/runbooks) | SSO, thông báo, break-glass, trợ lý AI, khoá kỳ, ticket, load test, khôi phục, cài Customer-Hosted, cell trên Azure và Google Cloud, sự cố bảo mật, nguồn Azure và Google Cloud |
+| [runbooks/](docs/runbooks) | SSO, thông báo, break-glass, trợ lý AI, khoá kỳ, ticket, Optimization Playbooks, load test, khôi phục, cài Customer-Hosted, cell trên Azure và Google Cloud, sự cố bảo mật, nguồn Azure và Google Cloud |
 
 ## Bảo mật
 
@@ -240,6 +246,7 @@ docs/                tài liệu tiếng Việt: yêu cầu, kiến trúc, ADR, 
 - Chống CSRF, CSP chặt, cookie `Secure`/`HttpOnly`/`SameSite`. Mặc định từ chối với mọi route.
 - Webhook chỉ gửi tới host trong allow-list, không theo redirect.
 - Không lưu bí mật cho Azure hay Google Cloud: mỗi nguồn có audience token riêng, token chỉ sống năm phút, và trong cell dùng chung, task ingest của mỗi tenant chạy bằng IAM role của tenant đó. Dữ liệu Azure và Google Cloud chỉ được chép khi chính sách dữ liệu của tenant cho phép. Mô hình mối đe doạ: [docs/multicloud.md](docs/multicloud.md#13-mô-hình-mối-đe-doạ).
+- Optimization Playbooks: mặc định tắt. Không role nào của cell thay đổi được tài nguyên của khách. Với managed remediation, chỉ role remediation riêng assume được trigger role của khách, và mọi role task khác mang một deny tường minh trên role đó; trigger role chỉ bắt đầu được phiên bản document đã ghim. Threat model: [docs/optimization-playbooks/threat-model.md](docs/optimization-playbooks/threat-model.md).
 - Audit chỉ ghi thêm, có hash chain, bản sao WORM; `migrate verify-integrity` kiểm lại sau khi khôi phục.
 - Báo cáo lỗ hổng: xem [SECURITY.md](SECURITY.md). Không mở issue công khai cho lỗ hổng.
 

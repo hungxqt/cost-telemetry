@@ -11,6 +11,7 @@ An English summary of how Cost Telemetry is built. The design documents in this 
 5. **SQL for large transformations.** Go orchestrates; versioned SQL on embedded DuckDB transforms CUR into FOCUS ([ADR-0004](adr/0004-ingest-and-lake-format.md)).
 6. **Code computes, the model explains.** Financial calculations and state changes happen in Go or SQL, with exact decimals ([ADR-0006](adr/0006-llm-access.md), [ADR-0011](adr/0011-financial-numbers.md)).
 7. **Secure by default, everything as code, works in restricted networks** ([ADR-0008](adr/0008-security-baseline.md), [ADR-0010](adr/0010-iac-and-delivery.md)).
+8. **Read-only by default; changing infrastructure is a controlled delegation.** A cell never holds a role that can change a customer resource. Managed remediation only starts automation the customer owns, after a person approved that exact change ([ADR-0017](adr/0017-optimization-playbooks.md)).
 
 ## 2. Context
 
@@ -148,7 +149,7 @@ s3://<lake-bucket>/tenants/<tenant_id>/
 - OIDC sign-in per tenant (authorization code with PKCE and a nonce), RBAC with six roles, maker-checker, time-limited break-glass access with TOTP.
 - A KMS key per cell, TLS to the database, secrets in Secrets Manager.
 - Distroless non-root images pinned by digest, read-only containers, no ECS Exec, separate database roles for DML and DDL.
-- The product never changes customer resources; all access to customer accounts is read-only.
+- By default the product never changes customer resources and all access to customer accounts is read-only. A cell never holds a role that can change a customer resource. With managed remediation, which the deployment must enable and the customer must opt in to, a separate remediation role may start pinned versions of automation in the customer's account; every other role of the cell is denied the customer's trigger role (section 12).
 
 Details are in [ADR-0008](adr/0008-security-baseline.md) and [SECURITY.md](../SECURITY.md).
 
@@ -184,3 +185,15 @@ Cells run on AWS; a dedicated cell can also run on Azure ([ADR-0015](adr/0015-cl
 - **Integrity.** Every delivery becomes a snapshot with quality checks. Each billing scope cell (provider, billing account, sub account, period, currency) is published by one source only; an overlap is a `conflict` until an authority rule names the source. A period is replaced in one transaction.
 - **Currencies.** Amounts in different currencies are never added. Conversion is optional, with immutable, versioned rate sets supplied by the tenant; the original amounts stay.
 - **Data policy.** Per tenant, versioned and audited: which providers' data may be copied into the cell (AWS only by default), allowed data locations and processing Regions, raw and aggregate retention, and AI processing. Blocked sources are never read.
+
+## 12. Optimization Playbooks
+
+Optimization Playbooks turn a recommendation into a controlled change ([ADR-0017](adr/0017-optimization-playbooks.md); the detailed design, in Vietnamese, is in [optimization-playbooks/](optimization-playbooks)). The feature is off by default.
+
+- **Three modes.** Read-only (default), Assisted (a plan checked against the live resource, a hand-off document for the customer's change process, verification afterwards) and Managed (the cell starts automation that the customer owns). The effective mode is the lower of the deployment's `CT_REMEDIATION_MODE` and the tenant's execution policy. Managed is available on cells hosted on AWS only, where the task that starts automation has its own IAM role.
+- **Three objects.** The Action keeps its business lifecycle and maker-checker approval. A Plan is an immutable snapshot of the playbook version, parameters, target and concrete change; the approval is bound to the plan's hash and expires. An Execution has its own state machine and touches the Action at two points only: a successful apply marks it implemented, a successful rollback marks it rolled back.
+- **Three gates before a managed change.** The API checks permission, policy and approval; the engine checks again against facts it has just read from the resource; the customer's automation checks its own kill switch, approval tag and resource state.
+- **No direct write access, ever.** The customer's trigger role can only start pinned document versions. The change is made by the customer's automation with the customer's execution role. Managed remediation is still an indirect change to the customer's infrastructure and is described as such.
+- **No automatic retry of a change.** Provider calls carry an idempotency token; an unclear outcome becomes `unknown` and only a person resolves it. The product never deletes data, volumes or snapshots and never buys commitments.
+
+Code: `internal/playbook` (pure definitions, checks, policy, state machine), `internal/remediation` (service and engine), `internal/provider/{aws,azure,gcp}` (inspectors and executors), `infra/modules/cell/remediation.tf`, `deploy/customer/remediation`. Operations: [runbooks/optimization-playbooks.md](runbooks/optimization-playbooks.md).

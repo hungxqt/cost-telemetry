@@ -45,6 +45,8 @@ Khi ticket của hành động chuyển `resolved`, hệ thống lên lịch ba 
 
 Ở D+30, tỷ lệ dưới 50% phát `ticket.savings_check`. Lưu ý: số đo ở mức account và dịch vụ, nên workload khác của cùng dịch vụ cũng làm số thay đổi. Xem lại tài nguyên trước khi kết luận.
 
+Khi hành động có plan của một playbook (ADR-0017), checklist của ticket lấy từ các bước của plan, và phép đo hẹp hơn: thêm Region và các `usage_type` mà playbook khai báo (ví dụ chỉ `EBS:VolumeUsage` của Region đó). Lần kiểm cũng ghi riêng chi phí phát sinh mỗi ngày của thay đổi (ví dụ lưu trữ snapshot), không trừ vào tiết kiệm. Số đo vẫn không tách được theo từng tài nguyên.
+
 Mở lại ticket (`in_progress`) huỷ các lần kiểm còn lại; chuyển `resolved` lần nữa sẽ lên lịch lại từ đầu.
 
 ## 5. Rollback
@@ -55,3 +57,5 @@ Khi thay đổi đã bị đảo lại phía khách, bấm "Ghi nhận rollback"
 3. chuyển ticket sang `rolled_back` và ghi audit `tickets.rolled_back`.
 
 Nếu bước 1 xong nhưng bước 3 lỗi, bấm lại: lần sau sẽ bỏ qua bước 1 vì hành động đã ở trạng thái `rolled_back`.
+
+Ở chế độ `managed`, rollback bằng automation là một execution loại `rollback` trên màn Tối ưu. Khi execution đó thành công, hệ thống tự làm cả ba bước trên; không cần bấm "Ghi nhận rollback". Rollback thất bại không đổi trạng thái của hành động hay ticket. Xem `docs/runbooks/optimization-playbooks.md`.

@@ -69,3 +69,9 @@ Hàng đợi job nằm trong PostgreSQL, vì:
 - **Retry của một lần gửi:** 8 lần, backoff 10 s → 1280 s, tổng khoảng 42 phút, nằm trong mục tiêu anomaly ≤ 1 giờ (NFR-FRS). Lần cuối thất bại thì delivery thành `failed` và log `alarm=notification_failed`.
 - **Pipeline:** thêm bước `analyze` sau `reconcile` (Step Functions và `ingest analyze`). Bước này chạy anomaly rule, đọc AWS Cost Anomaly Detection và kiểm ngưỡng ngân sách; sự kiện được phát trong transaction ghi kết quả. Lượt chạy thất bại phát `ingest.run_failed`.
 - **Job định kỳ mới:** `maintenance.cleanup` mỗi giờ: xoá phiên và login request hết hạn, chuyển yêu cầu duyệt quá hạn sang `expired`, xoá credential break-glass đã hết hạn, xoá sự kiện outbox đã phát quá 90 ngày.
+
+## Bổ sung bởi ADR-0017
+
+- Job mới trên cùng hàng đợi: `playbook.inspect`, `playbook.verify`, `playbook.execute`, `playbook.sweep`. Worker không vào account khách; nó khởi động state machine với `mode = "playbook"` (`op`, `id`), theo tiền lệ của `mode = "check"`.
+- State machine thêm nhánh `Playbook`: `inspect` và `verify` chạy bằng role ingest, `execute` chạy bằng role remediation. Khi tính năng tắt, nhánh này kết thúc ở `PlaybookRefused` trước khi chạy task nào.
+- Vòng lặp kiểm tra, khởi động, theo dõi và xác minh nằm trong Go (`internal/remediation.Engine`), không nằm trong định nghĩa state machine. Không thêm workflow engine hay service chạy thường trực.

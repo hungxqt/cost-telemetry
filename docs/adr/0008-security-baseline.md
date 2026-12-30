@@ -1,6 +1,6 @@
 # ADR-0008: Baseline bảo mật
 
-- Trạng thái: Chấp nhận (2026-12-28)
+- Trạng thái: Chấp nhận (2026-12-28). Mục "Account khách" được [ADR-0017](0017-optimization-playbooks.md) thay thế một phần cho deployment bật chế độ `managed`.
 - Ngày: 2026-12-24
 
 ## Bối cảnh
@@ -40,6 +40,8 @@
 
 - Role chỉ đọc. Trust policy có `sts:ExternalId` riêng cho mỗi nguồn (ít nhất 32 ký tự ngẫu nhiên) và `aws:PrincipalArn` của role ingest của cell. Session tối đa 1 giờ.
 - Template cho khách nằm trong repo, có test kiểm danh sách action không chứa action ghi.
+
+> **Thay thế một phần bởi ADR-0017.** Hai dòng trên vẫn đúng nguyên văn cho role đọc và cho mọi deployment ở chế độ `off` hoặc `assisted` (`assisted` chỉ thêm quyền `Describe*`). Khi deployment bật `managed` và khách opt-in, khách tạo thêm một **trigger role** tin role remediation của cell. Role đó không thay đổi được tài nguyên; nó chỉ bắt đầu được các phiên bản automation mà khách đã ghim, và automation chạy bằng role của khách. Cell vẫn không giữ role nào có quyền ghi vào tài nguyên của khách, nhưng sản phẩm khi đó **không còn là chỉ đọc**: nó thay đổi hạ tầng gián tiếp. Câu "quyền vào account khách chỉ đọc" phải được hiểu theo phạm vi này trong hợp đồng và tài liệu bán hàng. Test `internal/archtest/templates_test.go` kiểm danh sách action của cả ba role.
 
 ### Phát hiện và ứng phó
 
@@ -105,3 +107,10 @@
 - **Kênh thông báo:** URL webhook và Teams phải khớp danh sách host do vận hành cho phép (`CT_NOTIFY_WEBHOOK_HOSTS`), kiểm khi tạo kênh và lại khi gửi; client không theo redirect. Cell không có host nào được phép thì chỉ gửi e-mail. Webhook ký HMAC-SHA256 trên `<timestamp>.<body>`; khoá ký chỉ hiện một lần. URL webhook bị che khi trả về API.
 - **Import ngân sách:** file `.xlsx` < 960 KiB gửi thẳng tới API, đọc bằng `excelize` với giới hạn giải nén (32 MiB, XML 16 MiB), tối đa 5000 dòng. File gốc không được lưu (chỉ SHA-256 và các dòng đã kiểm), nên chưa cần đường upload qua S3 và GuardDuty Malware Protection của ADR-0003 §6.6.
 - **Alarm mới:** `notification_failed`, `breakglass_used`.
+
+## Bổ sung bởi ADR-0017
+
+- **Role remediation:** role riêng của task kích hoạt automation (`<cell>-remediate`, hoặc `<cell>-r-<tenant>`), chỉ tạo khi `remediation.mode = "managed"`. Mọi role task khác bị `Deny sts:AssumeRole` trên `ct-remediation-trigger*`.
+- **Quyền mới:** `actions:execute`, `remediation:manage`, `remediation:approve`, `remediation:stop`; chính sách `managed` qua maker-checker loại `execution_policy`.
+- **Alarm mới:** `remediation_unknown`, `remediation_failed`, `remediation_kill_switch`.
+- **Playbook sự cố mới:** kết quả execution không xác định, nghi lạm dụng trigger role (`docs/runbooks/security-incidents.md` mục 7 và 8).

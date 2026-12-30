@@ -37,6 +37,7 @@
 | **Analysis** | Overview and Cost Explorer (group and filter by cloud, account, service, service category, Region, tag); amounts are exact decimals, and different currencies are never added |
 | **Budgets and anomalies** | Budget import from Excel, with versions and maker-checker approval. Custom anomaly rules combined with AWS Cost Anomaly Detection |
 | **Optimization** | Recommendations from Cost Optimization Hub, Azure Advisor and Google Cloud Recommender, with CloudWatch, Azure Monitor or Cloud Monitoring evidence, without double-counting savings. Commitment coverage of AWS compute and database usage and Azure virtual machines. Owner questions, action approval, and a CSV hand-off to the customer's change process |
+| **Optimization Playbooks** (off by default) | Built-in and customer-defined playbooks, versioned and mapped to recommendation types. Assisted: a plan checked against the live resource, a hand-off document, verification after the change. Managed (opt-in, cells on AWS): starts automation the customer owns (Systems Manager Automation, Azure Automation runbooks, Google Cloud Workflows) after a second person approved that exact plan. Execution policy per tenant, change windows, freezes, protection tags, limits, kill switches, rollback. Estimated savings, incurred cost and realized savings are kept apart ([ADR-0017](docs/adr/0017-optimization-playbooks.md)) |
 | **Chargeback** | Allocation by account or tag, invoice reconciliation, period close into immutable versions with content hashes, restatements, journals |
 | **Reports** | Monthly reports and chargeback statements as Excel, PDF (with Vietnamese text) and a ZIP evidence pack with a SHA-256 manifest |
 | **Tickets** | SLA by priority, a checklist before closing, result checks after D+1/D+7/D+30, rollback |
@@ -45,7 +46,7 @@
 | **Administration and audit** | OIDC single sign-on, RBAC with 6 roles, maker-checker, time-limited break-glass access, an audit hash chain with an Object Lock copy |
 | **Data governance** | A versioned, audited data policy per tenant: Azure and Google Cloud data is copied only once the tenant allows it, allowed data locations and processing Regions, retention of raw files and aggregates, and whether the assistant may process cost data. Optional currency conversion with immutable, versioned rate sets that keeps the original amounts |
 
-The product **never changes customer resources**. All access to customer accounts is read-only.
+By default the product **never changes customer resources**: all access to customer accounts is read-only. A cell never holds a role that can change a customer resource. Managed remediation is the one exception to "read-only", and it is opt-in at three levels (deployment, tenant policy, customer account): the cell may then start pinned versions of automation that the customer owns, so the product changes infrastructure indirectly and says so. It never deletes data, volumes or snapshots and never buys commitments.
 
 ## Screenshots
 
@@ -106,6 +107,8 @@ One repository, one Go module, five entrypoints: `api`, `worker`, `ingest`, `age
 - **Closed periods are immutable** ([ADR-0013](docs/adr/0013-reports-chargeback-tickets.md)). Closing a month writes an insert-only version with a SHA-256 content hash, approved by a second person. A correction is a restatement with a delta journal, never an edit, and report files keep their hashes in the audit chain.
 - **Other clouds as data providers, AWS as the only host** ([ADR-0014](docs/adr/0014-multi-cloud-data-providers.md)). Azure and Google Cloud costs come from their FOCUS exports through capability-based adapters, so adding a provider means one adapter and one normalizer. There are no stored secrets: each source has its own token audience, and in shared cells each tenant's tasks run as that tenant's IAM role. A source that fails, overlaps another or is blocked by policy is isolated and reported with its own status; published data stays.
 
+- **Remediation without write access** ([ADR-0017](docs/adr/0017-optimization-playbooks.md)). An action, its immutable plan and each execution are separate objects; an approval is bound to the plan's hash and expires. The cell starts the customer's own automation through a trigger role that only a separate remediation role may assume, and three gates (API, engine, the customer's automation) each check independently. A failed change is never retried automatically. The cost is more moving parts and a customer-side template to maintain; in return a compromised cell can start only pinned automation on resources the customer tagged.
+
 ## Delivery phases
 
 The work was delivered in eight phases. Each phase report covers scope, decisions and test results.
@@ -123,6 +126,7 @@ The work was delivered in eight phases. Each phase report covers scope, decision
 | Multi-cloud | Azure and Google Cloud sources, snapshots and overlap rules, per-provider analysis, data policy, currency conversion, tenant roles in Terraform, customer templates | [multicloud](docs/multicloud.md) |
 | Azure hosting | Dedicated cell on Azure: Container Apps, PostgreSQL Flexible Server with Microsoft Entra authentication, Blob Storage, Key Vault, a managed identity per role ([ADR-0015](docs/adr/0015-cloud-neutral-hosting-azure-cell.md)) | [runbook](docs/runbooks/azure-cell.md) |
 | Google Cloud hosting | Dedicated cell on Google Cloud: Cloud Run service, worker pool and jobs, Cloud SQL for PostgreSQL with IAM database authentication, Cloud Storage, Secret Manager, an HTTPS load balancer with Cloud Armor, a service account per role ([ADR-0016](docs/adr/0016-gcp-cell.md)) | [runbook](docs/runbooks/gcp-cell.md) |
+| Optimization Playbooks | Playbook library, plans bound to approvals, Assisted and Managed modes, execution engine, policy and kill switches, executors for three clouds, customer templates. Tested locally only; no run against a real cloud yet ([ADR-0017](docs/adr/0017-optimization-playbooks.md)) | [design](docs/optimization-playbooks/design.md), [runbook](docs/runbooks/optimization-playbooks.md) |
 
 Load test with 100 accounts × 13 months (1.9 million CUR rows, 1.59 million mart rows), one API task and PostgreSQL 18: a full ingest run takes 98 seconds, and API reads reach p95 16 ms at 100 requests per second with 0 errors (371 ms on a cold cache). Method and results are in [docs/runbooks/load-test.md](docs/runbooks/load-test.md).
 
@@ -181,14 +185,14 @@ CI runs 11 jobs on every push and pull request:
 - integration tests on a real PostgreSQL;
 - a check that sqlc-generated code is up to date;
 - web: types match OpenAPI, lint, typecheck, tests, build, npm audit;
-- Terraform: fmt, validate, tests with mocked AWS, Azure and Google providers, for the `cell`, `cell-azure` and `cell-gcp` modules and the Google Cloud customer template;
+- Terraform: fmt, validate, tests with mocked AWS, Azure and Google providers, for the `cell`, `cell-azure` and `cell-gcp` modules and the Google Cloud customer templates;
 - builds of the `backend` and `ingest` images;
 - the transform on linux/arm64;
 - Trivy (vulnerabilities, secrets, misconfiguration);
 - actionlint;
 - the denylist check.
 
-Some architecture rules run as tests: no `float32`/`float64` for money, limits on where DuckDB, Bedrock and the cloud clients may be imported, and routes must match the OpenAPI file.
+Some architecture rules run as tests: no `float32`/`float64` for money, limits on where DuckDB, Bedrock and the cloud clients may be imported, routes must match the OpenAPI file, the assistant has no tool that writes, and the customer remediation templates allow exactly the pinned list of actions.
 
 ## Repository layout
 
@@ -204,6 +208,7 @@ internal/
   federation/ sources/ governance/ fx/
   budget/ anomaly/ events/ notify/
   optimize/ chargeback/ report/ ticket/ assistant/
+  playbook/ remediation/   Optimization Playbooks: definitions, plans, policy, executions
   archtest/          architecture tests
 api/openapi/         HTTP contract shared by Go and TypeScript
 web/                 SPA (React + TypeScript)
@@ -220,16 +225,17 @@ The [architecture overview](docs/architecture.en.md) is in English. The other do
 
 | Document | Content |
 |---|---|
-| [requirements.md](docs/requirements.md) | Goals, users, features F01–F20, non-functional requirements |
+| [requirements.md](docs/requirements.md) | Goals, users, features F01–F24, non-functional requirements |
 | [architecture.en.md](docs/architecture.en.md) | English overview: components, main flows, tenancy, data, security, operations, delivery |
 | [architecture.md](docs/architecture.md) | The full architecture document |
-| [adr/](docs/adr/README.md) | 16 architecture decision records |
+| [adr/](docs/adr/README.md) | 17 architecture decision records |
+| [optimization-playbooks/](docs/optimization-playbooks) | Optimization Playbooks: detailed design, playbook catalog, threat model of Managed remediation, implementation plan, operating model and customer responsibilities |
 | [multicloud.md](docs/multicloud.md) | Azure and Google Cloud: feature matrix, data model, identity, overlap rules, reconciliation, currencies, data policy, verification status |
 | [roadmap.md](docs/roadmap.md) | Phases, effort, risks |
 | [open-decisions.md](docs/open-decisions.md) | Settled and open decisions |
 | [development.md](docs/development.md) | Environment, local runs, testing, `CT_*` configuration, first deployment |
 | [production-readiness.md](docs/production-readiness.md) | How each non-functional requirement is verified, with evidence in the repo |
-| [runbooks/](docs/runbooks) | SSO, notifications, break-glass, AI assistant, period close, tickets, load test, restore, Customer-Hosted install, Azure and Google Cloud cells, security incidents, Azure and Google Cloud sources |
+| [runbooks/](docs/runbooks) | SSO, notifications, break-glass, AI assistant, period close, tickets, Optimization Playbooks, load test, restore, Customer-Hosted install, Azure and Google Cloud cells, security incidents, Azure and Google Cloud sources |
 
 ## Security
 
@@ -242,6 +248,7 @@ The [architecture overview](docs/architecture.en.md) is in English. The other do
 - CSRF protection, a strict CSP, `Secure`/`HttpOnly`/`SameSite` cookies. Every route is denied by default.
 - Webhooks go only to allow-listed hosts and never follow redirects.
 - No stored secrets for Azure or Google Cloud: each source has its own token audience, tokens last five minutes, and in pooled cells each tenant's ingest tasks run as that tenant's IAM role. Azure and Google Cloud data is not copied until the tenant's data policy allows it. Threat model: [docs/multicloud.md](docs/multicloud.md#13-mô-hình-mối-đe-doạ).
+- Optimization Playbooks: off by default. No role of a cell can change a customer resource. With managed remediation, only a separate remediation role may assume the customer's trigger role, and every other task role carries an explicit deny on it; the trigger role starts pinned document versions only. Threat model: [docs/optimization-playbooks/threat-model.md](docs/optimization-playbooks/threat-model.md).
 - The audit log is append-only, hash-chained and copied to WORM storage; `migrate verify-integrity` re-checks it after a restore.
 - Reporting vulnerabilities: see [SECURITY.md](SECURITY.md). Do not open public issues for vulnerabilities.
 

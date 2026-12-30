@@ -85,3 +85,7 @@ ADR chuyển sang "Chấp nhận" khi các điểm sau được xác nhận trê
 | Start job có ghi đè command và env | Truyền tham số trực tiếp | Cần `jobs/write`; ai start được thì thay được image | Hàng đợi có sẵn truyền tham số an toàn hơn |
 | Job Event với KEDA PostgreSQL scaler | Không cần worker gọi ARM | Scaler cần credential đọc bảng job qua RLS | Phức tạp và rộng quyền hơn |
 | Port cả cell pooled | Một kiến trúc cho mọi mô hình | Cần identity riêng cho mỗi tenant ở từng bước | Chưa có nhu cầu; để bước sau |
+
+## Bổ sung bởi ADR-0017
+
+Cell trên Azure hỗ trợ Optimization Playbooks tới chế độ `assisted` (biến `remediation_mode` của module `cell-azure`: `off` hoặc `assisted`). Cell có một danh tính ingest duy nhất, nên không tách được danh tính kích hoạt automation khỏi danh tính đọc; `managed` bị từ chối ở cấu hình và ở Terraform.
