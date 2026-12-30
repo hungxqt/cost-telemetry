@@ -67,6 +67,16 @@ variable "state_key_prefix" {
   type        = string
 }
 
+variable "state_kms_key_arn" {
+  description = "KMS key that encrypts the state (output state_kms_key_arn of stacks/state-backend)."
+  type        = string
+
+  validation {
+    condition     = can(regex("^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-f-]{36}$", var.state_kms_key_arn))
+    error_message = "state_kms_key_arn must be the ARN of a KMS key."
+  }
+}
+
 variable "deploy_policy_arns" {
   description = "Managed policies granting the deploy role its resource permissions, defined per deployment."
   type        = list(string)
@@ -145,6 +155,18 @@ data "aws_iam_policy_document" "state" {
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
     resources = ["${local.state_bucket}/${var.state_key_prefix}*"]
   }
+  # The backend encrypts state and lock files with the state key
+  # (kms_key_id); the key is usable through S3 in its own region only.
+  statement {
+    sid       = "UseStateKeyThroughS3"
+    actions   = ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey"]
+    resources = [var.state_kms_key_arn]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["s3.${split(":", var.state_kms_key_arn)[3]}.amazonaws.com"]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "state" {
@@ -175,7 +197,7 @@ data "aws_iam_policy_document" "plan_deny_data" {
       "logs:FilterLogEvents",
       "logs:StartQuery",
     ]
-    not_resources = ["${local.state_bucket}/${var.state_key_prefix}*"]
+    not_resources = ["${local.state_bucket}/${var.state_key_prefix}*", var.state_kms_key_arn]
   }
 }
 

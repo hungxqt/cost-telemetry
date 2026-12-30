@@ -1,5 +1,11 @@
 # GitHub Actions OIDC roles for one environment of one account. Run once per
-# environment with its own state key, for example ci-access/<env>/terraform.tfstate.
+# environment with its own state key, for example ci-access/<env>/terraform.tfstate:
+#
+#   terraform init -backend-config="bucket=<state_bucket>" -backend-config="key=ci-access/<env>/terraform.tfstate" \
+#     -backend-config="region=<region>" -backend-config="encrypt=true" \
+#     -backend-config="kms_key_id=<state_kms_key_arn>" -backend-config="use_lockfile=true"
+#
+# state_bucket and state_kms_key_arn are outputs of stacks/state-backend.
 
 terraform {
   required_version = ">= 1.10"
@@ -49,6 +55,11 @@ variable "state_bucket_name" {
   type = string
 }
 
+variable "state_kms_key_arn" {
+  description = "Output state_kms_key_arn of stacks/state-backend."
+  type        = string
+}
+
 variable "cell_id" {
   type = string
 }
@@ -79,6 +90,7 @@ module "github_oidc" {
   create_oidc_provider       = var.create_oidc_provider
   existing_oidc_provider_arn = var.existing_oidc_provider_arn
   state_bucket_name          = var.state_bucket_name
+  state_kms_key_arn          = var.state_kms_key_arn
   state_key_prefix           = "cells/${var.cell_id}/${var.environment}/"
   deploy_policy_arns         = var.deploy_policy_arns
 }

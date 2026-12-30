@@ -181,7 +181,7 @@ Chính sách dữ liệu, retention và bộ tỷ giá là dữ liệu của ten
 
 Trình tự:
 
-1. Stack `state-backend`, rồi `ci-access` (role OIDC) cho account đích.
+1. Stack `state-backend`, rồi `ci-access` (role OIDC) cho account đích. Hai output `state_bucket` và `state_kms_key_arn` của `state-backend` là cấu hình backend (`bucket`, `kms_key_id`) của mọi stack khác, là biến `state_bucket_name` và `state_kms_key_arn` của `ci-access`, và là biến `CT_STATE_BUCKET`, `CT_STATE_KMS_KEY_ARN` của GitHub environment cho workflow `deploy`.
 2. Tạo hai repository ECR trước, vì service cần image tồn tại khi khởi động:
    `terraform -chdir=infra/stacks/cell apply -target=module.cell.aws_ecr_repository.backend -target=module.cell.aws_ecr_repository.ingest`
 3. Chạy workflow `release` (build hai image), rồi `deploy` với hai digest. `deploy` chép image vào ECR của cell theo digest, `terraform apply`, chạy task `bootstrap` (tạo role DB, IAM auth), task `migrate`, rồi chờ service ổn định.

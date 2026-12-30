@@ -4,4 +4,6 @@ bucket       = "<state-bucket-from-stacks/state-backend>"
 key          = "cells/<cell_id>/<environment>/terraform.tfstate"
 region       = "<region>"
 encrypt      = true
+# State and lock files are encrypted with the state key, not SSE-S3.
+kms_key_id   = "<state_kms_key_arn-from-stacks/state-backend>"
 use_lockfile = true

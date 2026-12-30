@@ -11,7 +11,8 @@
 # compatible with the previous release (expand first, contract later).
 #
 # Required variables on each GitHub environment:
-#   CT_AWS_ACCOUNT_ID, CT_AWS_REGION, CT_STATE_BUCKET, CT_PLAN_ROLE_ARN (on <env>-plan),
+#   CT_AWS_ACCOUNT_ID, CT_AWS_REGION, CT_STATE_BUCKET, CT_STATE_KMS_KEY_ARN (outputs of
+#   stacks/state-backend), CT_PLAN_ROLE_ARN (on <env>-plan),
 #   CT_DEPLOY_ROLE_ARN (on <env>), CT_SOURCE_BACKEND_IMAGE and CT_SOURCE_INGEST_IMAGE
 #   (build registry repository URIs), CT_CERTIFICATE_ARN, CT_DOMAIN_NAME, CT_DEFAULT_TENANT,
 #   CT_ALARM_EMAILS (HCL list, optional), CT_RUNTIME (HCL object of
@@ -88,15 +89,18 @@ jobs:
       - name: terraform init
         env:
           BUCKET: ${{ vars.CT_STATE_BUCKET }}
+          KMS_KEY: ${{ vars.CT_STATE_KMS_KEY_ARN }}
           REGION: ${{ vars.CT_AWS_REGION }}
           CELL_ID: ${{ inputs.cell_id }}
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
+          [ -n "$KMS_KEY" ] || { echo "::error::CT_STATE_KMS_KEY_ARN is not set"; exit 1; }
           terraform -chdir="$TF_DIR" init -input=false \
             -backend-config="bucket=$BUCKET" \
             -backend-config="key=cells/$CELL_ID/$ENVIRONMENT/terraform.tfstate" \
             -backend-config="region=$REGION" \
             -backend-config="encrypt=true" \
+            -backend-config="kms_key_id=$KMS_KEY" \
             -backend-config="use_lockfile=true"
       - name: terraform plan
         env:
@@ -185,15 +189,18 @@ jobs:
       - name: terraform apply
         env:
           BUCKET: ${{ vars.CT_STATE_BUCKET }}
+          KMS_KEY: ${{ vars.CT_STATE_KMS_KEY_ARN }}
           REGION: ${{ vars.CT_AWS_REGION }}
           CELL_ID: ${{ inputs.cell_id }}
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
+          [ -n "$KMS_KEY" ] || { echo "::error::CT_STATE_KMS_KEY_ARN is not set"; exit 1; }
           terraform -chdir="$TF_DIR" init -input=false \
             -backend-config="bucket=$BUCKET" \
             -backend-config="key=cells/$CELL_ID/$ENVIRONMENT/terraform.tfstate" \
             -backend-config="region=$REGION" \
             -backend-config="encrypt=true" \
+            -backend-config="kms_key_id=$KMS_KEY" \
             -backend-config="use_lockfile=true"
           terraform -chdir="$TF_DIR" apply -input=false tfplan
       - name: Database roles and migrations
