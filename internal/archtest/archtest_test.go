@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -55,8 +56,74 @@ var importRules = map[string][]string{
 	"github.com/aws/aws-sdk-go-v2/service/costoptimizationhub/...": {"internal/provider/aws", "internal/optimize"},
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds":            {"internal/provider/aws"},
 	"github.com/aws/aws-sdk-go-v2/service/sts":                     {"internal/provider/aws", "internal/federation", "cmd/ingest"},
+	// Optimization Playbooks (ADR-0017). Everything that touches a customer
+	// resource or a customer's automation lives in the AWS adapter, which
+	// only cmd/ingest wires: the API and the worker cannot reach a customer
+	// account even by mistake. The cell uses EC2, Auto Scaling, load
+	// balancer and RDS clients for Describe calls only, and Systems Manager
+	// only to start, read and stop an automation the customer owns.
+	"github.com/aws/aws-sdk-go-v2/service/ec2/...":                    {"internal/provider/aws"},
+	"github.com/aws/aws-sdk-go-v2/service/autoscaling/...":            {"internal/provider/aws"},
+	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancing/...":   {"internal/provider/aws"},
+	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/...": {"internal/provider/aws"},
+	"github.com/aws/aws-sdk-go-v2/service/rds/...":                    {"internal/provider/aws"},
+	"github.com/aws/aws-sdk-go-v2/service/ssm/...":                    {"internal/provider/aws"},
+	// The remediation services are wired by the entrypoints and the API;
+	// provider adapters implement its interfaces. No other business package
+	// depends on it: actions and tickets reach it through small interfaces.
+	"github.com/hungxqt/cost-telemetry/internal/remediation": {"cmd/api", "cmd/worker", "cmd/ingest", "internal/httpapi",
+		"internal/provider/aws", "internal/provider/azure", "internal/provider/gcp"},
 	// The standard log package bypasses structured logging; use log/slog.
 	"log": {},
+}
+
+// pureImports are the only imports of internal/playbook besides the standard
+// library. The package decides what may run; it must stay a function of its
+// inputs, with no database, network or cloud SDK behind it.
+var pureImports = []string{"github.com/hungxqt/cost-telemetry/internal/platform/money"}
+
+func TestPlaybookPackageIsPure(t *testing.T) {
+	seen := false
+	for _, f := range loadFiles(t) {
+		if f.dir != "internal/playbook" {
+			continue
+		}
+		seen = true
+		for _, imp := range f.file.Imports {
+			path, err := strconv.Unquote(imp.Path.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			std := !strings.Contains(strings.SplitN(path, "/", 2)[0], ".")
+			switch {
+			case std && path != "net/http" && path != "os" && path != "os/exec" && path != "database/sql" && !strings.HasPrefix(path, "net"):
+			case slices.Contains(pureImports, path):
+			default:
+				t.Errorf("%s imports %q; internal/playbook must stay pure", f.rel, path)
+			}
+		}
+	}
+	if !seen {
+		t.Fatal("internal/playbook not found")
+	}
+}
+
+// TestRemediationReachesCustomersOnlyThroughInterfaces: the remediation
+// package knows providers by its Inspector and Executor interfaces, never by
+// an SDK or an adapter.
+func TestRemediationReachesCustomersOnlyThroughInterfaces(t *testing.T) {
+	for _, f := range loadFiles(t) {
+		if f.dir != "internal/remediation" {
+			continue
+		}
+		for _, imp := range f.file.Imports {
+			path, _ := strconv.Unquote(imp.Path.Value)
+			if strings.HasPrefix(path, "github.com/aws/") || strings.Contains(path, "/internal/provider/") || strings.HasSuffix(path, "/internal/federation") ||
+				path == "net/http" {
+				t.Errorf("%s imports %q", f.rel, path)
+			}
+		}
+	}
 }
 
 type goFile struct {

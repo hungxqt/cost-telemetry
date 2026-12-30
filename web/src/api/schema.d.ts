@@ -1018,6 +1018,283 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/optimization/remediation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The remediation mode of the deployment and of the tenant, the effective mode and the kill switch (ADR-0017). Answers in every deployment. */
+        get: operations["getRemediationStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/playbooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The playbook library, built-in playbooks and the tenant's own. */
+        get: operations["listPlaybooks"];
+        put?: never;
+        /** Register the next version of one of the tenant's playbooks. A definition is a declaration without code; a version never changes. */
+        post: operations["registerPlaybook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/playbooks/{playbook_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One version of a playbook; the current version when none is given. */
+        get: operations["getPlaybook"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/playbooks/{playbook_id}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retire one of the tenant's playbooks. No new plan or execution uses it; its versions stay for the plans that name them. */
+        post: operations["retirePlaybook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/playbook-mappings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The default playbook of each kind of recommendation. */
+        get: operations["getPlaybookMappings"];
+        /** Replace the mappings of recommendation kinds to playbooks. */
+        put: operations["setPlaybookMappings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/actions/{action_id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The action's current plan, its earlier plans, the playbooks that fit and whether an automation could run now. */
+        get: operations["getActionPlan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/actions/{action_id}/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a plan of a playbook for the action. The resource is inspected read-only by an ingest task; the plan is ready or blocked afterwards. A new plan on an approved action withdraws the approval. */
+        post: operations["createActionPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/actions/{action_id}/plan/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The hand-off document of the action's current plan, as Markdown. */
+        get: operations["exportActionPlan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/actions/{action_id}/executions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The executions of the action's plans, manual and managed, newest first. */
+        get: operations["listActionExecutions"];
+        put?: never;
+        /** Ask for an automation of the approved plan (apply) or of its rollback, through automation the customer owns. Refused with a reason when the policy, the approval, the kill switch or the resource lock does not allow it. */
+        post: operations["requestActionExecution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/executions/{execution_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One execution with its evidence. */
+        get: operations["getExecution"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/executions/{execution_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a managed execution. One in flight is cancelled when the provider confirms the stop. */
+        post: operations["cancelExecution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/optimization/executions/{execution_id}/resolution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record what a person found for an execution whose outcome is unknown. */
+        post: operations["resolveExecution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/remediation/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The execution policy in force and the version waiting for approval. */
+        get: operations["getExecutionPolicy"];
+        /** Save a new version of the execution policy. A version that allows automation, or replaces one that does, takes effect after a second person approves it (202). */
+        put: operations["setExecutionPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/remediation/kill-switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Turn the tenant's kill switch on or off. On stops every new automation at once; off also needs remediation:manage. */
+        put: operations["setKillSwitch"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/remediation/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The remediation connections, where the customer's automation of each account is reached. */
+        get: operations["listRemediationConnections"];
+        put?: never;
+        /** Create a remediation connection. For AWS the response carries the ExternalId of the trigger role's trust policy, this once. */
+        post: operations["createRemediationConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/remediation/connections/{connection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change the regions or configuration of a connection, or enable or disable it. */
+        patch: operations["updateRemediationConnection"];
+        trace?: never;
+    };
     "/api/v1/assistant/status": {
         parameters: {
             query?: never;
@@ -2427,6 +2704,13 @@ export interface components {
             recommended_summary: string;
             monthly_savings: components["schemas"]["Decimal"];
             currency: string;
+            /** @description The action's current playbook plan (ADR-0017); absent for actions without one. */
+            plan_id?: string;
+            /**
+             * Format: date-time
+             * @description Until when the approval of the plan is valid for an automation.
+             */
+            approved_until?: string;
         };
         ActionList: {
             actions: components["schemas"]["Action"][];
@@ -2556,7 +2840,7 @@ export interface components {
             total: components["schemas"]["Decimal"];
         };
         ReconciliationReference: {
-            /** @description cost_explorer, azure_cost_query or gcp_standard_export */
+            /** @description 'cost_explorer, azure_cost_query or gcp_standard_export' */
             name?: string;
             /** @enum {string} */
             assurance?: "provider_api" | "same_origin";
@@ -2738,7 +3022,7 @@ export interface components {
         };
         TicketEvent: {
             /** @enum {string} */
-            kind: "created" | "status" | "assigned" | "comment" | "checklist" | "follow_up" | "sla_breached";
+            kind: "created" | "status" | "assigned" | "comment" | "checklist" | "follow_up" | "sla_breached" | "execution";
             actor_id?: string;
             actor_email?: string;
             body?: string;
@@ -2834,8 +3118,510 @@ export interface components {
                 [key: string]: components["schemas"]["SlaTarget"];
             };
         };
+        /** @description A text in Vietnamese and English. */
+        LocalizedText: {
+            vi?: string;
+            en?: string;
+        };
+        KillSwitch: {
+            on: boolean;
+            reason?: string;
+            by?: string;
+            /** Format: date-time */
+            at?: string;
+        };
+        KillSwitchInput: {
+            on: boolean;
+            reason: string;
+        };
+        RemediationStatus: {
+            /** @enum {string} */
+            deployment_mode: "off" | "assisted" | "managed";
+            /** @enum {string} */
+            tenant_mode: "read_only" | "assisted" | "managed";
+            /**
+             * @description The lower of the two. Managed means the tenant can start automation in its own accounts; the product is then not read-only for that tenant.
+             * @enum {string}
+             */
+            effective_mode: "off" | "read_only" | "assisted" | "managed";
+            kill_switch: components["schemas"]["KillSwitch"];
+            policy_version: number;
+            pending_policy_version?: number;
+        };
+        PlaybookParameter: {
+            name: string;
+            /** @enum {string} */
+            type: "string" | "integer" | "enum";
+            required?: boolean;
+            /** @enum {string} */
+            source?: "derived" | "input";
+            pattern?: string;
+            min?: number;
+            max?: number;
+            allowed?: string[];
+            default?: string;
+            title: components["schemas"]["LocalizedText"];
+        };
+        PlaybookAttestation: {
+            id: string;
+            text: components["schemas"]["LocalizedText"];
+        };
+        PlaybookStep: {
+            text: components["schemas"]["LocalizedText"];
+            command?: string;
+        };
+        PlaybookCheckRef: {
+            id: string;
+            /** @enum {string} */
+            level: "block" | "warn";
+            /** @enum {string} */
+            managed_level?: "block" | "warn";
+            args?: {
+                [key: string]: string;
+            };
+            message?: components["schemas"]["LocalizedText"];
+        };
+        PlaybookAutomationRef: {
+            name: string;
+            parameters?: {
+                [key: string]: string;
+            };
+        };
+        PlaybookAutomation: {
+            /** @enum {string} */
+            mechanism: "aws_ssm_automation" | "azure_automation_runbook" | "gcp_workflow";
+            apply: components["schemas"]["PlaybookAutomationRef"];
+            rollback?: components["schemas"]["PlaybookAutomationRef"];
+        };
+        PlaybookIaCHint: {
+            /** @enum {string} */
+            tool: "terraform" | "cloudformation";
+            resource: string;
+            properties: {
+                [key: string]: string;
+            };
+        };
+        PlaybookVerification: {
+            expect?: {
+                attrs: string[];
+                values: string[];
+            }[];
+            newer_than_start?: string[];
+            cost?: {
+                service_code: string;
+                usage: string[];
+                incurred?: string[];
+            };
+        };
+        /** @description One version of a playbook. A tenant's playbook uses the custom. prefix, names built-in checks only and holds no code. */
+        PlaybookDefinition: {
+            id: string;
+            version: number;
+            /** @enum {string} */
+            provider: "aws" | "azure" | "gcp";
+            applies_to: {
+                resource_type: string;
+                action_type: string;
+            }[];
+            title: components["schemas"]["LocalizedText"];
+            summary: components["schemas"]["LocalizedText"];
+            /** @enum {string} */
+            risk: "low" | "medium" | "high";
+            /**
+             * @description automatic, a rollback automation exists; manual, restored by hand; compensating, the earlier state is not restored; irreversible.
+             * @enum {string}
+             */
+            reversibility: "automatic" | "manual" | "compensating" | "irreversible";
+            rollback_immediate?: boolean;
+            /**
+             * @description What the provider can check before the change. The product's own precondition checks are never a dry run.
+             * @enum {string}
+             */
+            dry_run: "none" | "permission_check" | "provider";
+            /** @enum {string} */
+            downtime: "none" | "restart" | "outage";
+            no_savings?: boolean;
+            parameters?: components["schemas"]["PlaybookParameter"][];
+            attestations?: components["schemas"]["PlaybookAttestation"][];
+            checks: components["schemas"]["PlaybookCheckRef"][];
+            rollback_checks?: components["schemas"]["PlaybookCheckRef"][];
+            change: {
+                before: string[];
+                after: {
+                    [key: string]: string;
+                };
+            };
+            steps: components["schemas"]["PlaybookStep"][];
+            rollback_steps?: components["schemas"]["PlaybookStep"][];
+            verify_steps?: components["schemas"]["PlaybookStep"][];
+            verification?: components["schemas"]["PlaybookVerification"];
+            incurred?: {
+                component: string;
+                quantity: string;
+                unit: string;
+                note?: components["schemas"]["LocalizedText"];
+            }[];
+            automation?: components["schemas"]["PlaybookAutomation"];
+            iac?: components["schemas"]["PlaybookIaCHint"][];
+            notes?: components["schemas"]["LocalizedText"][];
+        };
+        PlaybookInfo: components["schemas"]["PlaybookDefinition"] & {
+            /** @enum {string} */
+            origin: "builtin" | "custom";
+            content_hash: string;
+            /** @enum {string} */
+            status: "active" | "retired";
+            /** @description The playbook has an automation. */
+            managed: boolean;
+            versions?: number[];
+            /** Format: date-time */
+            created_at?: string;
+        };
+        PlaybookList: {
+            playbooks: components["schemas"]["PlaybookInfo"][];
+            /** @description The checks a tenant's playbook may name. */
+            custom_checks: string[];
+        };
+        PlaybookMapping: {
+            /** @enum {string} */
+            provider: "aws" | "azure" | "gcp";
+            resource_type: string;
+            action_type: string;
+            playbook_id: string;
+            defaults?: {
+                [key: string]: string;
+            };
+        };
+        PlaybookMappings: {
+            mappings: components["schemas"]["PlaybookMapping"][];
+        };
+        PlanCheck: {
+            id: string;
+            /** @enum {string} */
+            level: "block" | "warn";
+            /** @enum {string} */
+            status: "pass" | "fail" | "unknown";
+            args?: {
+                [key: string]: string;
+            };
+            message: components["schemas"]["LocalizedText"];
+        };
+        PlanChange: {
+            before: {
+                [key: string]: string;
+            };
+            after: {
+                [key: string]: string;
+            };
+        };
+        /** @description The playbook with every placeholder replaced, as approved. */
+        PlanRendered: {
+            title: components["schemas"]["LocalizedText"];
+            summary: components["schemas"]["LocalizedText"];
+            downtime: string;
+            dry_run: string;
+            rollback_immediate: boolean;
+            parameters: {
+                name: string;
+                title: components["schemas"]["LocalizedText"];
+                value: string;
+            }[];
+            attestations: components["schemas"]["PlaybookAttestation"][];
+            steps: components["schemas"]["PlaybookStep"][];
+            rollback_steps: components["schemas"]["PlaybookStep"][];
+            verify_steps: components["schemas"]["PlaybookStep"][];
+            verification?: components["schemas"]["PlaybookVerification"];
+            automation?: components["schemas"]["PlaybookAutomation"];
+            iac: components["schemas"]["PlaybookIaCHint"][];
+            notes: components["schemas"]["LocalizedText"][];
+        };
+        /** @description The provider's estimate and the cost the change adds, kept apart. Added cost is a quantity, the product has no price list. Realized savings are in the ticket's follow-ups. */
+        PlanSavings: {
+            estimated_monthly: components["schemas"]["Decimal"];
+            currency: string;
+            no_savings: boolean;
+            incurred: {
+                component: string;
+                quantity: string;
+                unit: string;
+                note?: components["schemas"]["LocalizedText"];
+            }[];
+            notes: components["schemas"]["LocalizedText"][];
+        };
+        Plan: {
+            plan_id: string;
+            action_id: string;
+            seq: number;
+            playbook_id: string;
+            playbook_version: number;
+            playbook_hash: string;
+            /** @enum {string} */
+            origin: "builtin" | "custom";
+            provider: string;
+            account_id: string;
+            region: string;
+            resource_type: string;
+            resource_id: string;
+            /** @enum {string} */
+            risk: "low" | "medium" | "high";
+            /** @enum {string} */
+            reversibility: "automatic" | "manual" | "compensating" | "irreversible";
+            managed: boolean;
+            /** @enum {string} */
+            status: "inspecting" | "ready" | "blocked" | "failed" | "superseded";
+            /** @description SHA-256 of what an approval covers. */
+            plan_hash?: string;
+            error?: string;
+            /** Format: date-time */
+            inspected_at?: string;
+            created_by: string;
+            /** Format: date-time */
+            created_at: string;
+            parameters: {
+                [key: string]: string;
+            };
+            attestations: string[];
+            change: components["schemas"]["PlanChange"];
+            checks: components["schemas"]["PlanCheck"][];
+            rendered: components["schemas"]["PlanRendered"];
+            savings: components["schemas"]["PlanSavings"];
+            resource_state?: string;
+            resource_tags?: {
+                [key: string]: string;
+            };
+            /** @description What marks the resource as managed by infrastructure as code. */
+            iac_managed?: string;
+        };
+        PlanSummary: {
+            plan_id: string;
+            seq: number;
+            playbook_id: string;
+            playbook_version: number;
+            status: string;
+            plan_hash?: string;
+            error?: string;
+            /** Format: date-time */
+            inspected_at?: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        PlaybookOption: {
+            playbook_id: string;
+            version: number;
+            origin: string;
+            title: components["schemas"]["LocalizedText"];
+            summary: components["schemas"]["LocalizedText"];
+            risk: string;
+            reversibility: string;
+            managed: boolean;
+            default: boolean;
+            parameters: components["schemas"]["PlaybookParameter"][];
+            attestations: components["schemas"]["PlaybookAttestation"][];
+        };
+        ExecutionGate: {
+            allowed: boolean;
+            /** @description A stable reason code. */
+            reason?: string;
+            detail?: string;
+        };
+        PlanView: {
+            action_id: string;
+            action_status: string;
+            /** @enum {string} */
+            mode: "off" | "read_only" | "assisted" | "managed";
+            plan: components["schemas"]["Plan"] | null;
+            history: components["schemas"]["PlanSummary"][];
+            playbooks: components["schemas"]["PlaybookOption"][];
+            approval: {
+                plan_hash?: string;
+                /** Format: date-time */
+                until?: string;
+                /** @description The approval covers the current plan and has not expired. */
+                valid: boolean;
+            };
+            apply?: components["schemas"]["ExecutionGate"];
+            rollback?: components["schemas"]["ExecutionGate"];
+        };
+        CreatePlan: {
+            /** @description Empty uses the tenant's mapping or the library's default. */
+            playbook_id?: string;
+            parameters?: {
+                [key: string]: string;
+            };
+            /** @description The IDs of the confirmations the proposer makes. */
+            attestations?: string[];
+        };
+        Execution: {
+            execution_id: string;
+            action_id: string;
+            plan_id: string;
+            plan_hash: string;
+            /** @enum {string} */
+            kind: "apply" | "rollback";
+            /** @enum {string} */
+            mode: "manual" | "managed";
+            attempt: number;
+            /** @enum {string} */
+            status: "pending" | "prechecking" | "starting" | "running" | "succeeded" | "failed" | "blocked" | "timed_out" | "cancelled" | "unknown";
+            /** @enum {string} */
+            verification: "none" | "pending" | "passed" | "failed" | "unavailable";
+            mechanism?: string;
+            external_id?: string;
+            parent_id?: string;
+            change_ref?: string;
+            requested_by: string;
+            requested_by_email?: string;
+            /** Format: date-time */
+            requested_at: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+            /** Format: date-time */
+            next_check_at?: string;
+            cancel_requested: boolean;
+            reason_code?: string;
+            status_reason?: string;
+            evidence?: {
+                [key: string]: unknown;
+            };
+        };
+        ExecutionList: {
+            executions: components["schemas"]["Execution"][];
+        };
+        ExecutionRequest: {
+            /** @enum {string} */
+            kind: "apply" | "rollback";
+            /** @description The customer's change ticket. */
+            change_ref?: string;
+        };
+        ReasonInput: {
+            reason?: string;
+        };
+        ExecutionResolution: {
+            /** @enum {string} */
+            status: "succeeded" | "failed";
+            note: string;
+        };
+        /** @description The tenant's execution policy. The default is read-only; automation needs mode managed and a matching rule. */
+        ExecutionPolicy: {
+            /** @enum {string} */
+            mode?: "read_only" | "assisted" | "managed";
+            rules?: {
+                providers?: string[];
+                accounts?: string[];
+                environments?: string[];
+                regions?: string[];
+                resource_types?: string[];
+                playbooks?: string[];
+                /** @enum {string} */
+                max_risk?: "low" | "medium" | "high";
+            }[];
+            environment_tag_key?: string;
+            non_production_environments?: string[];
+            exclusion_tags?: {
+                key: string;
+                value?: string;
+            }[];
+            iac?: {
+                tag_keys?: string[];
+                /** @enum {string} */
+                on_managed?: "block" | "warn";
+            };
+            change_windows?: {
+                days: ("sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat")[];
+                start: string;
+                end: string;
+                timezone: string;
+            }[];
+            freezes?: {
+                /** Format: date */
+                from: string;
+                /** Format: date */
+                to: string;
+                reason?: string;
+                timezone?: string;
+            }[];
+            limits?: {
+                max_concurrent?: number;
+                max_per_day?: number;
+                max_per_account_per_day?: number;
+            };
+            approval_ttl_hours?: number;
+            evidence_max_age_hours?: number;
+            execution_timeout_minutes?: number;
+            require_change_ref?: boolean;
+        };
+        ExecutionPolicyVersion: {
+            version: number;
+            policy: components["schemas"]["ExecutionPolicy"];
+            /** @enum {string} */
+            status: "pending" | "active" | "superseded" | "rejected";
+            reason: string;
+            created_by?: string;
+            /** Format: date-time */
+            created_at?: string;
+            approval_request_id?: string;
+            /** Format: date-time */
+            activated_at?: string;
+        };
+        ExecutionPolicyView: {
+            active: components["schemas"]["ExecutionPolicyVersion"];
+            pending?: components["schemas"]["ExecutionPolicyVersion"];
+        };
+        ExecutionPolicyInput: {
+            policy: components["schemas"]["ExecutionPolicy"];
+            reason: string;
+        };
+        RemediationConnection: {
+            connection_id: string;
+            /** @enum {string} */
+            provider: "aws" | "azure" | "gcp";
+            account_id: string;
+            source_id: string;
+            /** @enum {string} */
+            mechanism: "aws_ssm_automation" | "azure_automation_runbook" | "gcp_workflow";
+            regions: string[];
+            config: {
+                [key: string]: string;
+            };
+            enabled: boolean;
+            /** @description Returned once, when the connection is created. */
+            external_id?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        RemediationConnectionList: {
+            connections: components["schemas"]["RemediationConnection"][];
+        };
+        RemediationConnectionInput: {
+            /** @enum {string} */
+            provider?: "aws" | "azure" | "gcp";
+            account_id?: string;
+            source_id?: string;
+            regions?: string[];
+            config?: {
+                [key: string]: string;
+            };
+            enabled?: boolean;
+        };
+        PolicyDeniedProblem: components["schemas"]["Problem"] & {
+            /** @description A stable reason code, for example kill_switch, no_rule, approval_expired or resource_busy. */
+            reason?: string;
+        };
     };
     responses: {
+        /** @description Not allowed in the current state (code invalid_state), or refused by the execution policy or a gate (code policy_denied, with a reason code). */
+        RemediationConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["PolicyDeniedProblem"];
+            };
+        };
         /** @description Not found. */
         NotFound: {
             headers: {
@@ -2886,6 +3672,9 @@ export interface components {
         VersionID: string;
         ChannelID: string;
         UserID: string;
+        PlaybookID: string;
+        ExecutionID: string;
+        ConnectionID: string;
     };
     requestBodies: never;
     headers: never;
@@ -4831,6 +5620,604 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    getRemediationStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Remediation status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemediationStatus"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listPlaybooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Playbooks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybookList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    registerPlaybook: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CT-Request": components["parameters"]["CSRF"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaybookDefinition"];
+            };
+        };
+        responses: {
+            /** @description Registered. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybookInfo"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["RemediationConflict"];
+        };
+    };
+    getPlaybook: {
+        parameters: {
+            query?: {
+                version?: number;
+            };
+            header?: never;
+            path: {
+                playbook_id: components["parameters"]["PlaybookID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Playbook. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybookInfo"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    retirePlaybook: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CT-Request": components["parameters"]["CSRF"];
+            };
+            path: {
+                playbook_id: components["parameters"]["PlaybookID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Retired. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getPlaybookMappings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Mappings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybookMappings"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setPlaybookMappings: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CT-Request": components["parameters"]["CSRF"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaybookMappings"];
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybookMappings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["RemediationConflict"];
+        };
+    };
+    getActionPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                action_id: components["parameters"]["ActionID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plan view. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanView"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createActionPlan: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CT-Request": components["parameters"]["CSRF"];
+            };
+            path: {
+                action_id: components["parameters"]["ActionID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePlan"];
+            };
+        };
+        responses: {
+            /** @description The plan is being inspected. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plan"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["RemediationConflict"];
+        };
+    };
+    exportActionPlan: {
+        parameters: {
+            query?: {
+                lang?: "vi" | "en";
+            };
+            header?: never;
+            path: {
+                action_id: components["parameters"]["ActionID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Hand-off document. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/markdown": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["RemediationConflict"];
+        };
+    };
+    listActionExecutions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                action_id: components["parameters"]["ActionID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Executions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExecutionList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    requestActionExecution: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CT-Request": components["parameters"]["CSRF"];
+            };
+            path: {
+                action_id: components["parameters"]["ActionID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExecutionRequest"];
+            };
+        };
+        responses: {
+            /** @description The execution is queued. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Execution"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["RemediationConflict"];
+        };
+    };
+    getExecution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                execution_id: components["parameters"]["ExecutionID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Execution. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Execution"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    cancelExecution: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CT-Request": components["parameters"]["CSRF"];
+            };
+            path: {
+                execution_id: components["parameters"]["ExecutionID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonInput"];
+            };
+        };
+        responses: {
+            /** @description Cancellation requested. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Execution"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["RemediationConflict"];
+        };
+    };
+    resolveExecution: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CT-Request": components["parameters"]["CSRF"];
+            };
+            path: {
+                execution_id: components["parameters"]["ExecutionID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExecutionResolution"];
+            };
+        };
+        responses: {
+            /** @description Resolved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Execution"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["RemediationConflict"];
+        };
+    };
+    getExecutionPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Policy. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExecutionPolicyView"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    setExecutionPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CT-Request": components["parameters"]["CSRF"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExecutionPolicyInput"];
+            };
+        };
+        responses: {
+            /** @description In force. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExecutionPolicyView"];
+                };
+            };
+            /** @description Waiting for approval; the earlier version stays in force. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExecutionPolicyView"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["RemediationConflict"];
+        };
+    };
+    setKillSwitch: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CT-Request": components["parameters"]["CSRF"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KillSwitchInput"];
+            };
+        };
+        responses: {
+            /** @description Kill switch. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KillSwitch"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listRemediationConnections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connections. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemediationConnectionList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createRemediationConnection: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CT-Request": components["parameters"]["CSRF"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemediationConnectionInput"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemediationConnection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["RemediationConflict"];
+        };
+    };
+    updateRemediationConnection: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CT-Request": components["parameters"]["CSRF"];
+            };
+            path: {
+                connection_id: components["parameters"]["ConnectionID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemediationConnectionInput"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemediationConnection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     getAssistantStatus: {

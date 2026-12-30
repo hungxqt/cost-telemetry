@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
+	sfntypes "github.com/aws/aws-sdk-go-v2/service/sfn/types"
 
 	"github.com/hungxqt/cost-telemetry/internal/ingestctl"
 	"github.com/hungxqt/cost-telemetry/internal/jobs"
@@ -19,13 +21,18 @@ const JobKind = ingestctl.JobKind
 
 // StartInput is the input of the state machine execution. Mode "check"
 // tests the connection of SourceID instead of running the pipeline; it runs
-// in the same ingest task, with the same tenant isolation, as a run.
+// in the same ingest task, with the same tenant isolation, as a run. Mode
+// "playbook" runs one playbook operation (ADR-0017): Op is inspect, verify
+// or execute and TargetID the plan or execution. The state machine gives the
+// task the remediation role for execute only.
 type StartInput struct {
 	TenantID string `json:"tenant_id"`
 	RunID    string `json:"run_id"`
 	Trigger  string `json:"trigger"`
-	Mode     string `json:"mode"` // "run" or "check"
+	Mode     string `json:"mode"` // "run", "check" or "playbook"
 	SourceID string `json:"source_id"`
+	Op       string `json:"op"`
+	TargetID string `json:"id"`
 }
 
 // SFNAPI is the subset of the Step Functions client that is used.
@@ -121,6 +128,48 @@ func (s StepFunctionsStarter) StartCheck(ctx context.Context, tenant tenancy.ID,
 	})
 	if err != nil {
 		return fmt.Errorf("pipeline: start check execution: %w", err)
+	}
+	return nil
+}
+
+var (
+	playbookOps = map[string]bool{"inspect": true, "verify": true, "execute": true}
+	targetID    = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+)
+
+func validPlaybook(name, op, id string) error {
+	switch {
+	case !runIDPattern.MatchString(name):
+		return fmt.Errorf("pipeline: invalid start name %q", name)
+	case !playbookOps[op]:
+		return fmt.Errorf("pipeline: invalid playbook operation %q", op)
+	case !targetID.MatchString(id):
+		return fmt.Errorf("pipeline: invalid plan or execution ID %q", id)
+	}
+	return nil
+}
+
+// StartPlaybook starts a "playbook" execution of the state machine: one
+// ingest task that inspects a plan's resource, verifies an execution or
+// advances a managed execution. name is the execution name; a name that was
+// started before is not started again and counts as done.
+func (s StepFunctionsStarter) StartPlaybook(ctx context.Context, tenant tenancy.ID, name, op, id string) error {
+	if err := validPlaybook(name, op, id); err != nil {
+		return err
+	}
+	input, err := json.Marshal(StartInput{TenantID: tenant.String(), RunID: name, Trigger: "manual", Mode: "playbook", Op: op, TargetID: id})
+	if err != nil {
+		return err
+	}
+	_, err = s.Client.StartExecution(ctx, &sfn.StartExecutionInput{
+		StateMachineArn: aws.String(s.StateMachineARN), Name: aws.String(name), Input: aws.String(string(input)),
+	})
+	var exists *sfntypes.ExecutionAlreadyExists
+	if errors.As(err, &exists) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("pipeline: start playbook execution: %w", err)
 	}
 	return nil
 }

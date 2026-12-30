@@ -36,6 +36,41 @@ func TestMatrix(t *testing.T) {
 			t.Errorf("%s may both propose and approve actions", r)
 		}
 	}
+	// Managed remediation (ADR-0017): no single role sets the scope, approves
+	// and runs. Administrators manage, approvers approve, operations execute.
+	for _, r := range Roles() {
+		p := PermissionsOf([]Role{r})
+		held := 0
+		for _, perm := range []Permission{RemediationManage, RemediationApprove, ActionsExecute} {
+			if p[perm] {
+				held++
+			}
+		}
+		if held > 1 {
+			t.Errorf("%s holds %d of remediation:manage, remediation:approve and actions:execute", r, held)
+		}
+		if p[ActionsExecute] && (p[ActionsApprove] || p[ActionsPropose]) {
+			t.Errorf("%s may run an automation and also propose or approve its action", r)
+		}
+		if p[RemediationApprove] && r != Approver {
+			t.Errorf("%s may approve an execution policy", r)
+		}
+		if p[RemediationManage] && r != TenantAdmin {
+			t.Errorf("%s may manage remediation", r)
+		}
+		// Anyone on call can stop automation; viewers, analysts and owners cannot start or stop it.
+		if (r == Viewer || r == FinOpsAnalyst || r == AppOwner) && (p[RemediationStop] || p[ActionsExecute] || p[RemediationManage]) {
+			t.Errorf("%s holds a remediation permission", r)
+		}
+	}
+	for _, r := range []Role{TenantAdmin, Approver, Operations} {
+		if !PermissionsOf([]Role{r})[RemediationStop] {
+			t.Errorf("%s cannot turn the kill switch on", r)
+		}
+	}
+	if !PermissionsOf([]Role{Operations})[ActionsExecute] || !PermissionsOf([]Role{FinOpsAnalyst})[ActionsPropose] {
+		t.Error("operations execute and analysts propose")
+	}
 	if !PermissionsOf([]Role{AppOwner})[FindingsRespond] || PermissionsOf([]Role{AppOwner})[ActionsPropose] {
 		t.Error("owners answer findings but do not propose actions")
 	}

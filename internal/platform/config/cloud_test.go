@@ -146,3 +146,25 @@ func TestGCPHostingDatabaseAndStarter(t *testing.T) {
 		t.Errorf("gs:// lake: %v", err)
 	}
 }
+func TestRemediationModeByHosting(t *testing.T) {
+	if m, err := LoadRemediation(env(nil), CloudAzure); err != nil || m.Mode != RemediationOff {
+		t.Fatalf("default = %+v, %v; want off", m, err)
+	}
+	for _, cloud := range []Cloud{CloudAWS, CloudAzure, CloudGCP} {
+		if m, err := LoadRemediation(env(map[string]string{"CT_REMEDIATION_MODE": "assisted"}), cloud); err != nil || m.Mode != RemediationAssisted {
+			t.Errorf("assisted on %s = %+v, %v", cloud, m, err)
+		}
+	}
+	if m, err := LoadRemediation(env(map[string]string{"CT_REMEDIATION_MODE": "managed"}), CloudAWS); err != nil || m.Mode != RemediationManaged {
+		t.Errorf("managed on aws = %+v, %v", m, err)
+	}
+	// A cell with one identity must not also start customer automation.
+	for _, cloud := range []Cloud{CloudAzure, CloudGCP} {
+		if _, err := LoadRemediation(env(map[string]string{"CT_REMEDIATION_MODE": "managed"}), cloud); err == nil || !strings.Contains(err.Error(), "CT_REMEDIATION_MODE") {
+			t.Errorf("managed on %s: err = %v; want a refusal", cloud, err)
+		}
+	}
+	if _, err := LoadRemediation(env(map[string]string{"CT_REMEDIATION_MODE": "auto"}), CloudAWS); err == nil {
+		t.Error("an unknown mode must be refused")
+	}
+}

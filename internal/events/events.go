@@ -44,6 +44,13 @@ const (
 	TicketAssigned         = "ticket.assigned"
 	TicketSLABreached      = "ticket.sla_breached"
 	SavingsCheck           = "ticket.savings_check"
+
+	// Optimization Playbooks (ADR-0017).
+	PlanReady             = "optimization.plan_ready"
+	ExecutionRequested    = "optimization.execution_requested"
+	ExecutionFinished     = "optimization.execution_finished"
+	ExecutionVerified     = "optimization.execution_verified"
+	RemediationKillSwitch = "remediation.kill_switch"
 )
 
 // Severities, in increasing order.

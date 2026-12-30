@@ -45,7 +45,12 @@ type Guard struct {
 	// RoleNameTemplate is the IAM role name of a tenant, with {tenant}, for
 	// example "ct-prod-a-tenant-{tenant}".
 	RoleNameTemplate string
-	Client           STSAPI
+	// RemediationRoleTemplate, when set, is the name of the tenant's
+	// remediation role with {tenant} (ADR-0017). A process that runs as it
+	// may also get tokens for its tenant; their subject is that role, not
+	// the role that reads.
+	RemediationRoleTemplate string
+	Client                  STSAPI
 
 	once   sync.Once
 	caller string
@@ -99,7 +104,9 @@ func (g *Guard) Check(ctx context.Context, tenant tenancy.ID) (string, error) {
 	}
 	if g.Isolation == IsolationTenantRole {
 		want := g.TenantRoleName(tenant)
-		if name := role[strings.LastIndex(role, "/")+1:]; name != want {
+		name := role[strings.LastIndex(role, "/")+1:]
+		remediation := g.RemediationRoleTemplate != "" && name == strings.ReplaceAll(g.RemediationRoleTemplate, "{tenant}", tenant.String())
+		if name != want && !remediation {
 			return "", provider.Errorf(provider.StatusPolicyBlocked, "tenant_isolation",
 				"federation: the process runs as role %q, not as the tenant role %q; tokens are only issued under the tenant's role", name, want)
 		}

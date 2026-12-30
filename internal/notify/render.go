@@ -49,6 +49,9 @@ var titles = map[string]text{
 	events.TicketAssigned:         {"Ticket assigned", "Có ticket được giao"},
 	events.TicketSLABreached:      {"Ticket SLA breached", "Ticket quá hạn SLA"},
 	events.SavingsCheck:           {"Savings below expectation", "Tiết kiệm thấp hơn dự kiến"},
+	events.ExecutionFinished:      {"Playbook execution finished", "Lượt thực thi playbook đã kết thúc"},
+	events.ExecutionVerified:      {"Playbook change verified", "Thay đổi của playbook đã được kiểm chứng"},
+	events.RemediationKillSwitch:  {"Remediation kill switch changed", "Kill switch của remediation đã đổi"},
 }
 
 var labels = map[string]text{
@@ -102,6 +105,9 @@ var links = map[string]string{
 	events.TicketAssigned:         "/#/tickets",
 	events.TicketSLABreached:      "/#/tickets",
 	events.SavingsCheck:           "/#/tickets",
+	events.ExecutionFinished:      "/#/optimization",
+	events.ExecutionVerified:      "/#/optimization",
+	events.RemediationKillSwitch:  "/#/optimization",
 }
 
 func str(v any) string {
@@ -226,6 +232,17 @@ func Render(e events.Envelope, locale, publicURL string) Message {
 		add("resource", g("account_id")+" / "+g("resource_id"))
 		add("expected", g("expected_daily")+" "+g("currency"))
 		add("realized", g("realized_daily")+" "+g("currency"))
+	case events.ExecutionFinished:
+		// kind is apply or rollback; status is the execution's final state.
+		m.Summary = strings.TrimSpace(g("kind") + " " + g("status") + ": " + g("detail"))
+		add("status", g("kind")+" "+g("status"))
+		add("error", g("reason"))
+	case events.ExecutionVerified:
+		m.Summary = strings.TrimSpace(g("kind") + " " + g("mode") + ": " + g("verification"))
+		add("status", g("verification"))
+	case events.RemediationKillSwitch:
+		m.Summary = text{"New automation is stopped: ", "Automation mới bị dừng: "}.in(locale) + g("on")
+		add("summary", g("reason"))
 	case events.NotificationTest:
 		m.Summary = text{"This channel is configured correctly.", "Kênh này đã được cấu hình đúng."}.in(locale)
 		add("channel", g("channel_id"))

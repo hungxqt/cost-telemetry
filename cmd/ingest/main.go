@@ -9,6 +9,12 @@
 //	ingest reconcile -tenant T -run-id R
 //	ingest analyze   -tenant T -run-id R
 //	ingest fail      -tenant T -run-id R -error "..."
+//	ingest playbook  -tenant T -op inspect|verify|execute -id ID   (ADR-0017)
+//
+// "playbook" inspects the resource of a plan, verifies an execution or
+// advances a managed execution. Inspect and verify only read. Execute starts
+// automation that the customer owns, through the customer's trigger role; the
+// state machine runs it with the cell's remediation role, never the ingest role.
 //
 // Development and operations:
 //
@@ -61,8 +67,10 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/platform/app"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 	"github.com/hungxqt/cost-telemetry/internal/provider"
+	awsprov "github.com/hungxqt/cost-telemetry/internal/provider/aws"
 	"github.com/hungxqt/cost-telemetry/internal/provider/azure"
 	"github.com/hungxqt/cost-telemetry/internal/provider/gcp"
+	"github.com/hungxqt/cost-telemetry/internal/remediation"
 	"github.com/hungxqt/cost-telemetry/internal/sources"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 	"github.com/hungxqt/cost-telemetry/internal/transform"
@@ -72,6 +80,7 @@ const usage = `usage: ingest <command> [flags]
 
 pipeline steps (Step Functions):
   collect | transform | mart | reconcile | analyze | fail   -tenant T -run-id R
+  playbook -tenant T -op inspect|verify|execute -id ID      one playbook operation (CT_REMEDIATION_MODE)
 development and operations:
   check                    validate configuration, database, lake and DuckDB
   run -tenant T            run every step in this process
@@ -100,7 +109,8 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 		return sample(rest, out)
 	}
 	switch cmd {
-	case "check", "run", "work", "source", "seed-sources", "policy", "check-source", "collect", "transform", "mart", "reconcile", "analyze", "fail":
+	case "check", "run", "work", "source", "seed-sources", "policy", "check-source", "collect", "transform", "mart", "reconcile", "analyze", "fail",
+		"playbook":
 	default:
 		_, _ = fmt.Fprint(errOut, usage)
 		return fmt.Errorf("unknown command %q", cmd)
@@ -145,7 +155,11 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 	if err != nil {
 		return fmt.Errorf("load federation configuration: %w", err)
 	}
-	p, closeFn, err := newPipeline(ctx, rt, pool, cfg, fcfg)
+	rcfg, err := config.LoadRemediation(lookup, rt.Hosting.Cloud)
+	if err != nil {
+		return fmt.Errorf("load remediation configuration: %w", err)
+	}
+	p, engine, closeFn, err := newPipeline(ctx, rt, pool, cfg, fcfg, rcfg)
 	if err != nil {
 		return err
 	}
@@ -155,9 +169,11 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 	case "check":
 		return check(ctx, rt, p)
 	case "work":
-		return work(ctx, rt, pool, p, rest, errOut)
+		return work(ctx, rt, pool, p, engine, rest, errOut)
 	case "check-source":
 		return checkSource(ctx, p, rest, out, errOut)
+	case "playbook":
+		return playbookCmd(ctx, rt, engine, rest, errOut)
 	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(errOut)
@@ -210,13 +226,77 @@ func run(ctx context.Context, args []string, lookup config.LookupFunc, out, errO
 	return nil
 }
 
-func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg config.Ingest, fcfg config.Federation) (*pipeline.Pipeline, func(), error) {
+// playbookCmd runs one playbook operation. It is one Step Functions task.
+func playbookCmd(ctx context.Context, rt *app.Runtime, engine *remediation.Engine, args []string, errOut io.Writer) error {
+	fs := flag.NewFlagSet("playbook", flag.ContinueOnError)
+	fs.SetOutput(errOut)
+	tenantFlag := fs.String("tenant", "", "tenant ID")
+	op := fs.String("op", "", "inspect, verify or execute")
+	id := fs.String("id", "", "plan ID (inspect) or execution ID (verify, execute)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	tenant, err := tenancy.ParseID(*tenantFlag)
+	if err != nil {
+		return err
+	}
+	if engine == nil {
+		return errors.New("CT_REMEDIATION_MODE is off in this cell")
+	}
+	if !remediation.ValidID(*id) {
+		return errors.New("-id must be a plan or execution ID")
+	}
+	log := rt.Logger.With(slog.String("tenant_id", tenant.String()), slog.String("op", *op), slog.String("id", *id))
+	start := time.Now()
+	if err := engine.Run(ctx, tenant, *op, *id); err != nil {
+		log.ErrorContext(ctx, "playbook operation failed", slog.Any("error", err))
+		return err
+	}
+	log.InfoContext(ctx, "playbook operation finished", slog.Int64("duration_ms", time.Since(start).Milliseconds()))
+	return nil
+}
+
+// newEngine builds the playbook engine of this cell: the inspectors and
+// executors its hosting can reach (ADR-0017). nil when the mode is off.
+func newEngine(rt *app.Runtime, pool *pgxpool.Pool, set adapterSet, policy *governance.Enforcer, mode string) *remediation.Engine {
+	if mode == config.RemediationOff {
+		return nil
+	}
+	e := &remediation.Engine{Pool: pool, Mode: mode, Logger: rt.Logger, Policy: policy,
+		Inspectors: map[string]remediation.Inspector{}, Executors: map[string]remediation.Executor{}}
+	managed := mode == config.RemediationManaged
+	add := func(x remediation.Executor) {
+		if managed {
+			e.Executors[x.Mechanism()] = x
+		}
+	}
+	switch rt.Hosting.Cloud {
+	case config.CloudAzure:
+		// A cell on Azure or Google Cloud reads the sources of its own
+		// cloud only, and has no second identity to start automation with:
+		// it has inspectors and no executor (config.LoadRemediation).
+		e.Inspectors["azure"] = azure.Inspector{Adapter: set.azure}
+	case config.CloudGCP:
+		e.Inspectors["gcp"] = gcp.Inspector{Adapter: set.gcp}
+	default:
+		e.Inspectors["aws"] = awsprov.Inspector{Adapter: set.aws}
+		e.Inspectors["azure"] = azure.Inspector{Adapter: set.azure}
+		e.Inspectors["gcp"] = gcp.Inspector{Adapter: set.gcp}
+		add(awsprov.Automation{Adapter: set.aws})
+		add(azure.Runbooks{Adapter: set.azure})
+		add(gcp.Workflows{Adapter: set.gcp})
+	}
+	return e
+}
+
+func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg config.Ingest, fcfg config.Federation,
+	rcfg config.Remediation) (*pipeline.Pipeline, *remediation.Engine, func(), error) {
 	workDir := cfg.WorkDir
 	if workDir == "" {
 		workDir = filepath.Join(os.TempDir(), "ct-ingest")
 	}
 	if err := os.MkdirAll(workDir, 0o750); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var opts []func(*awsconfig.LoadOptions) error
 	if cfg.AWSRegion != "" {
@@ -224,11 +304,11 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 	}
 	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, opts...)
 	if err != nil {
-		return nil, nil, fmt.Errorf("load AWS configuration: %w", err)
+		return nil, nil, nil, fmt.Errorf("load AWS configuration: %w", err)
 	}
 	loc, err := blob.ParseLocation(cfg.LakeURI)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var lakeStore blob.Store
 	switch loc.Scheme {
@@ -236,24 +316,24 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 		lakeStore, err = blob.NewFS(loc.Path)
 	case "gs":
 		if rt.Google == nil {
-			return nil, nil, errors.New("a gs:// lake requires CT_CLOUD=gcp")
+			return nil, nil, nil, errors.New("a gs:// lake requires CT_CLOUD=gcp")
 		}
 		lakeStore, err = blob.NewGCS(loc, rt.Google.Bearer(gcpid.ScopeCloudPlatform), nil)
 	case "azblob":
 		if rt.Identity == nil {
-			return nil, nil, errors.New("an azblob:// lake requires CT_CLOUD=azure")
+			return nil, nil, nil, errors.New("an azblob:// lake requires CT_CLOUD=azure")
 		}
 		lakeStore, err = blob.NewAzure(loc, rt.Identity.Bearer(azureid.ResourceStorage), nil)
 	default:
 		lakeStore, err = blob.NewS3(s3.NewFromConfig(awsCfg), loc)
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	set, err := newAdapters(ctx, rt, awsCfg, cfg, fcfg)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	awsAdapter := set.aws
 	// AWS-only analyzers are off in a cell on Azure or GCP: its AWS sources are
@@ -318,9 +398,9 @@ func newPipeline(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, cfg c
 	case errors.Is(err, transform.ErrUnavailable):
 		rt.Logger.WarnContext(ctx, "DuckDB is not available in this binary; the transform step will fail")
 	default:
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return p, closeFn, nil
+	return p, newEngine(rt, pool, set, enforcer, rcfg.Mode), closeFn, nil
 }
 
 func check(ctx context.Context, rt *app.Runtime, p *pipeline.Pipeline) error {
@@ -343,7 +423,7 @@ func check(ctx context.Context, rt *app.Runtime, p *pipeline.Pipeline) error {
 // Functions, it runs ingest.start and source.check. In a cell on Azure or GCP
 // (ADR-0015, ADR-0016) it runs the pipeline.execute jobs that the worker
 // queues, and -drain makes it exit once the queue is empty, as a job execution.
-func work(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, p *pipeline.Pipeline, args []string, errOut io.Writer) error {
+func work(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, p *pipeline.Pipeline, engine *remediation.Engine, args []string, errOut io.Writer) error {
 	fs := flag.NewFlagSet("work", flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	drain := fs.Bool("drain", false, "exit when no job is left")
@@ -355,8 +435,21 @@ func work(ctx context.Context, rt *app.Runtime, pool *pgxpool.Pool, p *pipeline.
 		pipeline.JobKind:     pipeline.JobHandler(pipeline.LocalStarter{Pipeline: p}),
 		sources.CheckJobKind: pipeline.CheckJobHandler(pipeline.LocalStarter{Pipeline: p}),
 	}
+	if engine != nil {
+		// Locally the playbook jobs run in this process too.
+		local := remediation.LocalStarter{Engine: engine}
+		handlers[remediation.InspectKind] = remediation.JobHandler(local, remediation.OpInspect)
+		handlers[remediation.VerifyKind] = remediation.JobHandler(local, remediation.OpVerify)
+		handlers[remediation.ExecuteKind] = remediation.JobHandler(local, remediation.OpExecute)
+	}
 	if rt.Hosting.Cloud != config.CloudAWS {
-		handlers = map[string]jobs.Handler{pipeline.ExecuteKind: pipeline.ExecuteHandler(p)}
+		// The worker queues pipeline.execute for runs, connection tests and
+		// playbook operations alike.
+		var playbooks pipeline.PlaybookRunner
+		if engine != nil {
+			playbooks = engine
+		}
+		handlers = map[string]jobs.Handler{pipeline.ExecuteKind: pipeline.ExecuteHandler(p, playbooks)}
 	}
 	r := &jobs.Runner{
 		Pool: pool, Logger: rt.Logger, Owner: "ingest-" + host, Concurrency: 1,

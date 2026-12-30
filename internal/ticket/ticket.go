@@ -24,6 +24,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/jobs"
 	"github.com/hungxqt/cost-telemetry/internal/optimize"
 	"github.com/hungxqt/cost-telemetry/internal/platform/money"
+	"github.com/hungxqt/cost-telemetry/internal/playbook"
 	"github.com/hungxqt/cost-telemetry/internal/rbac"
 	"github.com/hungxqt/cost-telemetry/internal/tenancy"
 )
@@ -282,6 +283,22 @@ func (s *Service) Create(ctx context.Context, tenant tenancy.ID, actor identity.
 			}
 			if info.ActionStatus != "approved" && info.ActionStatus != "implemented" {
 				return fmt.Errorf("%w: the action must be approved first", ErrState)
+			}
+			// An action with a playbook plan gets the plan's steps as its
+			// checklist (ADR-0017), unless the caller gave one.
+			if len(in.Checklist) == 0 {
+				plan, err := q.GetCurrentPlanOfAction(ctx, in.ActionID)
+				switch {
+				case err == nil && plan.PlanHash != nil:
+					var rendered playbook.Rendered
+					if json.Unmarshal(plan.Rendered, &rendered) == nil {
+						if list := playbook.Checklist(rendered, plan.Reversibility, in.Locale); len(list) > 0 {
+							items = list
+						}
+					}
+				case err != nil && !db.IsNotFound(err):
+					return err
+				}
 			}
 		}
 		now := s.now()
@@ -709,6 +726,13 @@ type Observation struct {
 	ObservedDays     int            `json:"observed_days"`
 	SavingsShortfall bool           `json:"savings_shortfall"`
 	Note             string         `json:"note,omitempty"`
+	// Set when the action has a playbook plan (ADR-0017): the comparison is
+	// narrowed to the Region and the usage types the change moves, and the
+	// cost the change adds is reported apart. Realized savings and incurred
+	// cost are never added together or to the estimate.
+	Region        string         `json:"region,omitempty"`
+	UsageTypes    []string       `json:"usage_types,omitempty"`
+	IncurredDaily *money.Decimal `json:"incurred_daily,omitempty"`
 }
 
 func average(rows []dbgen.AccountServiceDailyCostRow) (*money.Decimal, int) {
@@ -728,7 +752,11 @@ func average(rows []dbgen.AccountServiceDailyCostRow) (*money.Decimal, int) {
 
 // Observe compares the cost before and after the change.
 func Observe(day int32, info dbgen.TicketActionInfoRow, before, after []dbgen.AccountServiceDailyCostRow) Observation {
-	o := Observation{Day: day, FindingActive: info.FindingActive, FindingStatus: info.FindingStatus, ServiceCode: serviceOf[info.ResourceType],
+	return observe(day, info, serviceOf[info.ResourceType], before, after)
+}
+
+func observe(day int32, info dbgen.TicketActionInfoRow, service string, before, after []dbgen.AccountServiceDailyCostRow) Observation {
+	o := Observation{Day: day, FindingActive: info.FindingActive, FindingStatus: info.FindingStatus, ServiceCode: service,
 		Currency: info.Currency}
 	o.ExpectedDaily, _ = info.MonthlySavings.Div(money.FromInt(30), 4, money.HalfEven)
 	o.BaselineDaily, _ = average(before)
@@ -775,6 +803,16 @@ func (w *Worker) HandleFollowups(ctx context.Context, _ jobs.Job) error {
 			start := f.DueAt.Add(-time.Duration(f.Day) * 24 * time.Hour)
 			day := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, time.UTC)
 			var before, after []dbgen.AccountServiceDailyCostRow
+			planned, err := planObservation(ctx, q, f.Day, info, day, now)
+			if err != nil {
+				return err
+			}
+			if planned != nil {
+				if err := w.recordFollowup(ctx, q, f.TicketID, f.Day, info, *planned); err != nil {
+					return err
+				}
+				continue
+			}
 			if svc := serviceOf[info.ResourceType]; svc != "" {
 				if before, err = q.AccountServiceDailyCost(ctx, dbgen.AccountServiceDailyCostParams{SubAccountID: info.AccountID, ServiceCode: svc,
 					StartDate: day.AddDate(0, 0, -14), EndDate: day}); err != nil {
@@ -785,24 +823,97 @@ func (w *Worker) HandleFollowups(ctx context.Context, _ jobs.Job) error {
 					return err
 				}
 			}
-			o := Observe(f.Day, info, before, after)
-			raw, _ := json.Marshal(o)
-			if err := q.SetFollowupDone(ctx, dbgen.SetFollowupDoneParams{Observed: raw, TicketID: f.TicketID, Day: f.Day}); err != nil {
+			if err := w.recordFollowup(ctx, q, f.TicketID, f.Day, info, Observe(f.Day, info, before, after)); err != nil {
 				return err
-			}
-			if err := q.InsertTicketEvent(ctx, dbgen.InsertTicketEventParams{TicketID: f.TicketID, Kind: "follow_up",
-				Body: fmt.Sprintf("D+%d", f.Day), Data: raw}); err != nil {
-				return err
-			}
-			if o.SavingsShortfall {
-				if _, err := events.Emit(ctx, q, events.Event{Type: events.SavingsCheck, Severity: events.Warning, SubjectType: "ticket",
-					SubjectID: f.TicketID, Payload: map[string]any{"ticket_id": f.TicketID, "action_id": info.ActionID,
-						"resource_id": info.ResourceID, "account_id": info.AccountID, "expected_daily": o.ExpectedDaily,
-						"realized_daily": o.RealizedDaily, "realized_percent": o.RealizedPercent, "currency": o.Currency}}); err != nil {
-					return err
-				}
 			}
 		}
 		return nil
 	})
+}
+
+func (w *Worker) recordFollowup(ctx context.Context, q *dbgen.Queries, ticketID string, day int32, info dbgen.TicketActionInfoRow, o Observation) error {
+	raw, _ := json.Marshal(o)
+	if err := q.SetFollowupDone(ctx, dbgen.SetFollowupDoneParams{Observed: raw, TicketID: ticketID, Day: day}); err != nil {
+		return err
+	}
+	if err := q.InsertTicketEvent(ctx, dbgen.InsertTicketEventParams{TicketID: ticketID, Kind: "follow_up",
+		Body: fmt.Sprintf("D+%d", day), Data: raw}); err != nil {
+		return err
+	}
+	if !o.SavingsShortfall {
+		return nil
+	}
+	_, err := events.Emit(ctx, q, events.Event{Type: events.SavingsCheck, Severity: events.Warning, SubjectType: "ticket",
+		SubjectID: ticketID, Payload: map[string]any{"ticket_id": ticketID, "action_id": info.ActionID,
+			"resource_id": info.ResourceID, "account_id": info.AccountID, "expected_daily": o.ExpectedDaily,
+			"realized_daily": o.RealizedDaily, "realized_percent": o.RealizedPercent, "currency": o.Currency}})
+	return err
+}
+
+// planObservation is the follow-up of an action with a playbook plan. The
+// plan names the service and the usage types its change moves, so the
+// comparison leaves out the rest of the account's cost for that service; it
+// is still not the cost of the one resource, which the cost data does not
+// carry. It returns nil when the action has no plan or the plan names no
+// cost filter: the comparison by account and service applies then.
+func planObservation(ctx context.Context, q *dbgen.Queries, day int32, info dbgen.TicketActionInfoRow, changed, now time.Time) (*Observation, error) {
+	plan, err := q.GetCurrentPlanOfAction(ctx, info.ActionID)
+	if db.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var (
+		rendered playbook.Rendered
+		savings  playbook.Savings
+	)
+	if json.Unmarshal(plan.Rendered, &rendered) != nil || json.Unmarshal(plan.Savings, &savings) != nil || rendered.Verification.Cost == nil {
+		return nil, nil
+	}
+	filter := rendered.Verification.Cost
+	daily := func(patterns []string, from, to time.Time) ([]dbgen.AccountServiceDailyCostRow, error) {
+		rows, err := q.AccountUsageDailyCost(ctx, dbgen.AccountUsageDailyCostParams{SubAccountID: plan.AccountID, ServiceCode: filter.ServiceCode,
+			RegionID: plan.Region, Patterns: patterns, StartDate: from, EndDate: to})
+		out := make([]dbgen.AccountServiceDailyCostRow, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, dbgen.AccountServiceDailyCostRow(r))
+		}
+		return out, err
+	}
+	before, err := daily(filter.Usage, changed.AddDate(0, 0, -14), changed)
+	if err != nil {
+		return nil, err
+	}
+	after, err := daily(filter.Usage, changed.AddDate(0, 0, 1), now)
+	if err != nil {
+		return nil, err
+	}
+	if savings.NoSavings {
+		// The playbook is a preparation step: it is not expected to save.
+		info.MonthlySavings = money.Decimal{}
+	}
+	o := observe(day, info, filter.ServiceCode, before, after)
+	o.Region, o.UsageTypes = plan.Region, filter.Usage
+	if savings.NoSavings {
+		o.Note = "this playbook saves nothing by itself"
+	}
+	if len(filter.Incurred) > 0 {
+		was, err := daily(filter.Incurred, changed.AddDate(0, 0, -14), changed)
+		if err != nil {
+			return nil, err
+		}
+		is, err := daily(filter.Incurred, changed.AddDate(0, 0, 1), now)
+		if err != nil {
+			return nil, err
+		}
+		if observed, n := average(is); n > 0 {
+			incurred := *observed
+			if base, _ := average(was); base != nil {
+				incurred = incurred.Sub(*base)
+			}
+			o.IncurredDaily = &incurred
+		}
+	}
+	return &o, nil
 }

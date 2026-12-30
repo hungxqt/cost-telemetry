@@ -30,10 +30,20 @@ const ContainerAppsAPIVersion = "2026-07-01"
 
 // ExecutePayload is the payload of ExecuteKind.
 type ExecutePayload struct {
-	Mode     string `json:"mode"` // "run" or "check"
+	Mode     string `json:"mode"` // "run", "check" or "playbook"
 	RunID    string `json:"run_id"`
 	Trigger  string `json:"trigger,omitempty"`
 	SourceID string `json:"source_id,omitempty"`
+	// A playbook operation (ADR-0017): inspect, verify or execute, and the
+	// plan or execution it works on.
+	Op       string `json:"op,omitempty"`
+	TargetID string `json:"id,omitempty"`
+}
+
+// PlaybookRunner performs one playbook operation in the ingest job
+// (remediation.Engine).
+type PlaybookRunner interface {
+	Run(ctx context.Context, tenant tenancy.ID, op, id string) error
 }
 
 // Kicker starts one execution of the cell's ingest job with its saved
@@ -61,6 +71,15 @@ func (s QueueStarter) Start(ctx context.Context, tenant tenancy.ID, runID, trigg
 // StartCheck implements CheckStarter.
 func (s QueueStarter) StartCheck(ctx context.Context, tenant tenancy.ID, runID, sourceID string) error {
 	return s.queue(ctx, tenant, ExecutePayload{Mode: "check", RunID: runID, Trigger: "manual", SourceID: sourceID})
+}
+
+// StartPlaybook queues one playbook operation for the ingest job. name is
+// the dedupe key: queuing the same start twice keeps one job.
+func (s QueueStarter) StartPlaybook(ctx context.Context, tenant tenancy.ID, name, op, id string) error {
+	if err := validPlaybook(name, op, id); err != nil {
+		return err
+	}
+	return s.queue(ctx, tenant, ExecutePayload{Mode: "playbook", RunID: name, Op: op, TargetID: id})
 }
 
 func (s QueueStarter) queue(ctx context.Context, tenant tenancy.ID, p ExecutePayload) error {
@@ -178,8 +197,9 @@ func post(ctx context.Context, client *http.Client, token func(context.Context) 
 }
 
 // ExecuteHandler runs ExecuteKind jobs in the calling process, the ingest
-// job execution of an Azure or GCP cell.
-func ExecuteHandler(p *Pipeline) jobs.Handler {
+// job execution of an Azure or GCP cell. playbooks may be nil: the cell then
+// has no remediation mode and refuses playbook operations.
+func ExecuteHandler(p *Pipeline, playbooks PlaybookRunner) jobs.Handler {
 	return func(ctx context.Context, job jobs.Job) error {
 		tenant, err := tenancy.FromContext(ctx)
 		if err != nil {
@@ -193,6 +213,16 @@ func ExecuteHandler(p *Pipeline) jobs.Handler {
 			return jobs.Permanent(fmt.Errorf("invalid run id %q", in.RunID))
 		}
 		switch in.Mode {
+		case "playbook":
+			if playbooks == nil {
+				return jobs.Permanent(errors.New("this cell has no remediation mode"))
+			}
+			if err := validPlaybook(in.RunID, in.Op, in.TargetID); err != nil {
+				return jobs.Permanent(err)
+			}
+			// The engine continues from the state in the database, so trying
+			// again after a failure is safe.
+			return playbooks.Run(ctx, tenant, in.Op, in.TargetID)
 		case "run":
 			if in.Trigger != "manual" && in.Trigger != "schedule" {
 				return jobs.Permanent(fmt.Errorf("invalid trigger %q", in.Trigger))

@@ -1736,6 +1736,524 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Forbidden"
+  /api/v1/optimization/remediation:
+    get:
+      operationId: getRemediationStatus
+      summary: The remediation mode of the deployment and of the tenant, the effective mode and the kill switch (ADR-0017). Answers in every deployment.
+      x-ct-permission: "findings:read"
+      responses:
+        "200":
+          description: Remediation status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemediationStatus"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/optimization/playbooks:
+    get:
+      operationId: listPlaybooks
+      summary: The playbook library, built-in playbooks and the tenant's own.
+      x-ct-permission: "findings:read"
+      responses:
+        "200":
+          description: Playbooks.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaybookList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: registerPlaybook
+      summary: Register the next version of one of the tenant's playbooks. A definition is a declaration without code; a version never changes.
+      x-ct-permission: "remediation:manage"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaybookDefinition"
+      responses:
+        "201":
+          description: Registered.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaybookInfo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/RemediationConflict"
+  /api/v1/optimization/playbooks/{playbook_id}:
+    get:
+      operationId: getPlaybook
+      summary: One version of a playbook; the current version when none is given.
+      x-ct-permission: "findings:read"
+      parameters:
+        - $ref: "#/components/parameters/PlaybookID"
+        - name: version
+          in: query
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Playbook.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaybookInfo"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/optimization/playbooks/{playbook_id}/retire:
+    post:
+      operationId: retirePlaybook
+      summary: Retire one of the tenant's playbooks. No new plan or execution uses it; its versions stay for the plans that name them.
+      x-ct-permission: "remediation:manage"
+      parameters:
+        - $ref: "#/components/parameters/PlaybookID"
+        - $ref: "#/components/parameters/CSRF"
+      responses:
+        "204":
+          description: Retired.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/optimization/playbook-mappings:
+    get:
+      operationId: getPlaybookMappings
+      summary: The default playbook of each kind of recommendation.
+      x-ct-permission: "findings:read"
+      responses:
+        "200":
+          description: Mappings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaybookMappings"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      operationId: setPlaybookMappings
+      summary: Replace the mappings of recommendation kinds to playbooks.
+      x-ct-permission: "remediation:manage"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaybookMappings"
+      responses:
+        "200":
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaybookMappings"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/RemediationConflict"
+  /api/v1/optimization/actions/{action_id}/plan:
+    get:
+      operationId: getActionPlan
+      summary: The action's current plan, its earlier plans, the playbooks that fit and whether an automation could run now.
+      x-ct-permission: "findings:read"
+      parameters:
+        - $ref: "#/components/parameters/ActionID"
+      responses:
+        "200":
+          description: Plan view.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanView"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/optimization/actions/{action_id}/plans:
+    post:
+      operationId: createActionPlan
+      summary: Create a plan of a playbook for the action. The resource is inspected read-only by an ingest task; the plan is ready or blocked afterwards. A new plan on an approved action withdraws the approval.
+      x-ct-permission: "actions:propose"
+      parameters:
+        - $ref: "#/components/parameters/ActionID"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePlan"
+      responses:
+        "202":
+          description: The plan is being inspected.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Plan"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/RemediationConflict"
+  /api/v1/optimization/actions/{action_id}/plan/export:
+    get:
+      operationId: exportActionPlan
+      summary: The hand-off document of the action's current plan, as Markdown.
+      x-ct-permission: "findings:read"
+      parameters:
+        - $ref: "#/components/parameters/ActionID"
+        - name: lang
+          in: query
+          schema: { type: string, enum: [vi, en] }
+      responses:
+        "200":
+          description: Hand-off document.
+          content:
+            text/markdown:
+              schema: { type: string }
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/RemediationConflict"
+  /api/v1/optimization/actions/{action_id}/executions:
+    get:
+      operationId: listActionExecutions
+      summary: The executions of the action's plans, manual and managed, newest first.
+      x-ct-permission: "findings:read"
+      parameters:
+        - $ref: "#/components/parameters/ActionID"
+      responses:
+        "200":
+          description: Executions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExecutionList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: requestActionExecution
+      summary: Ask for an automation of the approved plan (apply) or of its rollback, through automation the customer owns. Refused with a reason when the policy, the approval, the kill switch or the resource lock does not allow it.
+      x-ct-permission: "actions:execute"
+      parameters:
+        - $ref: "#/components/parameters/ActionID"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExecutionRequest"
+      responses:
+        "202":
+          description: The execution is queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/RemediationConflict"
+  /api/v1/optimization/executions/{execution_id}:
+    get:
+      operationId: getExecution
+      summary: One execution with its evidence.
+      x-ct-permission: "findings:read"
+      parameters:
+        - $ref: "#/components/parameters/ExecutionID"
+      responses:
+        "200":
+          description: Execution.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/optimization/executions/{execution_id}/cancel:
+    post:
+      operationId: cancelExecution
+      summary: Cancel a managed execution. One in flight is cancelled when the provider confirms the stop.
+      x-ct-permission: "actions:execute"
+      parameters:
+        - $ref: "#/components/parameters/ExecutionID"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReasonInput"
+      responses:
+        "202":
+          description: Cancellation requested.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/RemediationConflict"
+  /api/v1/optimization/executions/{execution_id}/resolution:
+    post:
+      operationId: resolveExecution
+      summary: Record what a person found for an execution whose outcome is unknown.
+      x-ct-permission: "actions:execute"
+      parameters:
+        - $ref: "#/components/parameters/ExecutionID"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExecutionResolution"
+      responses:
+        "200":
+          description: Resolved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Execution"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/RemediationConflict"
+  /api/v1/admin/remediation/policy:
+    get:
+      operationId: getExecutionPolicy
+      summary: The execution policy in force and the version waiting for approval.
+      x-ct-permission: "findings:read"
+      responses:
+        "200":
+          description: Policy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExecutionPolicyView"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      operationId: setExecutionPolicy
+      summary: Save a new version of the execution policy. A version that allows automation, or replaces one that does, takes effect after a second person approves it (202).
+      x-ct-permission: "remediation:manage"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExecutionPolicyInput"
+      responses:
+        "200":
+          description: In force.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExecutionPolicyView"
+        "202":
+          description: Waiting for approval; the earlier version stays in force.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExecutionPolicyView"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/RemediationConflict"
+  /api/v1/admin/remediation/kill-switch:
+    put:
+      operationId: setKillSwitch
+      summary: Turn the tenant's kill switch on or off. On stops every new automation at once; off also needs remediation:manage.
+      x-ct-permission: "remediation:stop"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KillSwitchInput"
+      responses:
+        "200":
+          description: Kill switch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KillSwitch"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/admin/remediation/connections:
+    get:
+      operationId: listRemediationConnections
+      summary: The remediation connections, where the customer's automation of each account is reached.
+      x-ct-permission: "remediation:manage"
+      responses:
+        "200":
+          description: Connections.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemediationConnectionList"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      operationId: createRemediationConnection
+      summary: Create a remediation connection. For AWS the response carries the ExternalId of the trigger role's trust policy, this once.
+      x-ct-permission: "remediation:manage"
+      parameters:
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RemediationConnectionInput"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemediationConnection"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/RemediationConflict"
+  /api/v1/admin/remediation/connections/{connection_id}:
+    patch:
+      operationId: updateRemediationConnection
+      summary: Change the regions or configuration of a connection, or enable or disable it.
+      x-ct-permission: "remediation:manage"
+      parameters:
+        - $ref: "#/components/parameters/ConnectionID"
+        - $ref: "#/components/parameters/CSRF"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RemediationConnectionInput"
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RemediationConnection"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/assistant/status:
     get:
       operationId: getAssistantStatus
@@ -2551,7 +3069,28 @@ components:
       required: true
       schema:
         type: string
+    PlaybookID:
+      name: playbook_id
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[a-z][a-z0-9]*(\\.[a-z0-9][a-z0-9-]*){1,4}$" }
+    ExecutionID:
+      name: execution_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ConnectionID:
+      name: connection_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
   responses:
+    RemediationConflict:
+      description: Not allowed in the current state (code invalid_state), or refused by the execution policy or a gate (code policy_denied, with a reason code).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/PolicyDeniedProblem"
     NotFound:
       description: Not found.
       content:
@@ -4500,6 +5039,13 @@ components:
           $ref: "#/components/schemas/Decimal"
         currency:
           type: string
+        plan_id:
+          type: string
+          description: The action's current playbook plan (ADR-0017); absent for actions without one.
+        approved_until:
+          type: string
+          format: date-time
+          description: Until when the approval of the plan is valid for an automation.
     ActionList:
       type: object
       required: [actions]
@@ -4738,7 +5284,7 @@ components:
       type: object
       required: [amount, difference, within_tolerance]
       properties:
-        name: { type: string, description: "cost_explorer, azure_cost_query or gcp_standard_export" }
+        name: { type: string, description: "'cost_explorer, azure_cost_query or gcp_standard_export'" }
         assurance: { type: string, enum: [provider_api, same_origin] }
         amount: { $ref: "#/components/schemas/Decimal" }
         difference: { $ref: "#/components/schemas/Decimal" }
@@ -4969,7 +5515,7 @@ components:
       type: object
       required: [kind, data, created_at]
       properties:
-        kind: { type: string, enum: [created, status, assigned, comment, checklist, follow_up, sla_breached] }
+        kind: { type: string, enum: [created, status, assigned, comment, checklist, follow_up, sla_breached, execution] }
         actor_id: { type: string }
         actor_email: { type: string }
         body: { type: string }
@@ -5068,3 +5614,557 @@ components:
         targets:
           type: object
           additionalProperties: { $ref: "#/components/schemas/SlaTarget" }
+    LocalizedText:
+      type: object
+      description: A text in Vietnamese and English.
+      properties:
+        vi: { type: string }
+        en: { type: string }
+    KillSwitch:
+      type: object
+      required: [on]
+      properties:
+        on: { type: boolean }
+        reason: { type: string }
+        by: { type: string }
+        at: { type: string, format: date-time }
+    KillSwitchInput:
+      type: object
+      required: [on, reason]
+      properties:
+        on: { type: boolean }
+        reason: { type: string, minLength: 3, maxLength: 500 }
+    RemediationStatus:
+      type: object
+      required: [deployment_mode, tenant_mode, effective_mode, kill_switch, policy_version]
+      properties:
+        deployment_mode: { type: string, enum: ["off", assisted, managed] }
+        tenant_mode: { type: string, enum: [read_only, assisted, managed] }
+        effective_mode:
+          type: string
+          enum: ["off", read_only, assisted, managed]
+          description: The lower of the two. Managed means the tenant can start automation in its own accounts; the product is then not read-only for that tenant.
+        kill_switch:
+          $ref: "#/components/schemas/KillSwitch"
+        policy_version: { type: integer }
+        pending_policy_version: { type: integer }
+    PlaybookParameter:
+      type: object
+      required: [name, type, title]
+      properties:
+        name: { type: string }
+        type: { type: string, enum: [string, integer, enum] }
+        required: { type: boolean }
+        source: { type: string, enum: [derived, input] }
+        pattern: { type: string }
+        min: { type: integer }
+        max: { type: integer }
+        allowed: { type: array, items: { type: string } }
+        default: { type: string }
+        title:
+          $ref: "#/components/schemas/LocalizedText"
+    PlaybookAttestation:
+      type: object
+      required: [id, text]
+      properties:
+        id: { type: string }
+        text:
+          $ref: "#/components/schemas/LocalizedText"
+    PlaybookStep:
+      type: object
+      required: [text]
+      properties:
+        text:
+          $ref: "#/components/schemas/LocalizedText"
+        command: { type: string }
+    PlaybookCheckRef:
+      type: object
+      required: [id, level]
+      properties:
+        id: { type: string }
+        level: { type: string, enum: [block, warn] }
+        managed_level: { type: string, enum: [block, warn] }
+        args: { type: object, additionalProperties: { type: string } }
+        message:
+          $ref: "#/components/schemas/LocalizedText"
+    PlaybookAutomationRef:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        parameters: { type: object, additionalProperties: { type: string } }
+    PlaybookAutomation:
+      type: object
+      required: [mechanism, apply]
+      properties:
+        mechanism: { type: string, enum: [aws_ssm_automation, azure_automation_runbook, gcp_workflow] }
+        apply:
+          $ref: "#/components/schemas/PlaybookAutomationRef"
+        rollback:
+          $ref: "#/components/schemas/PlaybookAutomationRef"
+    PlaybookIaCHint:
+      type: object
+      required: [tool, resource, properties]
+      properties:
+        tool: { type: string, enum: [terraform, cloudformation] }
+        resource: { type: string }
+        properties: { type: object, additionalProperties: { type: string } }
+    PlaybookVerification:
+      type: object
+      properties:
+        expect:
+          type: array
+          items:
+            type: object
+            required: [attrs, values]
+            properties:
+              attrs: { type: array, items: { type: string } }
+              values: { type: array, items: { type: string } }
+        newer_than_start: { type: array, items: { type: string } }
+        cost:
+          type: object
+          required: [service_code, usage]
+          properties:
+            service_code: { type: string }
+            usage: { type: array, items: { type: string } }
+            incurred: { type: array, items: { type: string } }
+    PlaybookDefinition:
+      type: object
+      description: One version of a playbook. A tenant's playbook uses the custom. prefix, names built-in checks only and holds no code.
+      required: [id, version, provider, applies_to, title, summary, risk, reversibility, dry_run, downtime, checks, change, steps]
+      properties:
+        id: { type: string }
+        version: { type: integer, minimum: 0 }
+        provider: { type: string, enum: [aws, azure, gcp] }
+        applies_to:
+          type: array
+          items:
+            type: object
+            required: [resource_type, action_type]
+            properties:
+              resource_type: { type: string }
+              action_type: { type: string }
+        title:
+          $ref: "#/components/schemas/LocalizedText"
+        summary:
+          $ref: "#/components/schemas/LocalizedText"
+        risk: { type: string, enum: [low, medium, high] }
+        reversibility:
+          type: string
+          enum: [automatic, manual, compensating, irreversible]
+          description: automatic, a rollback automation exists; manual, restored by hand; compensating, the earlier state is not restored; irreversible.
+        rollback_immediate: { type: boolean }
+        dry_run:
+          type: string
+          enum: [none, permission_check, provider]
+          description: What the provider can check before the change. The product's own precondition checks are never a dry run.
+        downtime: { type: string, enum: [none, restart, outage] }
+        no_savings: { type: boolean }
+        parameters: { type: array, items: { $ref: "#/components/schemas/PlaybookParameter" } }
+        attestations: { type: array, items: { $ref: "#/components/schemas/PlaybookAttestation" } }
+        checks: { type: array, items: { $ref: "#/components/schemas/PlaybookCheckRef" } }
+        rollback_checks: { type: array, items: { $ref: "#/components/schemas/PlaybookCheckRef" } }
+        change:
+          type: object
+          required: [before, after]
+          properties:
+            before: { type: array, items: { type: string } }
+            after: { type: object, additionalProperties: { type: string } }
+        steps: { type: array, items: { $ref: "#/components/schemas/PlaybookStep" } }
+        rollback_steps: { type: array, items: { $ref: "#/components/schemas/PlaybookStep" } }
+        verify_steps: { type: array, items: { $ref: "#/components/schemas/PlaybookStep" } }
+        verification:
+          $ref: "#/components/schemas/PlaybookVerification"
+        incurred:
+          type: array
+          items:
+            type: object
+            required: [component, quantity, unit]
+            properties:
+              component: { type: string }
+              quantity: { type: string }
+              unit: { type: string }
+              note:
+                $ref: "#/components/schemas/LocalizedText"
+        automation:
+          $ref: "#/components/schemas/PlaybookAutomation"
+        iac: { type: array, items: { $ref: "#/components/schemas/PlaybookIaCHint" } }
+        notes: { type: array, items: { $ref: "#/components/schemas/LocalizedText" } }
+    PlaybookInfo:
+      allOf:
+        - $ref: "#/components/schemas/PlaybookDefinition"
+        - type: object
+          required: [origin, content_hash, status, managed]
+          properties:
+            origin: { type: string, enum: [builtin, custom] }
+            content_hash: { type: string }
+            status: { type: string, enum: [active, retired] }
+            managed: { type: boolean, description: The playbook has an automation. }
+            versions: { type: array, items: { type: integer } }
+            created_at: { type: string, format: date-time }
+    PlaybookList:
+      type: object
+      required: [playbooks, custom_checks]
+      properties:
+        playbooks: { type: array, items: { $ref: "#/components/schemas/PlaybookInfo" } }
+        custom_checks: { type: array, items: { type: string }, description: The checks a tenant's playbook may name. }
+    PlaybookMapping:
+      type: object
+      required: [provider, resource_type, action_type, playbook_id]
+      properties:
+        provider: { type: string, enum: [aws, azure, gcp] }
+        resource_type: { type: string }
+        action_type: { type: string }
+        playbook_id: { type: string }
+        defaults: { type: object, additionalProperties: { type: string } }
+    PlaybookMappings:
+      type: object
+      required: [mappings]
+      properties:
+        mappings: { type: array, items: { $ref: "#/components/schemas/PlaybookMapping" } }
+    PlanCheck:
+      type: object
+      required: [id, level, status, message]
+      properties:
+        id: { type: string }
+        level: { type: string, enum: [block, warn] }
+        status: { type: string, enum: [pass, fail, unknown] }
+        args: { type: object, additionalProperties: { type: string } }
+        message:
+          $ref: "#/components/schemas/LocalizedText"
+    PlanChange:
+      type: object
+      required: [before, after]
+      properties:
+        before: { type: object, additionalProperties: { type: string } }
+        after: { type: object, additionalProperties: { type: string } }
+    PlanRendered:
+      type: object
+      description: The playbook with every placeholder replaced, as approved.
+      required: [title, summary, downtime, dry_run, rollback_immediate, parameters, attestations, steps, rollback_steps, verify_steps, iac, notes]
+      properties:
+        title:
+          $ref: "#/components/schemas/LocalizedText"
+        summary:
+          $ref: "#/components/schemas/LocalizedText"
+        downtime: { type: string }
+        dry_run: { type: string }
+        rollback_immediate: { type: boolean }
+        parameters:
+          type: array
+          items:
+            type: object
+            required: [name, title, value]
+            properties:
+              name: { type: string }
+              title:
+                $ref: "#/components/schemas/LocalizedText"
+              value: { type: string }
+        attestations: { type: array, items: { $ref: "#/components/schemas/PlaybookAttestation" } }
+        steps: { type: array, items: { $ref: "#/components/schemas/PlaybookStep" } }
+        rollback_steps: { type: array, items: { $ref: "#/components/schemas/PlaybookStep" } }
+        verify_steps: { type: array, items: { $ref: "#/components/schemas/PlaybookStep" } }
+        verification:
+          $ref: "#/components/schemas/PlaybookVerification"
+        automation:
+          $ref: "#/components/schemas/PlaybookAutomation"
+        iac: { type: array, items: { $ref: "#/components/schemas/PlaybookIaCHint" } }
+        notes: { type: array, items: { $ref: "#/components/schemas/LocalizedText" } }
+    PlanSavings:
+      type: object
+      description: The provider's estimate and the cost the change adds, kept apart. Added cost is a quantity, the product has no price list. Realized savings are in the ticket's follow-ups.
+      required: [estimated_monthly, currency, no_savings, incurred, notes]
+      properties:
+        estimated_monthly:
+          $ref: "#/components/schemas/Decimal"
+        currency: { type: string }
+        no_savings: { type: boolean }
+        incurred:
+          type: array
+          items:
+            type: object
+            required: [component, quantity, unit]
+            properties:
+              component: { type: string }
+              quantity: { type: string }
+              unit: { type: string }
+              note:
+                $ref: "#/components/schemas/LocalizedText"
+        notes: { type: array, items: { $ref: "#/components/schemas/LocalizedText" } }
+    Plan:
+      type: object
+      required: [plan_id, action_id, seq, playbook_id, playbook_version, playbook_hash, origin, provider, account_id, region, resource_type, resource_id, risk, reversibility, managed, status, created_by, created_at, parameters, attestations, change, checks, rendered, savings]
+      properties:
+        plan_id: { type: string }
+        action_id: { type: string }
+        seq: { type: integer }
+        playbook_id: { type: string }
+        playbook_version: { type: integer }
+        playbook_hash: { type: string }
+        origin: { type: string, enum: [builtin, custom] }
+        provider: { type: string }
+        account_id: { type: string }
+        region: { type: string }
+        resource_type: { type: string }
+        resource_id: { type: string }
+        risk: { type: string, enum: [low, medium, high] }
+        reversibility: { type: string, enum: [automatic, manual, compensating, irreversible] }
+        managed: { type: boolean }
+        status: { type: string, enum: [inspecting, ready, blocked, failed, superseded] }
+        plan_hash: { type: string, description: SHA-256 of what an approval covers. }
+        error: { type: string }
+        inspected_at: { type: string, format: date-time }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        parameters: { type: object, additionalProperties: { type: string } }
+        attestations: { type: array, items: { type: string } }
+        change:
+          $ref: "#/components/schemas/PlanChange"
+        checks: { type: array, items: { $ref: "#/components/schemas/PlanCheck" } }
+        rendered:
+          $ref: "#/components/schemas/PlanRendered"
+        savings:
+          $ref: "#/components/schemas/PlanSavings"
+        resource_state: { type: string }
+        resource_tags: { type: object, additionalProperties: { type: string } }
+        iac_managed: { type: string, description: What marks the resource as managed by infrastructure as code. }
+    PlanSummary:
+      type: object
+      required: [plan_id, seq, playbook_id, playbook_version, status, created_at]
+      properties:
+        plan_id: { type: string }
+        seq: { type: integer }
+        playbook_id: { type: string }
+        playbook_version: { type: integer }
+        status: { type: string }
+        plan_hash: { type: string }
+        error: { type: string }
+        inspected_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+    PlaybookOption:
+      type: object
+      required: [playbook_id, version, origin, title, summary, risk, reversibility, managed, default, parameters, attestations]
+      properties:
+        playbook_id: { type: string }
+        version: { type: integer }
+        origin: { type: string }
+        title:
+          $ref: "#/components/schemas/LocalizedText"
+        summary:
+          $ref: "#/components/schemas/LocalizedText"
+        risk: { type: string }
+        reversibility: { type: string }
+        managed: { type: boolean }
+        default: { type: boolean }
+        parameters: { type: array, items: { $ref: "#/components/schemas/PlaybookParameter" } }
+        attestations: { type: array, items: { $ref: "#/components/schemas/PlaybookAttestation" } }
+    ExecutionGate:
+      type: object
+      required: [allowed]
+      properties:
+        allowed: { type: boolean }
+        reason: { type: string, description: A stable reason code. }
+        detail: { type: string }
+    PlanView:
+      type: object
+      required: [action_id, action_status, mode, plan, history, playbooks, approval]
+      properties:
+        action_id: { type: string }
+        action_status: { type: string }
+        mode: { type: string, enum: ["off", read_only, assisted, managed] }
+        plan:
+          oneOf:
+            - $ref: "#/components/schemas/Plan"
+            - type: "null"
+        history: { type: array, items: { $ref: "#/components/schemas/PlanSummary" } }
+        playbooks: { type: array, items: { $ref: "#/components/schemas/PlaybookOption" } }
+        approval:
+          type: object
+          required: [valid]
+          properties:
+            plan_hash: { type: string }
+            until: { type: string, format: date-time }
+            valid: { type: boolean, description: The approval covers the current plan and has not expired. }
+        apply:
+          $ref: "#/components/schemas/ExecutionGate"
+        rollback:
+          $ref: "#/components/schemas/ExecutionGate"
+    CreatePlan:
+      type: object
+      properties:
+        playbook_id: { type: string, description: Empty uses the tenant's mapping or the library's default. }
+        parameters: { type: object, additionalProperties: { type: string } }
+        attestations: { type: array, items: { type: string }, description: The IDs of the confirmations the proposer makes. }
+    Execution:
+      type: object
+      required: [execution_id, action_id, plan_id, plan_hash, kind, mode, attempt, status, verification, requested_by, requested_at, cancel_requested]
+      properties:
+        execution_id: { type: string }
+        action_id: { type: string }
+        plan_id: { type: string }
+        plan_hash: { type: string }
+        kind: { type: string, enum: [apply, rollback] }
+        mode: { type: string, enum: [manual, managed] }
+        attempt: { type: integer }
+        status: { type: string, enum: [pending, prechecking, starting, running, succeeded, failed, blocked, timed_out, cancelled, unknown] }
+        verification: { type: string, enum: [none, pending, passed, failed, unavailable] }
+        mechanism: { type: string }
+        external_id: { type: string }
+        parent_id: { type: string }
+        change_ref: { type: string }
+        requested_by: { type: string }
+        requested_by_email: { type: string }
+        requested_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        next_check_at: { type: string, format: date-time }
+        cancel_requested: { type: boolean }
+        reason_code: { type: string }
+        status_reason: { type: string }
+        evidence: { type: object, additionalProperties: true }
+    ExecutionList:
+      type: object
+      required: [executions]
+      properties:
+        executions: { type: array, items: { $ref: "#/components/schemas/Execution" } }
+    ExecutionRequest:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [apply, rollback] }
+        change_ref: { type: string, maxLength: 200, description: The customer's change ticket. }
+    ReasonInput:
+      type: object
+      properties:
+        reason: { type: string, maxLength: 500 }
+    ExecutionResolution:
+      type: object
+      required: [status, note]
+      properties:
+        status: { type: string, enum: [succeeded, failed] }
+        note: { type: string, minLength: 5, maxLength: 1000 }
+    ExecutionPolicy:
+      type: object
+      description: The tenant's execution policy. The default is read-only; automation needs mode managed and a matching rule.
+      properties:
+        mode: { type: string, enum: [read_only, assisted, managed] }
+        rules:
+          type: array
+          items:
+            type: object
+            properties:
+              providers: { type: array, items: { type: string } }
+              accounts: { type: array, items: { type: string } }
+              environments: { type: array, items: { type: string } }
+              regions: { type: array, items: { type: string } }
+              resource_types: { type: array, items: { type: string } }
+              playbooks: { type: array, items: { type: string } }
+              max_risk: { type: string, enum: [low, medium, high] }
+        environment_tag_key: { type: string }
+        non_production_environments: { type: array, items: { type: string } }
+        exclusion_tags:
+          type: array
+          items:
+            type: object
+            required: [key]
+            properties:
+              key: { type: string }
+              value: { type: string }
+        iac:
+          type: object
+          properties:
+            tag_keys: { type: array, items: { type: string } }
+            on_managed: { type: string, enum: [block, warn] }
+        change_windows:
+          type: array
+          items:
+            type: object
+            required: [days, start, end, timezone]
+            properties:
+              days: { type: array, items: { type: string, enum: [sun, mon, tue, wed, thu, fri, sat] } }
+              start: { type: string }
+              end: { type: string }
+              timezone: { type: string }
+        freezes:
+          type: array
+          items:
+            type: object
+            required: [from, to]
+            properties:
+              from: { type: string, format: date }
+              to: { type: string, format: date }
+              reason: { type: string }
+              timezone: { type: string }
+        limits:
+          type: object
+          properties:
+            max_concurrent: { type: integer }
+            max_per_day: { type: integer }
+            max_per_account_per_day: { type: integer }
+        approval_ttl_hours: { type: integer }
+        evidence_max_age_hours: { type: integer }
+        execution_timeout_minutes: { type: integer }
+        require_change_ref: { type: boolean }
+    ExecutionPolicyVersion:
+      type: object
+      required: [version, policy, status, reason]
+      properties:
+        version: { type: integer }
+        policy:
+          $ref: "#/components/schemas/ExecutionPolicy"
+        status: { type: string, enum: [pending, active, superseded, rejected] }
+        reason: { type: string }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        approval_request_id: { type: string }
+        activated_at: { type: string, format: date-time }
+    ExecutionPolicyView:
+      type: object
+      required: [active]
+      properties:
+        active:
+          $ref: "#/components/schemas/ExecutionPolicyVersion"
+        pending:
+          $ref: "#/components/schemas/ExecutionPolicyVersion"
+    ExecutionPolicyInput:
+      type: object
+      required: [policy, reason]
+      properties:
+        policy:
+          $ref: "#/components/schemas/ExecutionPolicy"
+        reason: { type: string, minLength: 3, maxLength: 1000 }
+    RemediationConnection:
+      type: object
+      required: [connection_id, provider, account_id, source_id, mechanism, regions, config, enabled, created_at, updated_at]
+      properties:
+        connection_id: { type: string }
+        provider: { type: string, enum: [aws, azure, gcp] }
+        account_id: { type: string }
+        source_id: { type: string }
+        mechanism: { type: string, enum: [aws_ssm_automation, azure_automation_runbook, gcp_workflow] }
+        regions: { type: array, items: { type: string } }
+        config: { type: object, additionalProperties: { type: string } }
+        enabled: { type: boolean }
+        external_id: { type: string, description: "Returned once, when the connection is created." }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    RemediationConnectionList:
+      type: object
+      required: [connections]
+      properties:
+        connections: { type: array, items: { $ref: "#/components/schemas/RemediationConnection" } }
+    RemediationConnectionInput:
+      type: object
+      properties:
+        provider: { type: string, enum: [aws, azure, gcp] }
+        account_id: { type: string }
+        source_id: { type: string }
+        regions: { type: array, items: { type: string } }
+        config: { type: object, additionalProperties: { type: string } }
+        enabled: { type: boolean }
+    PolicyDeniedProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            reason: { type: string, description: "A stable reason code, for example kill_switch, no_rule, approval_expired or resource_busy." }

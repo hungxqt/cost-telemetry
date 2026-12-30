@@ -50,6 +50,7 @@ var EventTypes = []string{
 	events.FindingsRefreshed, events.OwnerRequested, events.ActionApproved,
 	events.PeriodLocked, events.PeriodRestated, events.ReportReady,
 	events.TicketAssigned, events.TicketSLABreached, events.SavingsCheck,
+	events.ExecutionFinished, events.ExecutionVerified, events.RemediationKillSwitch,
 }
 
 // Errors returned to the API.

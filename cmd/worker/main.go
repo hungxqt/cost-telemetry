@@ -11,6 +11,13 @@
 //	report.schedule      creates the monthly report on the tenant's day
 //	ticket.sla           marks tickets past their SLA
 //	ticket.followup      checks the result of action tickets after D+1, D+7 and D+30
+//	playbook.inspect     starts the ingest task that builds a playbook plan (CT_REMEDIATION_MODE)
+//	playbook.verify      starts the ingest task that verifies an execution
+//	playbook.execute     starts the ingest task that advances a managed execution
+//	playbook.sweep       gives up stale plans and queues executions that are due
+//
+// The worker has no access to customer accounts: for playbooks it only starts
+// the ingest task that has.
 //
 // Locally there is no Step Functions; "ingest work" handles ingest.start instead.
 package main
@@ -51,6 +58,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/pipeline"
 	"github.com/hungxqt/cost-telemetry/internal/platform/app"
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
+	"github.com/hungxqt/cost-telemetry/internal/remediation"
 	"github.com/hungxqt/cost-telemetry/internal/report"
 	"github.com/hungxqt/cost-telemetry/internal/secretref"
 	"github.com/hungxqt/cost-telemetry/internal/sources"
@@ -115,6 +123,14 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 		return *awsCfg, nil
 	}
 
+	rcfg, err := config.LoadRemediation(lookup, rt.Hosting.Cloud)
+	if err != nil {
+		return fmt.Errorf("load remediation configuration: %w", err)
+	}
+	// playbookStarter starts ingest tasks for playbook operations; it is the
+	// starter of pipeline runs.
+	var playbookStarter remediation.Starter
+
 	handlers := map[string]jobs.Handler{}
 	if wcfg.PipelineStarter == "stepfunctions" {
 		c, err := loadAWS()
@@ -125,6 +141,7 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 		handlers[pipeline.JobKind] = pipeline.JobHandler(starter)
 		// Connection tests run in the ingest task of the tenant, like a run.
 		handlers[sources.CheckJobKind] = pipeline.CheckJobHandler(starter)
+		playbookStarter = starter
 	}
 	if wcfg.PipelineStarter == "containerapps" {
 		if rt.Identity == nil {
@@ -136,6 +153,7 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 			Kicker: pipeline.ContainerAppsJob{JobID: wcfg.PipelineJobID, Token: rt.Identity.Bearer(azureid.ResourceManagement)}}
 		handlers[pipeline.JobKind] = pipeline.JobHandler(starter)
 		handlers[sources.CheckJobKind] = pipeline.CheckJobHandler(starter)
+		playbookStarter = starter
 	}
 	if wcfg.PipelineStarter == "cloudrun" {
 		if rt.Google == nil {
@@ -147,6 +165,18 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 			Kicker: pipeline.CloudRunJob{Name: wcfg.PipelineJobID, Token: rt.Google.Bearer(gcpid.ScopeCloudPlatform)}}
 		handlers[pipeline.JobKind] = pipeline.JobHandler(starter)
 		handlers[sources.CheckJobKind] = pipeline.CheckJobHandler(starter)
+		playbookStarter = starter
+	}
+	if rcfg.Mode != config.RemediationOff {
+		// Locally there is no starter: "ingest work" runs these jobs itself.
+		if playbookStarter != nil {
+			handlers[remediation.InspectKind] = remediation.JobHandler(playbookStarter, remediation.OpInspect)
+			handlers[remediation.VerifyKind] = remediation.JobHandler(playbookStarter, remediation.OpVerify)
+			handlers[remediation.ExecuteKind] = remediation.JobHandler(playbookStarter, remediation.OpExecute)
+		}
+		sweeper := &remediation.Sweeper{Pool: pool, Logger: rt.Logger}
+		handlers[remediation.SweepKind] = sweeper.Handle
+		go schedule(ctx, rt.Logger, pool, remediation.SweepKind, "playbook-sweep", 5*time.Minute)
 	}
 	if wcfg.AuditArchiveURI != "" {
 		archive, err := openArchive(wcfg.AuditArchiveURI, rt, loadAWS)

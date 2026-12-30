@@ -61,6 +61,17 @@ const (
 	GovernanceManage Permission = "governance:manage"
 	// Exchange rate sets: read with cost:read, created by analysts.
 	FXManage Permission = "fx:manage"
+	// Optimization Playbooks (ADR-0017). Plans are read with findings:read
+	// and created with actions:propose. Asking for an automation of an
+	// approved plan is its own right, apart from recording what the
+	// customer's people did (actions:implement). The execution policy, the
+	// connections and the tenant's playbooks are managed by administrators;
+	// a policy that allows automation is approved by approvers; anyone on
+	// call may turn the kill switch on.
+	ActionsExecute     Permission = "actions:execute"
+	RemediationManage  Permission = "remediation:manage"
+	RemediationApprove Permission = "remediation:approve"
+	RemediationStop    Permission = "remediation:stop"
 )
 
 // Role is a role of a tenant user.
@@ -83,6 +94,13 @@ const (
 // owners answer for their own resources. Period close and restatements are
 // requested by analysts and approved by approvers; tickets are handled by
 // analysts and operations, and owners work on the tickets assigned to them.
+//
+// Managed remediation keeps three duties apart: administrators set where
+// automation may run (remediation:manage) but neither approve nor run it;
+// approvers approve the policy and each plan but do not run them; operations
+// ask for the automation of an approved plan (actions:execute) but neither
+// set the scope nor approve. Holding all three roles still does not let a
+// person approve what they proposed.
 var matrix = map[Role][]Permission{
 	Viewer: {CostRead, BudgetsRead, AnomaliesRead, FindingsRead, ChargebackRead, ReportsRead, TicketsRead},
 	FinOpsAnalyst: {CostRead, IngestRead, IngestRun, BudgetsRead, BudgetsImport, AnomaliesRead, AnomaliesManage,
@@ -90,12 +108,12 @@ var matrix = map[Role][]Permission{
 		ReportsCreate, TicketsRead, TicketsManage, TicketsRespond, SourcesRead, FXManage},
 	AppOwner: {CostRead, BudgetsRead, AnomaliesRead, FindingsRead, FindingsRespond, ReportsRead, TicketsRead, TicketsRespond},
 	Approver: {CostRead, ApprovalsRead, ApprovalsDecide, BudgetsRead, BudgetsApprove, AnomaliesRead, FindingsRead, ActionsApprove,
-		ChargebackRead, ChargebackApprove, ReportsRead, ReportsCreate, TicketsRead},
+		ChargebackRead, ChargebackApprove, ReportsRead, ReportsCreate, TicketsRead, RemediationApprove, RemediationStop},
 	Operations: {CostRead, IngestRead, AnomaliesRead, FindingsRead, ActionsImplement, ReportsRead, TicketsRead, TicketsManage, TicketsRespond,
-		SourcesRead},
+		SourcesRead, ActionsExecute, RemediationStop},
 	TenantAdmin: {CostRead, IngestRead, IngestRun, UsersRead, UsersManage, ApprovalsRead, ApprovalsDecide, AuditRead,
 		BudgetsRead, AnomaliesRead, NotificationsManage, FindingsRead, ChargebackRead, ReportsRead, ReportsSchedule, TicketsRead, TicketsConfigure,
-		SourcesRead, SourcesManage, GovernanceManage},
+		SourcesRead, SourcesManage, GovernanceManage, RemediationManage, RemediationStop},
 }
 
 // Privileged reports whether granting or revoking r needs a second person

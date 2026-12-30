@@ -53,6 +53,10 @@ const (
 	PermissionSourcesManage    = rbac.SourcesManage
 	PermissionGovernanceManage = rbac.GovernanceManage
 	PermissionFXManage         = rbac.FXManage
+
+	PermissionActionsExecute    = rbac.ActionsExecute
+	PermissionRemediationManage = rbac.RemediationManage
+	PermissionRemediationStop   = rbac.RemediationStop
 )
 
 // SessionCookie is the name of the session cookie.

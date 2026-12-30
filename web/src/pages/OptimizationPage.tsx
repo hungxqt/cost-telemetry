@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 
 import {
   approvedActionsCSV,
   getCoverage,
   getOptimizationSummary,
   getOwners,
+  getRemediationStatus,
   listActions,
   listFindings,
   proposeAction,
@@ -18,11 +19,13 @@ import {
   type Finding,
   type OptimizationSummary,
   type Owners,
+  type RemediationStatus,
 } from '../api/client'
 import { Icon } from '../components/Icon'
 import { Badge, Card, EmptyState, Field, Loading, MonthStepper, Notice, PageHeader, Segmented, ShareBar, Stat, StatusBadge, Switch, statusLabel, toneOf, type T } from '../components/ui'
 import { formatMoney, monthOf, percentOf, roundDecimal, sumDecimals } from '../format'
 import type { Locale } from '../i18n'
+import { PlanPanel, RemediationSettings } from './RemediationPanels'
 
 type Props = {
   locale: Locale
@@ -52,10 +55,17 @@ export function OptimizationPage({ locale, t, permissions, userID }: Props) {
   const [notes, setNotes] = useState<Record<string, string>>({})
   const [notice, setNotice] = useState('')
   const [refresh, setRefresh] = useState(0)
+  // Optimization Playbooks (ADR-0017): nothing of it shows unless the
+  // deployment and the tenant both allow at least assisted remediation.
+  const [remediation, setRemediation] = useState<RemediationStatus | null>(null)
+  const [openPlan, setOpenPlan] = useState('')
 
   useEffect(() => {
     const controller = new AbortController()
     const fail = (err: unknown) => controller.signal.aborted || setNotice(message(err))
+    getRemediationStatus(controller.signal)
+      .then(setRemediation)
+      .catch(() => undefined)
     getOptimizationSummary(controller.signal).then(setSummary).catch(fail)
     listFindings({ mine }, controller.signal)
       .then((r) => setFindings(r.findings))
@@ -81,6 +91,7 @@ export function OptimizationPage({ locale, t, permissions, userID }: Props) {
   const currency = summary?.lines[0]?.currency ?? 'USD'
   const awaiting = (summary?.lines ?? []).filter((l) => l.status === 'awaiting_owner').reduce((n, l) => n + l.findings, 0)
   const openCount = open.reduce((n, l) => n + l.findings, 0)
+  const playbooks = remediation !== null && (remediation.effective_mode === 'assisted' || remediation.effective_mode === 'managed')
 
   return (
     <section aria-labelledby="optimization-title" className="page">
@@ -91,6 +102,11 @@ export function OptimizationPage({ locale, t, permissions, userID }: Props) {
         actions={<Switch label={t('myFindings')} checked={mine} onChange={setMine} />}
       />
       {notice && <Notice role="status">{notice}</Notice>}
+      {remediation?.kill_switch.on && (
+        <Notice tone="danger" role="alert">
+          {t('pbKillSwitchOn')}
+        </Notice>
+      )}
       <div className="grid stats">
         <Stat hero icon="optimization" label={t('savingsOpen')} value={formatMoney(total(open), currency, locale)} testId="savings-total" footer={`${openCount} ${t('findings').toLowerCase()}`} />
         <Stat icon="layers" label={t('savingsCommitments')} value={formatMoney(total(commitments), currency, locale)} />
@@ -210,7 +226,8 @@ export function OptimizationPage({ locale, t, permissions, userID }: Props) {
               </thead>
               <tbody>
                 {actions.map((a) => (
-                  <tr key={a.action_id}>
+                  <Fragment key={a.action_id}>
+                  <tr>
                     <td>
                       <span className="cell-main">
                         {a.action_type} {a.resource_id}
@@ -226,6 +243,11 @@ export function OptimizationPage({ locale, t, permissions, userID }: Props) {
                       </div>
                     </td>
                     <td className="actions">
+                      {playbooks && (
+                        <button type="button" className="sm" aria-expanded={openPlan === a.action_id} onClick={() => setOpenPlan(openPlan === a.action_id ? '' : a.action_id)}>
+                          {t('pbPlaybook')}
+                        </button>
+                      )}
                       {can('actions:propose') && a.status === 'proposed' && a.proposed_by === userID && (
                         <button type="button" className="sm primary" onClick={() => void act(submitAction(a.action_id))}>
                           {t('submitForApproval')}
@@ -245,12 +267,23 @@ export function OptimizationPage({ locale, t, permissions, userID }: Props) {
                       )}
                     </td>
                   </tr>
+                  {playbooks && remediation && openPlan === a.action_id && (
+                    <tr>
+                      <td colSpan={4}>
+                        <PlanPanel locale={locale} t={t} permissions={permissions} action={a} status={remediation} onChanged={() => setRefresh((n) => n + 1)} />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
           </div>
         )}
       </Card>
+      {remediation && remediation.deployment_mode !== 'off' && (
+        <RemediationSettings locale={locale} t={t} permissions={permissions} status={remediation} onChanged={() => setRefresh((n) => n + 1)} />
+      )}
       {can('findings:manage') && <OwnerSettings t={t} />}
     </section>
   )

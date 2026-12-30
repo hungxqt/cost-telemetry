@@ -72,6 +72,9 @@ type Deps struct {
 	// The tenant's data policy and exchange rate sets; nil hides them.
 	Governance GovernanceService
 	FX         FXService
+	// Optimization Playbooks (ADR-0017); nil when the deployment's
+	// remediation mode is off: the routes then answer "not configured".
+	Remediation RemediationService
 	// SPA, when set, is served for GET requests outside /api/ (ADR-0007).
 	SPA fs.FS
 }
@@ -98,6 +101,7 @@ func Routes(d Deps) []Route {
 	tk := ticketHandlers{serviceBase: base, tickets: d.Tickets}
 	sr := sourceHandlers{serviceBase: base, sources: d.Sources}
 	gv := governanceHandlers{serviceBase: base, policy: d.Governance, fx: d.FX}
+	rm := remediationHandlers{serviceBase: base, svc: d.Remediation}
 	routes := []Route{
 		{Method: http.MethodGet, Path: "/healthz", Permission: PermissionPublic, Handler: healthz},
 		{Method: http.MethodGet, Path: "/readyz", Permission: PermissionPublic, Handler: readyz(d.Logger, d.DB)},
@@ -169,6 +173,29 @@ func Routes(d Deps) []Route {
 		{Method: http.MethodPost, Path: "/api/v1/optimization/actions/{action_id}/outcome", Permission: PermissionActionsImplement, Handler: o.recordOutcome},
 		{Method: http.MethodGet, Path: "/api/v1/optimization/owners", Permission: PermissionFindingsRead, Handler: o.getOwners},
 		{Method: http.MethodPut, Path: "/api/v1/optimization/owners", Permission: PermissionFindingsManage, Handler: o.setOwners},
+		// Optimization Playbooks (ADR-0017). Plans are created by whoever may
+		// propose actions; asking for an automation is its own permission.
+		{Method: http.MethodGet, Path: "/api/v1/optimization/remediation", Permission: PermissionFindingsRead, Handler: rm.status},
+		{Method: http.MethodGet, Path: "/api/v1/optimization/playbooks", Permission: PermissionFindingsRead, Handler: rm.listPlaybooks},
+		{Method: http.MethodPost, Path: "/api/v1/optimization/playbooks", Permission: PermissionRemediationManage, Handler: rm.registerPlaybook},
+		{Method: http.MethodGet, Path: "/api/v1/optimization/playbooks/{playbook_id}", Permission: PermissionFindingsRead, Handler: rm.getPlaybook},
+		{Method: http.MethodPost, Path: "/api/v1/optimization/playbooks/{playbook_id}/retire", Permission: PermissionRemediationManage, Handler: rm.retirePlaybook},
+		{Method: http.MethodGet, Path: "/api/v1/optimization/playbook-mappings", Permission: PermissionFindingsRead, Handler: rm.getMappings},
+		{Method: http.MethodPut, Path: "/api/v1/optimization/playbook-mappings", Permission: PermissionRemediationManage, Handler: rm.setMappings},
+		{Method: http.MethodGet, Path: "/api/v1/optimization/actions/{action_id}/plan", Permission: PermissionFindingsRead, Handler: rm.getPlan},
+		{Method: http.MethodPost, Path: "/api/v1/optimization/actions/{action_id}/plans", Permission: PermissionActionsPropose, Handler: rm.createPlan},
+		{Method: http.MethodGet, Path: "/api/v1/optimization/actions/{action_id}/plan/export", Permission: PermissionFindingsRead, Handler: rm.exportPlan},
+		{Method: http.MethodGet, Path: "/api/v1/optimization/actions/{action_id}/executions", Permission: PermissionFindingsRead, Handler: rm.listExecutions},
+		{Method: http.MethodPost, Path: "/api/v1/optimization/actions/{action_id}/executions", Permission: PermissionActionsExecute, Handler: rm.requestExecution},
+		{Method: http.MethodGet, Path: "/api/v1/optimization/executions/{execution_id}", Permission: PermissionFindingsRead, Handler: rm.getExecution},
+		{Method: http.MethodPost, Path: "/api/v1/optimization/executions/{execution_id}/cancel", Permission: PermissionActionsExecute, Handler: rm.cancelExecution},
+		{Method: http.MethodPost, Path: "/api/v1/optimization/executions/{execution_id}/resolution", Permission: PermissionActionsExecute, Handler: rm.resolveExecution},
+		{Method: http.MethodGet, Path: "/api/v1/admin/remediation/policy", Permission: PermissionFindingsRead, Handler: rm.getPolicy},
+		{Method: http.MethodPut, Path: "/api/v1/admin/remediation/policy", Permission: PermissionRemediationManage, Handler: rm.setPolicy},
+		{Method: http.MethodPut, Path: "/api/v1/admin/remediation/kill-switch", Permission: PermissionRemediationStop, Handler: rm.setKillSwitch},
+		{Method: http.MethodGet, Path: "/api/v1/admin/remediation/connections", Permission: PermissionRemediationManage, Handler: rm.listConnections},
+		{Method: http.MethodPost, Path: "/api/v1/admin/remediation/connections", Permission: PermissionRemediationManage, Handler: rm.createConnection},
+		{Method: http.MethodPatch, Path: "/api/v1/admin/remediation/connections/{connection_id}", Permission: PermissionRemediationManage, Handler: rm.updateConnection},
 		{Method: http.MethodGet, Path: "/api/v1/assistant/status", Permission: PermissionAssistantUse, Handler: ai.status},
 		{Method: http.MethodPost, Path: "/api/v1/assistant/questions", Permission: PermissionAssistantUse, Handler: ai.ask},
 		{Method: http.MethodGet, Path: "/api/v1/assistant/conversations", Permission: PermissionAssistantUse, Handler: ai.conversations},

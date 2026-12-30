@@ -63,7 +63,7 @@ func TestKickErrors(t *testing.T) {
 }
 
 func TestExecuteHandlerRejectsBadPayloads(t *testing.T) {
-	h := ExecuteHandler(&Pipeline{})
+	h := ExecuteHandler(&Pipeline{}, nil)
 	ctx := tenancy.WithID(context.Background(), "tenant-a")
 	for _, payload := range []string{
 		`not json`,

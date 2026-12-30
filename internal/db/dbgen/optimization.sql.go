@@ -18,7 +18,7 @@ const createAction = `-- name: CreateAction :one
 INSERT INTO ct.actions (finding_id, summary, risk, reversible, planned_date, proposed_by)
 VALUES ($1, $2, $3, $4, $5,
         $6)
-RETURNING tenant_id, action_id, finding_id, summary, risk, reversible, planned_date, status, proposed_by, proposed_at, approval_request_id, change_ref, outcome_note, outcome_by, outcome_at
+RETURNING tenant_id, action_id, finding_id, summary, risk, reversible, planned_date, status, proposed_by, proposed_at, approval_request_id, change_ref, outcome_note, outcome_by, outcome_at, plan_id, approved_plan_hash, approved_until
 `
 
 type CreateActionParams struct {
@@ -57,6 +57,9 @@ func (q *Queries) CreateAction(ctx context.Context, arg CreateActionParams) (CtA
 		&i.OutcomeNote,
 		&i.OutcomeBy,
 		&i.OutcomeAt,
+		&i.PlanID,
+		&i.ApprovedPlanHash,
+		&i.ApprovedUntil,
 	)
 	return i, err
 }
@@ -92,7 +95,7 @@ func (q *Queries) DeleteOwnerMappings(ctx context.Context) error {
 }
 
 const getActionForUpdate = `-- name: GetActionForUpdate :one
-SELECT tenant_id, action_id, finding_id, summary, risk, reversible, planned_date, status, proposed_by, proposed_at, approval_request_id, change_ref, outcome_note, outcome_by, outcome_at FROM ct.actions WHERE action_id = $1 FOR UPDATE
+SELECT tenant_id, action_id, finding_id, summary, risk, reversible, planned_date, status, proposed_by, proposed_at, approval_request_id, change_ref, outcome_note, outcome_by, outcome_at, plan_id, approved_plan_hash, approved_until FROM ct.actions WHERE action_id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetActionForUpdate(ctx context.Context, actionID string) (CtAction, error) {
@@ -114,6 +117,9 @@ func (q *Queries) GetActionForUpdate(ctx context.Context, actionID string) (CtAc
 		&i.OutcomeNote,
 		&i.OutcomeBy,
 		&i.OutcomeAt,
+		&i.PlanID,
+		&i.ApprovedPlanHash,
+		&i.ApprovedUntil,
 	)
 	return i, err
 }
@@ -293,7 +299,7 @@ func (q *Queries) InsertOwnerMapping(ctx context.Context, arg InsertOwnerMapping
 }
 
 const listActions = `-- name: ListActions :many
-SELECT a.tenant_id, a.action_id, a.finding_id, a.summary, a.risk, a.reversible, a.planned_date, a.status, a.proposed_by, a.proposed_at, a.approval_request_id, a.change_ref, a.outcome_note, a.outcome_by, a.outcome_at, f.resource_id, f.resource_type, f.account_id, f.region, f.action_type, f.monthly_savings, f.currency,
+SELECT a.tenant_id, a.action_id, a.finding_id, a.summary, a.risk, a.reversible, a.planned_date, a.status, a.proposed_by, a.proposed_at, a.approval_request_id, a.change_ref, a.outcome_note, a.outcome_by, a.outcome_at, a.plan_id, a.approved_plan_hash, a.approved_until, f.resource_id, f.resource_type, f.account_id, f.region, f.action_type, f.monthly_savings, f.currency,
        f.recommended_summary, u.email AS proposed_by_email
 FROM ct.actions a
 JOIN ct.findings f ON f.tenant_id = a.tenant_id AND f.finding_id = a.finding_id
@@ -324,6 +330,9 @@ type ListActionsRow struct {
 	OutcomeNote        *string
 	OutcomeBy          *string
 	OutcomeAt          *time.Time
+	PlanID             *string
+	ApprovedPlanHash   *string
+	ApprovedUntil      *time.Time
 	ResourceID         string
 	ResourceType       string
 	AccountID          string
@@ -360,6 +369,9 @@ func (q *Queries) ListActions(ctx context.Context, arg ListActionsParams) ([]Lis
 			&i.OutcomeNote,
 			&i.OutcomeBy,
 			&i.OutcomeAt,
+			&i.PlanID,
+			&i.ApprovedPlanHash,
+			&i.ApprovedUntil,
 			&i.ResourceID,
 			&i.ResourceType,
 			&i.AccountID,

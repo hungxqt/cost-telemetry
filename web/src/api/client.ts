@@ -89,6 +89,24 @@ export type RateSetInput = Schemas['RateSetInput']
 export type RateSetList = Schemas['RateSetList']
 export type Conversion = Schemas['Conversion']
 export type Lineage = Schemas['Lineage']
+export type RemediationStatus = Schemas['RemediationStatus']
+export type KillSwitch = Schemas['KillSwitch']
+export type PlanView = Schemas['PlanView']
+export type Plan = Schemas['Plan']
+export type PlanCheck = Schemas['PlanCheck']
+export type PlaybookOption = Schemas['PlaybookOption']
+export type PlaybookStep = Schemas['PlaybookStep']
+export type PlaybookInfo = Schemas['PlaybookInfo']
+export type PlaybookList = Schemas['PlaybookList']
+export type PlaybookMappings = Schemas['PlaybookMappings']
+export type CreatePlan = Schemas['CreatePlan']
+export type Execution = Schemas['Execution']
+export type ExecutionList = Schemas['ExecutionList']
+export type ExecutionPolicy = Schemas['ExecutionPolicy']
+export type ExecutionPolicyView = Schemas['ExecutionPolicyView']
+export type RemediationConnection = Schemas['RemediationConnection']
+export type RemediationConnectionInput = Schemas['RemediationConnectionInput']
+export type LocalizedText = Schemas['LocalizedText']
 
 // ApiError carries the RFC 9457 problem returned by the API.
 export class ApiError extends Error {
@@ -98,12 +116,17 @@ export class ApiError extends Error {
   // rowErrors lists the problems of an invalid budget file.
   readonly rowErrors: RowError[]
 
-  constructor(status: number, code: string, message: string, rowErrors: RowError[] = []) {
+  // reason is the stable code of a refusal by the execution policy or a
+  // gate (code policy_denied), for example kill_switch or approval_expired.
+  readonly reason: string
+
+  constructor(status: number, code: string, message: string, rowErrors: RowError[] = [], reason = '') {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.rowErrors = rowErrors
+    this.reason = reason
   }
 }
 
@@ -133,13 +156,15 @@ async function request<T>(method: Method, path: string, body?: unknown, signal?:
     let code = 'http_error'
     let detail = `${method} ${path} failed with status ${res.status}`
     let rowErrors: RowError[] = []
+    let reason = ''
     if ((res.headers.get('Content-Type') ?? '').includes('json')) {
-      const problem = (await res.json()) as Partial<Problem> & { errors?: RowError[] }
+      const problem = (await res.json()) as Partial<Problem> & { errors?: RowError[]; reason?: string }
       code = problem.code ?? code
       detail = problem.detail ?? detail
       rowErrors = problem.errors ?? []
+      reason = problem.reason ?? ''
     }
-    throw new ApiError(res.status, code, detail, rowErrors)
+    throw new ApiError(res.status, code, detail, rowErrors, reason)
   }
   if (res.status === 204) {
     return undefined as T
@@ -557,4 +582,84 @@ export function rollbackTicket(id: string, reason: string): Promise<Ticket> {
 
 export function getTicketSla(signal?: AbortSignal): Promise<SlaTargets> {
   return request('GET', '/api/v1/tickets/sla', undefined, signal)
+}
+
+// ---- optimization playbooks (ADR-0017) ----
+
+export function getRemediationStatus(signal?: AbortSignal): Promise<RemediationStatus> {
+  return request('GET', '/api/v1/optimization/remediation', undefined, signal)
+}
+
+const actionPath = (id: string) => `/api/v1/optimization/actions/${encodeURIComponent(id)}`
+
+export function getActionPlan(actionID: string, signal?: AbortSignal): Promise<PlanView> {
+  return request('GET', `${actionPath(actionID)}/plan`, undefined, signal)
+}
+
+export function createActionPlan(actionID: string, input: CreatePlan): Promise<Plan> {
+  return request('POST', `${actionPath(actionID)}/plans`, input)
+}
+
+export function planExportURL(actionID: string, lang: string): string {
+  return `${actionPath(actionID)}/plan/export?${new URLSearchParams({ lang }).toString()}`
+}
+
+export function listExecutions(actionID: string, signal?: AbortSignal): Promise<ExecutionList> {
+  return request('GET', `${actionPath(actionID)}/executions`, undefined, signal)
+}
+
+export function requestExecution(actionID: string, kind: 'apply' | 'rollback', changeRef: string): Promise<Execution> {
+  return request('POST', `${actionPath(actionID)}/executions`, { kind, change_ref: changeRef })
+}
+
+export function cancelExecution(id: string, reason: string): Promise<Execution> {
+  return request('POST', `/api/v1/optimization/executions/${encodeURIComponent(id)}/cancel`, { reason })
+}
+
+export function resolveExecution(id: string, status: 'succeeded' | 'failed', note: string): Promise<Execution> {
+  return request('POST', `/api/v1/optimization/executions/${encodeURIComponent(id)}/resolution`, { status, note })
+}
+
+export function getExecutionPolicy(signal?: AbortSignal): Promise<ExecutionPolicyView> {
+  return request('GET', '/api/v1/admin/remediation/policy', undefined, signal)
+}
+
+export function setExecutionPolicy(policy: ExecutionPolicy, reason: string): Promise<ExecutionPolicyView> {
+  return request('PUT', '/api/v1/admin/remediation/policy', { policy, reason })
+}
+
+export function setKillSwitch(on: boolean, reason: string): Promise<KillSwitch> {
+  return request('PUT', '/api/v1/admin/remediation/kill-switch', { on, reason })
+}
+
+export function listRemediationConnections(signal?: AbortSignal): Promise<{ connections: RemediationConnection[] }> {
+  return request('GET', '/api/v1/admin/remediation/connections', undefined, signal)
+}
+
+export function createRemediationConnection(input: RemediationConnectionInput): Promise<RemediationConnection> {
+  return request('POST', '/api/v1/admin/remediation/connections', input)
+}
+
+export function updateRemediationConnection(id: string, input: RemediationConnectionInput): Promise<RemediationConnection> {
+  return request('PATCH', `/api/v1/admin/remediation/connections/${encodeURIComponent(id)}`, input)
+}
+
+export function listPlaybooks(signal?: AbortSignal): Promise<PlaybookList> {
+  return request('GET', '/api/v1/optimization/playbooks', undefined, signal)
+}
+
+export function registerPlaybook(definition: unknown): Promise<PlaybookInfo> {
+  return request('POST', '/api/v1/optimization/playbooks', definition)
+}
+
+export function retirePlaybook(id: string): Promise<void> {
+  return request('POST', `/api/v1/optimization/playbooks/${encodeURIComponent(id)}/retire`)
+}
+
+export function getPlaybookMappings(signal?: AbortSignal): Promise<PlaybookMappings> {
+  return request('GET', '/api/v1/optimization/playbook-mappings', undefined, signal)
+}
+
+export function setPlaybookMappings(mappings: PlaybookMappings): Promise<PlaybookMappings> {
+  return request('PUT', '/api/v1/optimization/playbook-mappings', mappings)
 }

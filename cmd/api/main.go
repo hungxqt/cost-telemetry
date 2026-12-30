@@ -32,6 +32,7 @@ import (
 	"github.com/hungxqt/cost-telemetry/internal/platform/config"
 	"github.com/hungxqt/cost-telemetry/internal/platform/httpserver"
 	"github.com/hungxqt/cost-telemetry/internal/platform/money"
+	"github.com/hungxqt/cost-telemetry/internal/remediation"
 	"github.com/hungxqt/cost-telemetry/internal/report"
 	"github.com/hungxqt/cost-telemetry/internal/secretref"
 	"github.com/hungxqt/cost-telemetry/internal/sources"
@@ -93,6 +94,10 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 	if err != nil {
 		return fmt.Errorf("load federation configuration: %w", err)
 	}
+	remCfg, err := config.LoadRemediation(lookup, rt.Hosting.Cloud)
+	if err != nil {
+		return fmt.Errorf("load remediation configuration: %w", err)
+	}
 	pool, err := db.Open(ctx, dbCfg, "ct-api")
 	if err != nil {
 		return err
@@ -106,6 +111,22 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 	ids.RegisterKind(identity.KindOptimizationAction, optimizer.ApprovalKind())
 	charges := &chargeback.Service{Pool: pool, Identity: ids}
 	ids.RegisterKind(identity.KindPeriodVersion, charges.ApprovalKind())
+	// Optimization Playbooks (ADR-0017). With the mode off nothing is wired:
+	// actions have no plans and the routes answer "not configured". The API
+	// never reaches into a customer account in any mode; plans are inspected
+	// and automations started by the ingest tasks.
+	var playbooks httpapi.RemediationService
+	if remCfg.Mode != config.RemediationOff {
+		rem := &remediation.Service{Pool: pool, Identity: ids, Mode: remCfg.Mode, Logger: rt.Logger}
+		optimizer.Plans = rem
+		ids.RegisterKind(remediation.KindExecutionPolicy, rem.ApprovalKind())
+		playbooks = rem
+		rt.Logger.InfoContext(ctx, "optimization playbooks enabled", slog.String("remediation_mode", remCfg.Mode))
+		if remCfg.Mode == config.RemediationManaged {
+			rt.Logger.WarnContext(ctx, "managed remediation is enabled: tenants that opt in can start automation in their own accounts; "+
+				"this deployment is no longer read-only for them")
+		}
+	}
 	login := httpapi.AuthConfig{CookieSecure: authCfg.CookieSecure}
 	if authCfg.DefaultTenant != "" {
 		login.DefaultTenant = tenancy.ID(authCfg.DefaultTenant)
@@ -174,9 +195,10 @@ func run(ctx context.Context, lookup config.LookupFunc, logOut io.Writer) error 
 		// the ingest tasks read them. File sources are a CLI-only feature.
 		Sources: &sources.Service{Pool: pool, Logger: rt.Logger, Federation: sources.Federation{
 			Issuer: fedCfg.Issuer, SubjectTemplate: fedCfg.SubjectTemplate, Isolation: fedCfg.Isolation}},
-		Governance: &governance.Service{Pool: pool, Region: region},
-		FX:         &fx.Service{Pool: pool, Cost: costSvc},
-		SPA:        webui.FS(),
+		Governance:  &governance.Service{Pool: pool, Region: region},
+		FX:          &fx.Service{Pool: pool, Cost: costSvc},
+		Remediation: playbooks,
+		SPA:         webui.FS(),
 	})
 	if err != nil {
 		return err

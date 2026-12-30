@@ -91,6 +91,33 @@ func toFinding(f dbgen.CtFinding, email *string) Finding {
 type Service struct {
 	Pool     *pgxpool.Pool
 	Identity *identity.Service
+	// Plans binds approvals and outcomes to playbook plans (ADR-0017); nil
+	// when the deployment has no remediation mode.
+	Plans PlanGate
+}
+
+// PlanBinding is what the approval of an action with a plan covers: the
+// plan, by its hash, and the playbook version it was built from.
+type PlanBinding struct {
+	PlanID   string `json:"plan_id"`
+	PlanHash string `json:"plan_hash"`
+	Playbook string `json:"playbook"` // id@version
+}
+
+// PlanGate connects actions to their playbook plans. The action keeps its
+// own lifecycle and approval flow; the gate only adds what a plan needs at
+// three points, in the transaction of the action's change.
+type PlanGate interface {
+	// BeforeSubmit returns the binding of the action's current plan, nil
+	// when the action has none, or an error when the plan cannot be approved.
+	BeforeSubmit(ctx context.Context, q *dbgen.Queries, a dbgen.CtAction) (*PlanBinding, error)
+	// OnApproval refuses an approval whose plan is no longer the action's
+	// plan, records how long the approval is valid and returns details for
+	// the audit event.
+	OnApproval(ctx context.Context, q *dbgen.Queries, a dbgen.CtAction, bound *PlanBinding) (map[string]any, error)
+	// AfterOutcome records what operations did as an execution of the plan
+	// and asks for its verification.
+	AfterOutcome(ctx context.Context, q *dbgen.Queries, actor identity.Actor, a dbgen.CtAction, o Outcome) error
 }
 
 // Filter selects findings.
@@ -445,6 +472,10 @@ type Action struct {
 	RecommendedSummary string        `json:"recommended_summary"`
 	MonthlySavings     money.Decimal `json:"monthly_savings"`
 	Currency           string        `json:"currency"`
+	// The action's current playbook plan and how long its approval is valid
+	// (ADR-0017); unset for actions without a plan.
+	PlanID        *string    `json:"plan_id,omitempty"`
+	ApprovedUntil *time.Time `json:"approved_until,omitempty"`
 }
 
 func dateText(t *time.Time) *string {
@@ -515,6 +546,9 @@ type actionPayload struct {
 	Savings   money.Decimal `json:"monthly_savings"`
 	Currency  string        `json:"currency"`
 	Risk      string        `json:"risk"`
+	// Plan is set when the action has a playbook plan: the approver decides
+	// on exactly this plan.
+	Plan *PlanBinding `json:"plan,omitempty"`
 }
 
 // Submit asks for approval of a proposed action; only its proposer may.
@@ -538,11 +572,20 @@ func (s *Service) Submit(ctx context.Context, tenant tenancy.ID, actor identity.
 		if err != nil {
 			return err
 		}
+		var bound *PlanBinding
+		if s.Plans != nil {
+			if bound, err = s.Plans.BeforeSubmit(ctx, q, a); err != nil {
+				return err
+			}
+		}
 		summary := fmt.Sprintf("%s %s %s/%s: %s (%s %s/month, risk %s)", f.ActionType, f.ResourceType, f.AccountID, f.ResourceID,
 			a.Summary, f.MonthlySavings.StringFixed(2, money.HalfEven), f.Currency, a.Risk)
+		if bound != nil {
+			summary = fmt.Sprintf("[%s, plan %s] %s", bound.Playbook, bound.PlanHash[:min(12, len(bound.PlanHash))], summary)
+		}
 		out, err = s.Identity.RequestApproval(ctx, q, actor, identity.KindOptimizationAction, summary, actionPayload{
 			ActionID: a.ActionID, FindingID: f.FindingID, Resource: f.ResourceKey, Action: f.ActionType,
-			Savings: f.MonthlySavings.Round(2, money.HalfEven), Currency: f.Currency, Risk: a.Risk})
+			Savings: f.MonthlySavings.Round(2, money.HalfEven), Currency: f.Currency, Risk: a.Risk, Plan: bound})
 		if err != nil {
 			return err
 		}
@@ -575,10 +618,20 @@ func (s *Service) applyDecision(ctx context.Context, q *dbgen.Queries, actor ide
 	if approved {
 		status = "approved"
 	}
+	details := map[string]any{"approval_request_id": req.ID}
+	if approved && s.Plans != nil {
+		bound, err := s.Plans.OnApproval(ctx, q, a, p.Plan)
+		if err != nil {
+			return err
+		}
+		for k, v := range bound {
+			details[k] = v
+		}
+	}
 	if err := q.SetActionStatus(ctx, dbgen.SetActionStatusParams{ActionID: a.ActionID, Status: status}); err != nil {
 		return err
 	}
-	if err := s.audit(ctx, q, actor, "actions."+status, "action", a.ActionID, map[string]any{"approval_request_id": req.ID}); err != nil {
+	if err := s.audit(ctx, q, actor, "actions."+status, "action", a.ActionID, details); err != nil {
 		return err
 	}
 	if !approved {
@@ -604,38 +657,61 @@ type Outcome struct {
 
 // RecordOutcome records the result of an approved action.
 func (s *Service) RecordOutcome(ctx context.Context, tenant tenancy.ID, actor identity.Actor, actionID string, o Outcome) error {
-	if len(o.ChangeRef) > 200 || len(o.Note) > 1000 {
-		return fmt.Errorf("%w: change_ref or note too long", ErrInvalid)
-	}
-	from := map[string]string{"implemented": "approved", "rolled_back": "implemented", "cancelled": "approved"}[o.Status]
-	if from == "" {
-		return fmt.Errorf("%w: status must be implemented, rolled_back or cancelled", ErrInvalid)
-	}
-	if o.Status == "implemented" && strings.TrimSpace(o.ChangeRef) == "" {
-		return fmt.Errorf("%w: change_ref (the customer's change ticket) is required", ErrInvalid)
-	}
 	return db.InTenant(ctx, s.Pool, tenant, func(q *dbgen.Queries) error {
-		a, err := q.GetActionForUpdate(ctx, actionID)
-		if db.IsNotFound(err) {
-			return ErrNotFound
-		}
+		a, err := ApplyOutcome(ctx, q, audit.Event{ActorType: audit.ActorUser, ActorID: actor.UserID, RequestID: actor.RequestID},
+			actor.UserID, actionID, o, nil)
 		if err != nil {
 			return err
 		}
-		if a.Status != from {
-			return ErrState
+		if s.Plans != nil {
+			return s.Plans.AfterOutcome(ctx, q, actor, a, o)
 		}
-		if err := q.SetActionOutcome(ctx, dbgen.SetActionOutcomeParams{ActionID: actionID, Status: o.Status,
-			ChangeRef: nullable(o.ChangeRef), OutcomeNote: nullable(o.Note), OutcomeBy: &actor.UserID}); err != nil {
-			return err
-		}
-		next := map[string]string{"implemented": "actioned", "rolled_back": "accepted", "cancelled": "accepted"}[o.Status]
-		if err := q.SetFindingStatus(ctx, dbgen.SetFindingStatusParams{FindingID: a.FindingID, Status: next,
-			StatusNote: nullable("action " + o.Status), StatusBy: &actor.UserID}); err != nil {
-			return err
-		}
-		return s.audit(ctx, q, actor, "actions."+o.Status, "action", actionID, map[string]any{"change_ref": o.ChangeRef, "note": o.Note})
+		return nil
 	})
+}
+
+// ApplyOutcome records the result of an action in the transaction of q:
+// the action's status, its finding's status and the audit event. who names
+// the audit actor (a user through the API, or the system after an automation
+// that userID requested); userID is recorded as the person behind the outcome.
+// It returns the action as it was before the change. The action's status is
+// the only record of "implemented": executions are the history of how.
+func ApplyOutcome(ctx context.Context, q *dbgen.Queries, who audit.Event, userID, actionID string, o Outcome, details map[string]any) (dbgen.CtAction, error) {
+	if len(o.ChangeRef) > 200 || len(o.Note) > 1000 {
+		return dbgen.CtAction{}, fmt.Errorf("%w: change_ref or note too long", ErrInvalid)
+	}
+	from := map[string]string{"implemented": "approved", "rolled_back": "implemented", "cancelled": "approved"}[o.Status]
+	if from == "" {
+		return dbgen.CtAction{}, fmt.Errorf("%w: status must be implemented, rolled_back or cancelled", ErrInvalid)
+	}
+	if o.Status == "implemented" && strings.TrimSpace(o.ChangeRef) == "" {
+		return dbgen.CtAction{}, fmt.Errorf("%w: change_ref (the customer's change ticket) is required", ErrInvalid)
+	}
+	a, err := q.GetActionForUpdate(ctx, actionID)
+	if db.IsNotFound(err) {
+		return dbgen.CtAction{}, ErrNotFound
+	}
+	if err != nil {
+		return dbgen.CtAction{}, err
+	}
+	if a.Status != from {
+		return a, ErrState
+	}
+	if err := q.SetActionOutcome(ctx, dbgen.SetActionOutcomeParams{ActionID: actionID, Status: o.Status,
+		ChangeRef: nullable(o.ChangeRef), OutcomeNote: nullable(o.Note), OutcomeBy: &userID}); err != nil {
+		return a, err
+	}
+	next := map[string]string{"implemented": "actioned", "rolled_back": "accepted", "cancelled": "accepted"}[o.Status]
+	if err := q.SetFindingStatus(ctx, dbgen.SetFindingStatusParams{FindingID: a.FindingID, Status: next,
+		StatusNote: nullable("action " + o.Status), StatusBy: &userID}); err != nil {
+		return a, err
+	}
+	who.Action, who.TargetType, who.TargetID = "actions."+o.Status, "action", actionID
+	who.Details = map[string]any{"change_ref": o.ChangeRef, "note": o.Note}
+	for k, v := range details {
+		who.Details[k] = v
+	}
+	return a, audit.Record(ctx, q, who)
 }
 
 // Actions lists actions with the given statuses (all when empty).
@@ -652,7 +728,8 @@ func (s *Service) Actions(ctx context.Context, tenant tenancy.ID, statuses []str
 				ProposedAt: r.ProposedAt, ApprovalRequestID: r.ApprovalRequestID, ChangeRef: r.ChangeRef, OutcomeNote: r.OutcomeNote,
 				OutcomeAt: r.OutcomeAt, AccountID: r.AccountID, Region: r.Region, ResourceID: r.ResourceID, ResourceType: r.ResourceType,
 				ActionType: r.ActionType, RecommendedSummary: r.RecommendedSummary,
-				MonthlySavings: r.MonthlySavings.Round(2, money.HalfEven), Currency: r.Currency})
+				MonthlySavings: r.MonthlySavings.Round(2, money.HalfEven), Currency: r.Currency,
+				PlanID: r.PlanID, ApprovedUntil: r.ApprovedUntil})
 		}
 		return err
 	})

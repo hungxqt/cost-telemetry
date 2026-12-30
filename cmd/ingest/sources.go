@@ -56,7 +56,8 @@ func newAdapters(ctx context.Context, rt *app.Runtime, awsCfg awssdk.Config, cfg
 		stsCfg := awsCfg.Copy()
 		stsCfg.Region = f.STSRegion
 		client := sts.NewFromConfig(stsCfg)
-		guard := &federation.Guard{Isolation: federation.Isolation(f.Isolation), RoleNameTemplate: f.TenantRoleTemplate, Client: client}
+		guard := &federation.Guard{Isolation: federation.Isolation(f.Isolation), RoleNameTemplate: f.TenantRoleTemplate,
+			RemediationRoleTemplate: f.RemediationRoleTemplate, Client: client}
 		if err := guard.Validate(); err != nil {
 			return adapterSet{}, err
 		}

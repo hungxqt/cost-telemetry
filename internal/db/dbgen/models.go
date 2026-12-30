@@ -27,6 +27,41 @@ type CtAction struct {
 	OutcomeNote       *string
 	OutcomeBy         *string
 	OutcomeAt         *time.Time
+	PlanID            *string
+	ApprovedPlanHash  *string
+	ApprovedUntil     *time.Time
+}
+
+type CtActionPlan struct {
+	TenantID        string
+	PlanID          string
+	ActionID        string
+	Seq             int32
+	PlaybookID      string
+	PlaybookVersion int32
+	PlaybookHash    string
+	PlaybookOrigin  string
+	Provider        string
+	AccountID       string
+	Region          string
+	ResourceType    string
+	ResourceID      string
+	ResourceKey     string
+	Parameters      json.RawMessage
+	Attestations    json.RawMessage
+	Change          json.RawMessage
+	Facts           json.RawMessage
+	Checks          json.RawMessage
+	Rendered        json.RawMessage
+	Savings         json.RawMessage
+	Risk            string
+	Reversibility   string
+	Status          string
+	PlanHash        *string
+	Error           *string
+	InspectedAt     *time.Time
+	CreatedBy       string
+	CreatedAt       time.Time
 }
 
 type CtAdjustment struct {
@@ -310,6 +345,52 @@ type CtDataSourceGcp struct {
 	StandardExportTable *string
 }
 
+type CtExecution struct {
+	TenantID        string
+	ExecutionID     string
+	ActionID        string
+	PlanID          string
+	PlanHash        string
+	Kind            string
+	Mode            string
+	Attempt         int32
+	Status          string
+	Verification    string
+	VerifyAttempts  int32
+	ResourceKey     string
+	ConnectionID    *string
+	Mechanism       string
+	ClientToken     string
+	ExternalID      *string
+	ParentID        *string
+	ChangeRef       *string
+	RequestedBy     string
+	RequestedAt     time.Time
+	StartedAt       *time.Time
+	FinishedAt      *time.Time
+	HeartbeatAt     *time.Time
+	NextCheckAt     *time.Time
+	Checks          int32
+	CancelRequested bool
+	ReasonCode      *string
+	StatusReason    *string
+	Evidence        json.RawMessage
+	ResolvedBy      *string
+}
+
+type CtExecutionPolicy struct {
+	TenantID          string
+	Version           int32
+	Policy            json.RawMessage
+	Mode              string
+	Status            string
+	Reason            string
+	CreatedBy         string
+	CreatedAt         time.Time
+	ApprovalRequestID *string
+	ActivatedAt       *time.Time
+}
+
 type CtFinding struct {
 	TenantID                string
 	FindingID               string
@@ -550,6 +631,30 @@ type CtPeriodVersionLine struct {
 	Amount        money.Decimal
 }
 
+type CtPlaybook struct {
+	TenantID    string
+	PlaybookID  string
+	Version     int32
+	Provider    string
+	Definition  json.RawMessage
+	ContentHash string
+	Status      string
+	CreatedBy   string
+	CreatedAt   time.Time
+	RetiredAt   *time.Time
+}
+
+type CtPlaybookMapping struct {
+	TenantID     string
+	Provider     string
+	ResourceType string
+	ActionType   string
+	PlaybookID   string
+	Defaults     json.RawMessage
+	UpdatedBy    string
+	UpdatedAt    time.Time
+}
+
 type CtReloadRequest struct {
 	TenantID      string
 	RequestID     string
@@ -560,6 +665,22 @@ type CtReloadRequest struct {
 	RequestedAt   time.Time
 	ConsumedBy    *string
 	ConsumedAt    *time.Time
+}
+
+type CtRemediationConnection struct {
+	TenantID     string
+	ConnectionID string
+	Provider     string
+	AccountID    string
+	SourceID     string
+	Mechanism    string
+	Regions      []string
+	ExternalID   *string
+	Config       json.RawMessage
+	Enabled      bool
+	CreatedBy    string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 type CtReport struct {
